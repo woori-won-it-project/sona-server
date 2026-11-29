@@ -1,0 +1,71 @@
+[
+ {
+  "fact_id": "R1",
+  "options": [
+   {
+    "text": "0%",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "100%",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "10%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R2",
+  "options": [
+   {
+    "text": "180일",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "90일",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "0일",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R3",
+  "options": [
+   {
+    "text": "1회",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "20회",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "10회",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ }
+]

@@ -61,9 +61,27 @@ DOC_RULE = """
 
 # wc_rag2 (2026-11-29): wc_rag 는 채점 5문항뿐 → 특약 안의 번호 주석(1. 2. ...)까지 잘게 나눠 문제를 더 만든다.
 # 표 속 환급률·보험료 숫자는 하가 찍기보다 낮아지는 원인이라 묻지 않는다. 이미 만든 wc_rag 질문은 중복 금지 목록에 넣는다.
-FINE_CASES = {"wc_rag2"}
+FINE_CASES = {"wc_rag2", "wc_rag3"}
 SEED_PREV = {"wc_rag2": "wc_rag"}
 DOC_CASES["wc_rag2"] = "wc"
+DOC_CASES["wc_rag3"] = "wc"
+
+# wc_rag3 (2026-11-29): 지금까지 상·하 차이가 40%p 이상 난 문항의 공통점 (EVIDENCE 8-29)
+#  1) 정답 숫자가 설명서에 1~3번만 나온다 (드문 사실). 모두가 맞힌 문항은 1회·1년·10년·50% 처럼 10번 넘게 반복되는 숫자.
+#  2) 주된 규칙이 아니라 특정 대상·유형·가입 형태에만 붙는 예외 숫자 (유방암 180일, 65세 전화 45일, 부활 90일, 30년만기 최고 70세).
+#  3) 상은 메모에 남기고 하는 못 남긴다 (상 메모 ~100%, 하 ~0%). 정답이 설명서에 글자 그대로 없는 문항(몇 가지·몇 호·예시 계산)은 모두 0%.
+#  4) 찍기가 낮다 (대부분 50% 이하). 오답이 그럴듯한 다른 숫자.
+# 코드로 거르는 것: 근거 분쟁 사례 필수, 정답 문자열이 설명서에 1~3번.
+DISC_CASES = {"wc_rag3"}
+DISC_RULE = """
+
+[좋은 문제의 조건 — 이전 실험에서 꼼꼼한 사람과 대충 읽는 사람의 차이를 만든 문제들의 공통점]
+- 이 분쟁 자료의 쟁점과 관련된 내용 중, **특정 대상·유형·가입 형태·경로에만 적용되는 예외 숫자**를 물으세요.
+  예) 유방암만 180일 이전 10%, 65세 이상이 전화로 가입하면 45일, 부활하면 부활일부터 90일, 30년 만기의 최고 가입나이.
+- **설명서에 1~3번만 나오는 숫자**를 정답으로 하세요. 여러 번 반복되는 대표 숫자(연간 1회, 지급기간 10년, 1년 미만 50% 등)는 묻지 마세요.
+- 정답은 설명서에 **글자 그대로 적힌 값**이어야 합니다. 항목 수를 세거나(몇 가지, 몇 호) 예시를 계산해야 나오는 값은 묻지 마세요.
+- 오답 하나는 **설명서의 다른 대상·유형에 쓰인 숫자**로 쓰세요 (헷갈리기 쉬운 숫자). 예) 유방암 문제의 오답에 일반 암의 1년.
+- evidence_cases 에는 반드시 위 분쟁 자료의 case_key 를 1개 이상 넣으세요. 관련 분쟁 자료가 없으면 0개."""
 NO_TABLE_RULE = """
 - **해약환급금 표·보험료 표의 숫자(환급률, 납입보험료, 해약환급금 금액)는 묻지 마세요.** 지급 조건·기간·비율·횟수·나이·예외 대상을 물으세요."""
 
@@ -198,7 +216,7 @@ SPECIFIC_RULE = """
 
 # v6 (dy_rag6~): dy_rag5 도 15문항 중 3개만 찍기 검사 통과. 통과한 것은 모두 '업계 표준과 다른 숫자' 문항.
 # 그래서 정답을 숫자 하나로 정하고, 세 보기를 같은 단위의 숫자만으로 쓴다 (문장 단서 제거).
-NUMERIC_CASES = {"dy_rag6", "dy_rag7", "won_rag", "wc_rag", "wc_rag2", "wc_all"}
+NUMERIC_CASES = {"dy_rag6", "dy_rag7", "won_rag", "wc_rag", "wc_rag2", "wc_all", "wc_rag3"}
 NUMERIC_RULE = """
 
 [중요 — 숫자형 문제만]
@@ -237,21 +255,34 @@ def stage_generate(case):
     # 2026-11-29: 표 안 문장은 줄바꿈으로 끊겨 근거 확인에서 빠졌다 → 근거 확인은 모든 공백·줄바꿈을 무시
     compact_ws = re.sub(r"\s+", "", guide)
     raw, facts, options = [], [], []
+    seed = ([f["question"] for f in json.loads((case_dir(SEED_PREV[case]) / "facts.json").read_text(encoding="utf-8"))]
+            if case in SEED_PREV else [])
+    disc = case in DISC_CASES
     for s in search:
         c = clauses[s["clause_id"]]
-        prev = "\n".join(f"- {f['question']}" for f in facts) or "(없음)"
+        prev = "\n".join(f"- {q}" for q in seed + [f["question"] for f in facts]) or "(없음)"
         prompt = Q_PROMPT.format(clause_id=c["clause_id"], clause_title=c["title"], clause_text=c["text"],
                                  n=len(s["cases"]), cases=fmt_cases(s["cases"]), guide=guide, prev=prev,
                                  extra=("" if case in ("dy_rag", "dy_rag2", "dy_rag3", "dy_rag4")
                                         else NUMERIC_RULE if case in NUMERIC_CASES else SPECIFIC_RULE)
-                                 + (DOC_RULE if case in DOC_CASES else "") + (NO_TABLE_RULE if case in FINE_CASES else ""))
+                                 + (DOC_RULE if case in DOC_CASES else "") + (NO_TABLE_RULE if case in FINE_CASES else "")
+                                 + (DISC_RULE if disc else ""))
         out = bm.call_json(prompt, f"rag_question:{case}:{c['clause_id']}", Q_SCHEMA, thinking="adaptive",
                            effort="medium", max_tokens=6000)
+        found = {x["case_key"] for x in s["cases"]}
         for q in out["questions"]:
             quote_ok = re.sub(r"\s+", "", q["guide_quote"])[:30] in compact_ws
-            raw.append({"clause_id": c["clause_id"], "quote_in_guide": quote_ok, **q})
+            ans = re.sub(r"\s+", "", q["correct"])
+            n_ans = compact_ws.count(ans)
+            raw.append({"clause_id": c["clause_id"], "quote_in_guide": quote_ok, "answer_count": n_ans, **q})
             if not quote_ok or len(q["wrong"]) < 2:
                 print("  제외 (설명서 근거 없음 또는 보기 부족):", q["question"][:40])
+                continue
+            if disc and not any(k in found for k in q["evidence_cases"]):
+                print("  제외 (분쟁 사례 근거 없음):", q["question"][:40])
+                continue
+            if disc and not 1 <= n_ans <= 3:
+                print(f"  제외 (정답이 설명서에 {n_ans}번 — 1~3번만 허용):", q["question"][:40])
                 continue
             fid = f"R{len(facts) + 1}"
             phrases = [k for k in q["key_phrases"] if k.strip() and k.replace(" ", "") in compact]
