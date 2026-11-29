@@ -1,0 +1,301 @@
+[
+ {
+  "fact_id": "N1",
+  "options": [
+   {
+    "text": "보장형 계약은 보험연도 기준 연간 중도인출을 12회까지 할 수 있습니다.",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "보장형 계약은 보험연도 기준 연간 중도인출을 24회까지 할 수 있습니다.",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "보장형 계약은 보험연도 기준 연간 중도인출을 6회까지 할 수 있습니다.",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "N2",
+  "options": [
+   {
+    "text": "1회당 기준 금액의 50% 이하까지 인출할 수 있다.",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "1회당 기준 금액의 100% 이하까지 인출할 수 있다.",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "1회당 기준 금액의 30% 이하까지 인출할 수 있다.",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "N3",
+  "options": [
+   {
+    "text": "특약 포함 월납은 인출 후 적립액이 보험료 합계의 12배 이상이어야 합니다.",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "특약 포함 월납은 인출 후 적립액이 보험료 합계의 30배 이상이어야 합니다.",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "특약 포함 월납은 인출 후 적립액이 보험료 합계의 24배 이상이어야 합니다.",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "N4",
+  "options": [
+   {
+    "text": "계약일부터 1년 미만이면 일반암 진단비가 50%로 감액됩니다.",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "계약일부터 6개월 미만이면 일반암 진단비가 50%로 감액됩니다.",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "계약일부터 2년 미만이면 일반암 진단비가 50%로 감액됩니다.",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "N5",
+  "options": [
+   {
+    "text": "계약일부터 180일이 경과한 뒤부터 적용됩니다.",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "계약일부터 180일이 경과하기 전까지 적용됩니다.",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "계약일부터 730일이 경과하기 전까지 적용됩니다.",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "N6",
+  "options": [
+   {
+    "text": "2대질병 주요치료비는 연간 2회까지 지급된다",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "2대질병 주요치료비는 연간 1회까지 지급된다",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "2대질병 주요치료비는 최초 진단일부터 10년간 총 1회 지급된다",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "N7",
+  "options": [
+   {
+    "text": "최초 진단확정일부터 해당일을 포함해 10년까지 보험금이 지급된다.",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "최초 진단확정일부터 해당일을 포함해 2년까지 보험금이 지급된다.",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "최초 진단확정일부터 해당일을 포함해 10년까지 보험금은 1회만 지급된다.",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R1",
+  "options": [
+   {
+    "text": "보험기간 내내 납입기간과 관계없이 기본보험료를 매월 납입하기로 한다",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "의무납입기간 2년 이후에는 기본보험료를 매월 납입하지 않기로 한다",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "납입기간 동안 기본보험료를 매월 계속 납입하기로 한다",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R10",
+  "options": [
+   {
+    "text": "최초 확진 후 지급기간 동안 매년 특약 보험가입금액의 50%를 지급한다",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "최초 확진 후 지급기간 동안 첫해에만 특약 보험가입금액의 50%를 지급한다",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "최초 확진 후 지급기간 동안 매년 특약 보험가입금액의 100%를 지급한다",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R3",
+  "options": [
+   {
+    "text": "보장형은 기본×10%, 전환형은 기본×10%",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "보장형은 기본×12×100%, 전환형은 기본×10%",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "보장형은 기본×10%, 전환형은 기본×12×100%",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R5",
+  "options": [
+   {
+    "text": "납입 2년이 지난 뒤 추가납입 적립액을 연 6회 인출할 수 있습니다.",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "의무납입기간이 지나면 기본 적립액 전액을 인출할 수 있습니다.",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "납입 2년 이내에도 추가납입 적립액은 연 12회 인출할 수 있습니다.",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R6",
+  "options": [
+   {
+    "text": "사망보험금은 직전 월 적립액의 101%를 기준액으로 지급한다",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "사망보험금은 기본사망보험금과 기납입보험료를 합산해 지급한다",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "사망보험금은 세 기준 금액 중 가장 큰 금액으로 지급한다",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R7",
+  "options": [
+   {
+    "text": "직전 월계약해당일 적립액에 기납입보험료를 별도로 더해 반영한다",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "101%는 직전 월계약해당일 적립액에서 이후 추가납입과 인출을 모두 뺀다",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "직전 월계약해당일 적립액에 이후 추가납입은 더하고 인출은 뺀다",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ }
+]

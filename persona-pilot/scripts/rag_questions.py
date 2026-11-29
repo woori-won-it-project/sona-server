@@ -52,7 +52,7 @@ def case_dir(case):
     return d
 
 
-DOC_CASES = {"won_rag": "won"}  # 약관 조항 대신 설명서 구간으로 검색하는 케이스 → 설명서가 있는 케이스 폴더
+DOC_CASES = {"won_rag": "won", "won_mix": "won"}  # won_mix: 조건형(SPECIFIC_RULE) — 숫자형 won_rag 와 합쳐 비교  # 약관 조항 대신 설명서 구간으로 검색하는 케이스 → 설명서가 있는 케이스 폴더
 
 
 DOC_RULE = """

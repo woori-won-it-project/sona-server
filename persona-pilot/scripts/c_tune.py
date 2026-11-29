@@ -364,12 +364,14 @@ def stage_options(only=None, feedback=""):
     OPTS = cur
 
 
-def guess_rates(n=12):
+def guess_rates(n=12, level=None, habit=None):
     """읽지 않고 고를 때 문항별 정답률.
     같은 글이면 AI 가 늘 같은 보기를 골라 0%/100% 로 튀므로, 회차마다 보기 순서를 섞고 사람 카드도 바꿔
-    '보기 문장만 보고 정답을 알아챌 수 있는지'를 잰다. 단서가 없으면 33% 근처가 나온다."""
+    '보기 문장만 보고 정답을 알아챌 수 있는지'를 잰다. 단서가 없으면 33% 근처가 나온다.
+    level/habit (2026-11-29, B안): 그 이해 단계 카드만 쓰고 답하는 습관을 붙인다 (예: 하 카드 = 보험을 잘 모르는 사람이 찍을 때)."""
     import random
-    people = bm.people()
+    people = [p for p in bm.people() if level is None or p["knowledge"] == level]
+    _card = ch.card if habit is None else (lambda p: ORIG_CARD(p) + "\n답하는 습관: " + habit)
 
     def one(i):
         rng = random.Random(1000 + i)
@@ -381,8 +383,9 @@ def guess_rates(n=12):
             perm[f["fact_id"]] = {k: o for k, o in zip("ABC", opts)}
             lines.append(f"{f['fact_id']}. {f['question']}\n" + "\n".join(f"   {k}. {o['text']}" for k, o in perm[f["fact_id"]].items()))
         p = people[(i * 7) % len(people)]
-        d = bm.call_json(ANS_PROMPT.format(card=ch.card(p), memory="(설명서를 읽지 않아 남은 것이 없습니다)",
-                                           questions="\n".join(lines)), f"tune_guess:{i}", ANS_SCHEMA, max_tokens=1500)
+        d = bm.call_json(ANS_PROMPT.format(card=_card(p), memory="(설명서를 읽지 않아 남은 것이 없습니다)",
+                                           questions="\n".join(lines)), f"tune_guess:{i}:{level or ''}", ANS_SCHEMA,
+                         max_tokens=1500)
         return [{"fact_id": a["fact_id"], "correct": bool(perm.get(a["fact_id"], {}).get(a["choice"], {}).get("correct"))}
                 for a in d["answers"] if a["fact_id"] in perm]
 
