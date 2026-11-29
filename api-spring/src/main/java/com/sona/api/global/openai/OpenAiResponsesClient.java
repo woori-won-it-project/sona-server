@@ -1,0 +1,144 @@
+package com.sona.api.global.openai;
+
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.util.Base64;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import org.springframework.core.env.Environment;
+
+public final class OpenAiResponsesClient implements ResponsesClient {
+    private static final URI ENDPOINT = URI.create("https://api.openai.com/v1/responses");
+
+    private final ObjectMapper mapper;
+    private final HttpClient transport;
+    private final String apiKey;
+
+    public OpenAiResponsesClient(ObjectMapper mapper, Environment environment) {
+        this(mapper, HttpClient.newHttpClient(), environment.getRequiredProperty("OPENAI_API_KEY"));
+    }
+
+    OpenAiResponsesClient(ObjectMapper mapper, HttpClient transport, String apiKey) {
+        if (apiKey.isBlank()) {
+            throw new IllegalArgumentException("OPENAI_API_KEY is empty");
+        }
+        this.mapper = mapper;
+        this.transport = transport;
+        this.apiKey = apiKey;
+    }
+
+    @Override
+    public Result respond(Request request) {
+        var httpRequest = HttpRequest.newBuilder(ENDPOINT)
+                .header("Authorization", "Bearer " + apiKey)
+                .header("Content-Type", "application/json")
+                .timeout(request.timeout())
+                .POST(HttpRequest.BodyPublishers.ofString(encode(request).toString()))
+                .build();
+        var pending = transport.sendAsync(httpRequest, HttpResponse.BodyHandlers.ofString());
+        try {
+            var response = pending.get(request.timeout().toNanos(), TimeUnit.NANOSECONDS);
+            if (response.statusCode() < 200 || response.statusCode() >= 300) {
+                return new HttpFailure(response.statusCode());
+            }
+            return decode(response.body());
+        } catch (TimeoutException failure) {
+            pending.cancel(true);
+            return Failure.TIMEOUT;
+        } catch (InterruptedException failure) {
+            pending.cancel(true);
+            Thread.currentThread().interrupt();
+            return Failure.INTERRUPTED;
+        } catch (ExecutionException failure) {
+            return failure.getCause() instanceof HttpTimeoutException ? Failure.TIMEOUT : Failure.TRANSPORT;
+        }
+    }
+
+    private JsonNode encode(Request request) {
+        var body = mapper.createObjectNode();
+        body.put("model", request.model());
+        body.put("instructions", request.instructions());
+        body.put("store", false);
+        var user = body.putArray("input").addObject();
+        user.put("role", "user");
+        var content = user.putArray("content");
+        for (Content item : request.content()) {
+            var part = content.addObject();
+            switch (item) {
+                case Text text -> part.put("type", "input_text").put("text", text.text());
+                case Pdf pdf ->
+                    part.put("type", "input_file")
+                            .put("filename", pdf.filename())
+                            .put(
+                                    "file_data",
+                                    "data:application/pdf;base64,"
+                                            + Base64.getEncoder().encodeToString(pdf.bytes()));
+            }
+        }
+        body.putObject("text")
+                .putObject("format")
+                .put("type", "json_schema")
+                .put("name", request.schemaName())
+                .put("strict", true)
+                .set("schema", request.schema());
+        return body;
+    }
+
+    private Result decode(String body) {
+        try {
+            JsonNode response = mapper.reader()
+                    .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                    .with(DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY)
+                    .readTree(body);
+            return switch (response.path("status").asText()) {
+                case "completed" -> decodeOutput(response.path("output"));
+                case "incomplete" ->
+                    new Incomplete(
+                            response.path("incomplete_details").path("reason").asText());
+                case "failed", "cancelled" -> Failure.RESPONSE_FAILED;
+                default -> Failure.INVALID_RESPONSE;
+            };
+        } catch (JsonProcessingException failure) {
+            return Failure.INVALID_RESPONSE;
+        }
+    }
+
+    private Result decodeOutput(JsonNode output) {
+        if (!output.isArray()) {
+            return Failure.INVALID_RESPONSE;
+        }
+        String json = null;
+        for (JsonNode item : output) {
+            if ("reasoning".equals(item.path("type").asText())) {
+                continue;
+            }
+            if (!"message".equals(item.path("type").asText())
+                    || !"assistant".equals(item.path("role").asText())
+                    || !"completed".equals(item.path("status").asText())
+                    || !item.path("content").isArray()) {
+                return Failure.INVALID_RESPONSE;
+            }
+            for (JsonNode part : item.path("content")) {
+                if ("refusal".equals(part.path("type").asText())) {
+                    return new Refused();
+                }
+                if (json != null
+                        || !"output_text".equals(part.path("type").asText())
+                        || !part.path("text").isTextual()
+                        || part.path("text").textValue().isBlank()) {
+                    return Failure.INVALID_RESPONSE;
+                }
+                json = part.path("text").textValue();
+            }
+        }
+        return json == null ? Failure.INVALID_RESPONSE : new Completed(json);
+    }
+}
