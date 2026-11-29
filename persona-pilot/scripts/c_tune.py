@@ -115,6 +115,8 @@ def apply(params):
     def hide_units(p, sentences):
         import re
         p_catch = min(1.0, params["unit_base"] + float(p["diligence"]) + bonus.get(p["knowledge"], 0.0))
+        # v13 (2026-11-29): 나이대 배수를 내용을 볼 확률에도 곱한다 (age_unit, 메모 한도와 같은 근거·같은 값)
+        p_catch *= float((params.get("age_unit") or {}).get(p["age_group"], 1.0))
         missed = []
         for i, (unit, rx) in enumerate(ch.CONTENT_UNITS.items()):
             if bp.sentence_rng(int(p["seed"]), "C_UNIT:" + unit, i).random() < p_catch:
