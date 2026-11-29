@@ -1,5 +1,7 @@
 package com.sona.api.review;
 
+import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -40,6 +42,21 @@ class ReviewListIntegrationTest {
     @BeforeEach
     void createMember() {
         memberId = insertMember("review-list-member");
+    }
+
+    @Test
+    void documentsOnlyPublicFiltersAndTheAcceptedLimitRange() throws Exception {
+        String parameters = "$.paths['/api/v1/reviews'].get.parameters";
+        String limit = parameters + "[?(@.name == 'limit')]";
+
+        mockMvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath(parameters + "[*].name").value(containsInAnyOrder("status", "limit")))
+                .andExpect(jsonPath(limit + ".required").value(contains(false)))
+                .andExpect(jsonPath(limit + ".schema.type").value(contains("integer")))
+                .andExpect(jsonPath(limit + ".schema.format").value(contains("int32")))
+                .andExpect(jsonPath(limit + ".schema.minimum").value(contains(1)))
+                .andExpect(jsonPath(limit + ".schema.maximum").value(contains(Integer.MAX_VALUE)));
     }
 
     @Test
@@ -118,12 +135,11 @@ class ReviewListIntegrationTest {
     }
 
     @Test
-    void rejectsUnauthenticatedRequestsAndLeavesDetailUnmapped() throws Exception {
+    void rejectsUnauthenticatedRequestsAndUnknownDetails() throws Exception {
         mockMvc.perform(get("/api/v1/reviews"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        Long reviewId = insertReview(memberId, "IN_PROGRESS", "2026-11-28 12:00:00");
-        mockMvc.perform(get("/api/v1/reviews/{reviewId}", reviewId)
+        mockMvc.perform(get("/api/v1/reviews/{reviewId}", -1L)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenProvider.issue(memberId)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));

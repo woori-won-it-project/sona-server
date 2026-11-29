@@ -7,6 +7,8 @@ import com.sona.api.global.response.ApiResponse;
 import com.sona.api.review.application.ReviewQueryService;
 import com.sona.api.review.domain.ReviewStatus;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Limit;
@@ -25,9 +27,11 @@ public class ReviewController {
     @Operation(summary = "본인 검수 목록 조회 (5)")
     @GetMapping
     public ApiResponse<List<ReviewListItemResponse>> list(
-            @LoginMember Long memberId,
+            @Parameter(hidden = true) @LoginMember Long memberId,
             @RequestParam(name = "status", required = false) String status,
-            @RequestParam(name = "limit", required = false) String limit) {
+            @Parameter(schema = @Schema(type = "integer", format = "int32", minimum = "1", maximum = "2147483647"))
+                    @RequestParam(name = "limit", required = false)
+                    String limit) {
         ReviewStatus statusFilter;
         int maxResults;
         try {
