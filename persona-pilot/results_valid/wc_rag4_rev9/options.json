@@ -1,0 +1,140 @@
+[
+ {
+  "fact_id": "R1",
+  "options": [
+   {
+    "text": "90일",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "730일",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "180일",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R3",
+  "options": [
+   {
+    "text": "5회",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "10회",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "20회",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R4",
+  "options": [
+   {
+    "text": "1,000만원",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "150만원",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "500만원",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R5",
+  "options": [
+   {
+    "text": "180일",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "90일",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "120일",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R6",
+  "options": [
+   {
+    "text": "30일",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "90일",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "60일",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R7",
+  "options": [
+   {
+    "text": "730일",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "180일",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "365일",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ }
+]

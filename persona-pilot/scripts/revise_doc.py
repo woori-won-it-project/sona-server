@@ -43,6 +43,11 @@ REVISE_RULES = """1. 사실(숫자·기간·비율·금액·조건·대상·예�
 7. 표·숫자 나열은 줄을 바꿔 정리해도 되지만 숫자는 그대로 둡니다.
 8. '⚠️ 꼭 확인하세요:' 한 줄에는 한도·예외 하나(한 가지 사실)만 씁니다. 알릴 한도가 여러 개면 경고 줄을 나눕니다."""
 # 규칙 8 (2026-11-29, 사용자 결정): wc_rag4_rev 에서 60일·365일을 한 경고문에 같이 넣었더니 365일 문항의 중 정답률이 71 → 46 으로 떨어짐
+# 규칙 9 (2026-11-29, 사용자 결정, --max-warn 을 줄 때만): 실제 설명서에 경고를 남발할 수 없으므로, 경고 줄은 문서 전체에서
+#   중·하가 가장 많이 틀린 K개 문항에만 쓴다. 나머지 문항은 규칙 3~7(본문으로 꺼내기·짧은 문장 등)로만 고친다.
+RULE9 = """
+9. '⚠️ 꼭 확인하세요:' 경고 줄은 [경고 줄을 쓸 문항]에 있는 문항에만, 문항마다 한 줄씩 씁니다.
+   그 밖의 문항은 경고 줄 없이 규칙 3~7로만 고칩니다. 목록이 '(없음)'이면 이 구간에는 경고 줄을 쓰지 않습니다."""
 
 PROMPT = """보험 상품설명서의 한 구간을 소비자가 덜 오해하도록 고쳐 쓰세요.
 
@@ -54,7 +59,7 @@ PROMPT = """보험 상품설명서의 한 구간을 소비자가 덜 오해하�
 
 [그대로 둘 문구 (정규식)]
 {anchors}
-
+{warn_block}
 [원래 구간]
 {section}
 
@@ -83,8 +88,18 @@ def sections(doc):
     return lines, out
 
 
-def check(orig, rev, facts):
+def check(orig, rev, facts, warn_ids=None):
     errs = []
+    if warn_ids is not None:
+        # 규칙 9 확인: 경고 줄은 허용된 문항에만, 그 수를 넘지 않게
+        wl = [ln for ln in rev.split("\n") if "⚠️" in ln]
+        if len(wl) > len(warn_ids):
+            errs.append(f"경고 줄이 {len(wl)}개 — 이 구간은 {len(warn_ids)}개까지 (규칙 9)")
+        for ln in wl:
+            hit = {f["fact_id"] for f in facts
+                   if any(re.search(rx, ln) for rx in f["units"]) or re.sub(r"\s+", "", f["correct"]) in re.sub(r"\s+", "", ln)}
+            if hit - set(warn_ids):
+                errs.append(f"경고 줄을 쓰면 안 되는 문항 {sorted(hit - set(warn_ids))} (규칙 9): {ln.strip()[:50]}")
     o, r = nums(orig), nums(rev)
     lost = [k for k in o if r[k] == 0]
     added = [k for k in r if o[k] == 0]
@@ -118,6 +133,7 @@ def main():
     ap.add_argument("--dst", default="wc_rag4_rev")
     ap.add_argument("--base", default="luna_m11_age")
     ap.add_argument("--limit", type=float, default=0.8)  # 중 또는 하 정답률이 이 값 미만인 문항을 고친다
+    ap.add_argument("--max-warn", type=int, default=0)  # 규칙 9: 경고 줄을 쓸 문항 수 (0 = 제한 없음, 규칙 1~8만)
     a = ap.parse_args()
     bm = load("b_modu_style", "b_modu_style.py")
     t = load("c_tune", "c_tune.py")
@@ -137,6 +153,12 @@ def main():
         stat[k] = (acc, picks)
         f["correct"] = next(o["text"] for o in opts[k].values() if o["correct"])
     weak = [f for f in facts if min(stat[f["fact_id"]][0]["중"], stat[f["fact_id"]][0]["하"]) < a.limit]
+    rules = REVISE_RULES + (RULE9 if a.max_warn else "")
+    # 규칙 9: 중·하 평균 정답률이 가장 낮은 K개 문항만 경고 줄 허용
+    warn_all = ({f["fact_id"] for f in sorted(weak, key=lambda f: (stat[f["fact_id"]][0]["중"] + stat[f["fact_id"]][0]["하"]) / 2)
+                 [:a.max_warn]} if a.max_warn else None)
+    if warn_all is not None:
+        print("경고 줄 허용 문항:", sorted(warn_all))
 
     lines, secs = sections(doc)
     log, new_lines, cur = [], [], 0
@@ -154,12 +176,15 @@ def main():
             f" / 고른 보기: " + ", ".join(f"{opts[f['fact_id']][kk]['text']}{'(정답)' if opts[f['fact_id']][kk]['correct'] else ''} {n}명"
                                      for kk, n in stat[f["fact_id"]][1].most_common()) for f in fs)
         anchors = "\n".join(f"- {rx}" for f in fs for rx in f["units"])
+        warn_ids = None if warn_all is None else [f["fact_id"] for f in fs if f["fact_id"] in warn_all]
+        warn_block = ("" if warn_ids is None else "\n[경고 줄을 쓸 문항]\n" + (
+            "\n".join(f"- {f['question']} (정답 {f['correct']})" for f in fs if f["fact_id"] in warn_ids) or "(없음)") + "\n")
         rev, errs = None, []
         for attempt in range(5):  # 최대 5번
             extra = ("" if not errs else "\n\n[이전 수정안의 문제 — 고쳐서 다시 쓰세요]\n" + "\n".join(errs))
-            out = bm.call_json(PROMPT.format(rules=REVISE_RULES, misreads=mis, anchors=anchors, section=text) + extra,
+            out = bm.call_json(PROMPT.format(rules=rules, misreads=mis, anchors=anchors, warn_block=warn_block, section=text) + extra,
                                f"revise:{a.dst}:{s_from}:{attempt}", SCHEMA, thinking="adaptive", effort="medium", max_tokens=6000)
-            errs = check(text, out["revised"], fs)
+            errs = check(text, out["revised"], fs, warn_ids)
             if not errs:
                 rev = out
                 break
@@ -180,7 +205,9 @@ def main():
     for name in ("facts.json", "options.json", "guess.json", "terms.json", "questions_raw.json"):  # 문제·보기·찍기 결과는 그대로
         shutil.copy(src / name, dst / name)
     (dst / "document.txt").write_text("\n".join(new_lines), encoding="utf-8")
-    (dst / "revision_log.json").write_text(json.dumps({"rules": REVISE_RULES, "base_run": a.base, "src": a.src, "sections": log},
+    (dst / "revision_log.json").write_text(json.dumps({"rules": rules, "base_run": a.base, "src": a.src,
+                                                       "warn_facts": sorted(warn_all) if warn_all is not None else None,
+                                                       "sections": log},
                                                       ensure_ascii=False, indent=1), encoding="utf-8")
     print("원문", len(doc), "자 → 수정본", len("\n".join(new_lines)), "자")
 
