@@ -4,6 +4,7 @@ import com.sona.api.document.domain.DocumentType;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -28,6 +29,23 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
             @Param("statuses") Collection<ReviewStatus> statuses,
             @Param("documentType") DocumentType documentType,
             Limit limit);
+
+    // PostgreSQL FOR UPDATE also conflicts with the FK lock acquired when inserting a new experiment.
+    @Query(
+            value = "select * from reviews where member_id = :memberId and id = :reviewId for update",
+            nativeQuery = true)
+    Optional<Review> findOwnedForDeletion(@Param("memberId") Long memberId, @Param("reviewId") Long reviewId);
+
+    @Query("""
+            select distinct d.s3Path
+            from Document d
+            where d.review.id = :reviewId
+              and not exists (
+                  select 1 from Document sibling
+                  where sibling.s3Path = d.s3Path and sibling.review.id <> :reviewId
+              )
+            """)
+    List<String> findUnsharedDocumentKeys(@Param("reviewId") Long reviewId);
 
     interface ListItem {
         Long getReviewId();
