@@ -1,0 +1,340 @@
+[
+ {
+  "clause_id": "구간2",
+  "quote_in_guide": true,
+  "question": "표준체 계약전환제도는 계약일로부터 몇 년 이후 신청할 수 있나요?",
+  "correct": "1년",
+  "wrong": [
+   {
+    "text": "0년",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "2년",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서에는 계약일로부터 1년 이후 조건을 충족하면 일반심사형 상품으로 전환할 수 있다고 기재되어 있습니다.",
+  "guide_quote": "표준체계약전환제도는 계약일로부터 1 년이후 아래의 조건을 충족할 경우 일반심사형 상품으로 전환하는 제도입니다.",
+  "key_phrases": [
+   "계약일로부터 1 년이후"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간2",
+  "quote_in_guide": true,
+  "question": "보험기간이 30년만기인 경우 가입나이의 최고 연령은 몇 세인가요?",
+  "correct": "70세",
+  "wrong": [
+   {
+    "text": "75세",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "65세",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "가입나이 표에서 30년만기의 최고 가입나이는 해약환급금 미지급형과 표준형 모두 70세입니다.",
+  "guide_quote": "30 년만기\n10∙15∙20 년납\n만15 세~70 세",
+  "key_phrases": [
+   "만15 세~70 세"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간3",
+  "quote_in_guide": true,
+  "question": "보험료 납입기간이 완료된 뒤 해지하면, 미지급형의 표준형 대비 해약환급금은 몇 퍼센트인가요?",
+  "correct": "50%",
+  "wrong": [
+   {
+    "text": "100%",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "납입기간 완료 후 해지 시 표준형 해약환급금의 50%를 지급한다고 안내되어 있습니다.",
+  "guide_quote": "보험료 납입기간이 완료된 이후 계약이 해지되는 경우에는 표준형 해약환급금의 50%에 해당하는 금액을 지급합니다.",
+  "key_phrases": [
+   "표준형 해약환급금",
+   "50%에 해당하는 금액"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간3",
+  "quote_in_guide": true,
+  "question": "간편심사형(3), 남자 40세, 종신, 20년납 예시에서 미지급형의 20년 경과 시 환급률은 몇 퍼센트인가요?",
+  "correct": "55.1%",
+  "wrong": [
+   {
+    "text": "86.3%",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0.0%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "해당 예시의 20년 경과 시 미지급형 환급률은 55.1%로 기재되어 있습니다.",
+  "guide_quote": "20 년\n523\n288\n55.1%",
+  "key_phrases": [
+   "해약환급금 미지급형",
+   "환급률(B/A)"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간5",
+  "quote_in_guide": true,
+  "question": "보험가입금액 100만원 기준, 표에 기재된 사망보험금은 얼마인가요?",
+  "correct": "100만원",
+  "wrong": [
+   {
+    "text": "500만원",
+    "critical": true,
+    "from_case": "C131"
+   },
+   {
+    "text": "50만원",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "표에 기재된 사망보험금은 100만원입니다. 다만 실제 지급액은 이 금액과 주계약의 이미 납입한 보험료 중 큰 금액이며, 특약보험료는 납입보험료 산정에서 제외됩니다. C131에서는 특약보험료도 포함해 돌려받을 수 있다고 오해한 사례가 있습니다.",
+  "guide_quote": "사망보험금과 주계약의 이미 납입한 보험료(다만, 보험료 납입이 면제된 경우 납입이 면제된 보험료를 포함한 금액으로 특약보험료는 제외한 금액) 중 큰 금액을 사망보험금으로 지급합니다.",
+  "key_phrases": [
+   "100만원",
+   "특약보험료는 제외"
+  ],
+  "evidence_cases": [
+   "C131"
+  ]
+ },
+ {
+  "clause_id": "구간6",
+  "quote_in_guide": true,
+  "question": "암보장개시일 이후 암 진단이 계약일부터 몇 년 미만에 확정되면 감액 지급 기준이 적용되나요?",
+  "correct": "1년",
+  "wrong": [
+   {
+    "text": "2년",
+    "critical": false,
+    "from_case": "C18"
+   },
+   {
+    "text": "6개월",
+    "critical": true,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서에서는 계약일부터 1년 미만인 경우 암진단비를 감액 지급한다고 정합니다. C18에서는 소비자가 2년 이내 감액 지급에 이의를 제기했으나, 이 상품의 기준은 1년입니다.",
+  "guide_quote": "계약일로부터\n1년 미만\n특약 보험가입금액의\n50%",
+  "key_phrases": [
+   "1년 미만",
+   "계약일로부터"
+  ],
+  "evidence_cases": [
+   "C18"
+  ]
+ },
+ {
+  "clause_id": "구간6",
+  "quote_in_guide": true,
+  "question": "계약일부터 1년 미만에 일반 암으로 진단확정되면 특약 보험가입금액의 몇 퍼센트를 지급하나요?",
+  "correct": "50%",
+  "wrong": [
+   {
+    "text": "100%",
+    "critical": true,
+    "from_case": "C18"
+   },
+   {
+    "text": "10%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "계약일부터 1년 미만이면 특약 보험가입금액의 50%를 지급합니다. C18의 소비자는 50% 지급에 이의를 제기했으며, 10%는 이 조항에서 유방암에만 적용되는 별도 조건의 지급률입니다.",
+  "guide_quote": "계약일로부터\n1년 미만\n특약 보험가입금액의\n50%",
+  "key_phrases": [
+   "1년 미만",
+   "50%"
+  ],
+  "evidence_cases": [
+   "C18"
+  ]
+ },
+ {
+  "clause_id": "구간7",
+  "quote_in_guide": true,
+  "question": "이 특약에서 계약일부터 1년 미만에 진단확정되면 보험가입금액의 몇 퍼센트를 지급하나요?",
+  "correct": "50%",
+  "wrong": [
+   {
+    "text": "100%",
+    "critical": true,
+    "from_case": "C18"
+   },
+   {
+    "text": "30%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서는 이 특약의 각 진단비에 대해 계약일부터 1년 미만에 진단확정되면 특약 보험가입금액의 50%를 지급한다고 정합니다.",
+  "guide_quote": "특약 보험가입금액 (다만, 계약일로부터 1년미만 진단확정시 50% 지급)",
+  "key_phrases": [
+   "계약일로부터 1년미만",
+   "50% 지급"
+  ],
+  "evidence_cases": [
+   "C18"
+  ]
+ },
+ {
+  "clause_id": "구간7",
+  "quote_in_guide": true,
+  "question": "이 특약의 각 진단비는 진단확정 시 최대 몇 회 지급되나요?",
+  "correct": "1회",
+  "wrong": [
+   {
+    "text": "2회",
+    "critical": true,
+    "from_case": "D64758"
+   },
+   {
+    "text": "0회",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "각 진단비의 지급사유에는 최초 1회한이라고 명시되어 있어, 해당 진단비는 최대 1회 지급됩니다.",
+  "guide_quote": "기타피부암으로 진단확정 되었을 때 (최초 1회한)",
+  "key_phrases": [
+   "최초 1회한"
+  ],
+  "evidence_cases": [
+   "D64758"
+  ]
+ },
+ {
+  "clause_id": "구간8",
+  "quote_in_guide": true,
+  "question": "암 최초 진단 후 특약 보험기간이 끝나도 보험금 지급기간이 남아 있다면, 최초 진단일부터 최대 몇 년까지 지급 대상이 되나요?",
+  "correct": "10년",
+  "wrong": [
+   {
+    "text": "0년",
+    "critical": false,
+    "from_case": "C146"
+   },
+   {
+    "text": "15년",
+    "critical": true,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "최초 암진단확정일부터 10년까지가 보험금 지급기간이며, 특약 보험기간이 종료되어도 그 지급기간이 끝나지 않았다면 보험금을 지급합니다. C146의 소비자는 계약 종료 후 치료에 대한 보험금이 지급되지 않는다고 믿었지만, 이 조항은 보험기간 종료와 보험금 지급기간 종료를 구분합니다.",
+  "guide_quote": "“보험금 지급기간”이란 암의 최초 진단확정일(이하 “최초 암진단확정일”이라 합니다)부터 그 날을 포함하여 10년까지의 기간으로 보험금 지급 대상이 되는 기간을 말합니다.",
+  "key_phrases": [
+   "최초 암진단확정일",
+   "10년까지의 기간",
+   "보험기간이 종료되더라도"
+  ],
+  "evidence_cases": [
+   "C146"
+  ]
+ },
+ {
+  "clause_id": "구간8",
+  "quote_in_guide": true,
+  "question": "암주요치료비는 한 연도에 몇 회까지 지급되나요?",
+  "correct": "1회",
+  "wrong": [
+   {
+    "text": "0회",
+    "critical": false,
+    "from_case": "C146"
+   },
+   {
+    "text": "2회",
+    "critical": true,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "암주요치료비는 연간 1회 지급됩니다. C146의 소비자는 계약 종료 후 받은 치료에 대한 보험금이 지급되지 않는다고 믿었지만, 약관은 보험기간 중 암 진단을 받은 뒤 지급기간이 끝나지 않은 경우 보험기간 종료 후에도 보험금을 지급한다고 정합니다.",
+  "guide_quote": "암주요치료비와 상급종합병원Ⅱ암주요치료비는 각각 연간 1회에 한하여 보험금을 지급하며, 이를 초과하여 발생한 “암 주요치료”에 대해서는 보험금을 지급하지 않습니다.",
+  "key_phrases": [
+   "연간 1회에 한하여",
+   "암주요치료비",
+   "보험금을 지급"
+  ],
+  "evidence_cases": [
+   "C146"
+  ]
+ },
+ {
+  "clause_id": "구간9",
+  "quote_in_guide": true,
+  "question": "간편심사형(3) 예시에서 표준형으로 20년 경과 후 해지할 때 환급률은 몇 퍼센트인가요?",
+  "correct": "86.3%",
+  "wrong": [
+   {
+    "text": "90.1%",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "55.1%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "간편심사형(3) 예시의 표준형은 20년 경과 시 환급률이 86.3%입니다.",
+  "guide_quote": "20 년 523 288 55.1% 668 576 86.3%",
+  "key_phrases": [
+   "해약환급금 예시",
+   "환급률(B/A)"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간9",
+  "quote_in_guide": true,
+  "question": "간편심사형(3) 예시에서 표준형으로 30년 경과 후 해지할 때 환급률은 몇 퍼센트인가요?",
+  "correct": "103.6%",
+  "wrong": [
+   {
+    "text": "108.6%",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "66.2%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "간편심사형(3) 예시의 표준형은 30년 경과 시 환급률이 103.6%입니다.",
+  "guide_quote": "30 년 523 346 66.2% 668 692 103.6%",
+  "key_phrases": [
+   "해약환급금 예시",
+   "환급률(B/A)"
+  ],
+  "evidence_cases": []
+ }
+]

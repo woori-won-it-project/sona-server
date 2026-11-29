@@ -52,7 +52,7 @@ def case_dir(case):
     return d
 
 
-DOC_CASES = {"won_rag": "won", "won_mix": "won"}  # won_mix: 조건형(SPECIFIC_RULE) — 숫자형 won_rag 와 합쳐 비교  # 약관 조항 대신 설명서 구간으로 검색하는 케이스 → 설명서가 있는 케이스 폴더
+DOC_CASES = {"won_rag": "won", "won_mix": "won", "wc_rag": "wc"}  # won_mix: 조건형(SPECIFIC_RULE) — 숫자형 won_rag 와 합쳐 비교  # 약관 조항 대신 설명서 구간으로 검색하는 케이스 → 설명서가 있는 케이스 폴더
 
 
 DOC_RULE = """
@@ -64,7 +64,7 @@ def doc_sections(src):
     lines = (ROOT / "results_valid" / src / "document.txt").read_text(encoding="utf-8").splitlines()
     out, cur = [], []
     for ln in lines:
-        if re.match(r"^(Q\d+[:.]|■)", ln) and cur:
+        if re.match(r"^(Q\d+[:.]|Q :|■|-. 무배당)", ln) and cur:
             out.append(cur)
             cur = []
         cur.append(ln)
@@ -184,7 +184,7 @@ SPECIFIC_RULE = """
 
 # v6 (dy_rag6~): dy_rag5 도 15문항 중 3개만 찍기 검사 통과. 통과한 것은 모두 '업계 표준과 다른 숫자' 문항.
 # 그래서 정답을 숫자 하나로 정하고, 세 보기를 같은 단위의 숫자만으로 쓴다 (문장 단서 제거).
-NUMERIC_CASES = {"dy_rag6", "dy_rag7", "won_rag"}
+NUMERIC_CASES = {"dy_rag6", "dy_rag7", "won_rag", "wc_rag"}
 NUMERIC_RULE = """
 
 [중요 — 숫자형 문제만]

@@ -1,0 +1,278 @@
+[
+ {
+  "fact_id": "R1",
+  "options": [
+   {
+    "text": "0.5년",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2년",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "1년",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R10",
+  "options": [
+   {
+    "text": "10년",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "5년",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "15년",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R11",
+  "options": [
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R12",
+  "options": [
+   {
+    "text": "88.1%",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "82.6%",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "86.3%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R13",
+  "options": [
+   {
+    "text": "103.6%",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "104.6%",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "105.6%",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R2",
+  "options": [
+   {
+    "text": "70세",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "75세",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "65세",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R3",
+  "options": [
+   {
+    "text": "30%",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "70%",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R4",
+  "options": [
+   {
+    "text": "70.0%",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "50.0%",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "55.1%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R5",
+  "options": [
+   {
+    "text": "50만원",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "500만원",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "100만원",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R7",
+  "options": [
+   {
+    "text": "80%",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "30%",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R8",
+  "options": [
+   {
+    "text": "30%",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "80%",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R9",
+  "options": [
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ }
+]
