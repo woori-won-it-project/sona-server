@@ -23,7 +23,7 @@ public enum ErrorCode {
 
     // 검수 상태
     INVALID_REVIEW_STATUS(HttpStatus.CONFLICT, "지금 단계에서는 할 수 없는 작업입니다."),
-    REVIEW_PROCESSING(HttpStatus.CONFLICT, "분석 또는 실험이 진행 중입니다. 끝난 뒤 다시 시도해 주세요."),
+    REVIEW_PROCESSING(HttpStatus.CONFLICT, "분석 또는 실험이 진행 중입니다."),
     REVIEW_LOCKED(HttpStatus.CONFLICT, "첫 실험 이후에는 질문, 기준답안, 페르소나를 바꿀 수 없습니다."),
 
     // 문서

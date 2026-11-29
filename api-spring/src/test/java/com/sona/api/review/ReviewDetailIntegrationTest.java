@@ -1,0 +1,204 @@
+package com.sona.api.review;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.document.application.DocumentStorage;
+import com.sona.api.document.application.DocumentStorage.FailureReason;
+import com.sona.api.document.application.DocumentStorage.Metadata;
+import com.sona.api.document.application.DocumentStorage.StorageException;
+import com.sona.api.document.domain.DocumentType;
+import com.sona.api.global.auth.TokenProvider;
+import com.sona.api.global.error.BusinessException;
+import com.sona.api.global.error.ErrorCode;
+import com.sona.api.review.application.ReviewDetailSnapshot;
+import com.sona.api.review.application.ReviewQueryService;
+import com.sona.api.review.domain.ReviewStatus;
+import com.sona.api.review.domain.ReviewStep;
+import java.time.LocalDateTime;
+import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.annotation.Transactional;
+
+@SpringBootTest
+@ActiveProfiles("test")
+@AutoConfigureMockMvc
+@Transactional
+class ReviewDetailIntegrationTest {
+
+    @Autowired
+    ReviewQueryService reviewQueryService;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    @Autowired
+    ObjectMapper objectMapper;
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    TokenProvider tokens;
+
+    @MockitoBean
+    DocumentStorage storage;
+
+    Long memberId;
+    Long reviewId;
+
+    @BeforeEach
+    void createReview() {
+        memberId = jdbc.queryForObject(
+                "insert into members (employee_number, name, password_hash) values ('review-detail-member', 'test', 'unused') returning id",
+                Long.class);
+        reviewId = jdbc.queryForObject("""
+                insert into reviews (member_id, current_step, created_at, updated_at)
+                values (?, 'ANSWER_APPROVE', timestamp '2026-11-25 10:00:00', timestamp '2026-11-28 10:30:00') returning id
+                """, Long.class, memberId);
+    }
+
+    @Test
+    void copiesReviewStateAndAllDocumentVersionsWithoutSerializingStoragePaths() {
+        insertDocument("PRODUCT_GUIDE", 2, "guide-v2.pdf");
+        Long firstGuide = insertDocument("PRODUCT_GUIDE", 1, "guide-v1.pdf");
+        insertDocument("TERMS", 1, "terms.pdf");
+
+        ReviewDetailSnapshot detail = reviewQueryService.getDetailSnapshot(memberId, reviewId);
+
+        assertThat(detail.reviewId()).isEqualTo(reviewId);
+        assertThat(detail.title()).isNull();
+        assertThat(detail.status()).isEqualTo(ReviewStatus.IN_PROGRESS);
+        assertThat(detail.currentStep()).isEqualTo(ReviewStep.ANSWER_APPROVE);
+        assertThat(detail.createdAt()).isEqualTo(LocalDateTime.of(2026, 11, 25, 10, 0));
+        assertThat(detail.updatedAt()).isEqualTo(LocalDateTime.of(2026, 11, 28, 10, 30));
+        assertThat(detail.completedAt()).isNull();
+        assertThat(detail.documents())
+                .extracting(ReviewDetailSnapshot.DocumentMetadata::filename)
+                .containsExactly("guide-v1.pdf", "guide-v2.pdf", "terms.pdf");
+        assertThat(detail.documents().getFirst())
+                .isEqualTo(new ReviewDetailSnapshot.DocumentMetadata(
+                        firstGuide, DocumentType.PRODUCT_GUIDE, "guide-v1.pdf", 1L, "test/guide-v1.pdf"));
+        JsonNode documentJson = objectMapper.valueToTree(detail.documents().getFirst());
+        assertThat(documentJson.has("s3Path")).isFalse();
+        assertThat(documentJson.has("fileSize")).isFalse();
+    }
+
+    @Test
+    void returnsEmptyDocumentsAndTheStoredCompletionTimeForACompletedReview() {
+        jdbc.update(
+                "update reviews set status = 'COMPLETED', completed_at = timestamp '2026-11-28 11:00:00' where id = ?",
+                reviewId);
+
+        ReviewDetailSnapshot detail = reviewQueryService.getDetailSnapshot(memberId, reviewId);
+
+        assertThat(detail.documents()).isEmpty();
+        assertThat(detail.status()).isEqualTo(ReviewStatus.COMPLETED);
+        assertThat(detail.completedAt()).isEqualTo(LocalDateTime.of(2026, 11, 28, 11, 0));
+    }
+
+    @Test
+    void treatsMissingAndOtherMembersReviewsAsNotFound() {
+        Long otherMember = jdbc.queryForObject(
+                "insert into members (employee_number, name, password_hash) values ('review-detail-other', 'test', 'unused') returning id",
+                Long.class);
+
+        assertNotFound(otherMember, reviewId);
+        assertNotFound(memberId, -1L);
+    }
+
+    @Test
+    void returnsDocumentByteLengthsAndDoesNotExposeStorageKeys() throws Exception {
+        Long guideId = insertDocument("PRODUCT_GUIDE", 2, "guide.pdf");
+        Long termsId = insertDocument("TERMS", 1, "terms.pdf");
+        when(storage.head("test/guide.pdf")).thenReturn(Optional.of(new Metadata(320, Optional.empty())));
+        when(storage.head("test/terms.pdf")).thenReturn(Optional.of(new Metadata(0, Optional.empty())));
+
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewId").value(reviewId))
+                .andExpect(jsonPath("$.data.documents.length()").value(2))
+                .andExpect(jsonPath("$.data.documents[0].documentId").value(guideId))
+                .andExpect(jsonPath("$.data.documents[0].fileSize").value(320))
+                .andExpect(jsonPath("$.data.documents[1].documentId").value(termsId))
+                .andExpect(jsonPath("$.data.documents[1].fileSize").value(0))
+                .andExpect(jsonPath("$.data.documents[0].s3Path").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void rejectsNonOwnersBeforeRequestingStorageMetadata() throws Exception {
+        insertDocument("TERMS", 1, "terms.pdf");
+        mvc.perform(authenticatedDetail(memberId + 1000))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void returnsAServerErrorWhenStoredDocumentMetadataCannotBeRead() throws Exception {
+        insertDocument("TERMS", 1, "terms.pdf");
+        when(storage.head("test/terms.pdf")).thenThrow(new StorageException(FailureReason.ACCESS_DENIED, null));
+
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+    }
+
+    @Test
+    void writesAllDetailTimestampsAtSecondPrecision() throws Exception {
+        jdbc.update("""
+                update reviews
+                set status = 'COMPLETED',
+                    created_at = timestamp '2026-11-25 10:00:00.012345',
+                    updated_at = timestamp '2026-11-28 10:30:00.654321',
+                    completed_at = timestamp '2026-11-29 11:00:00.123456'
+                where id = ?
+                """, reviewId);
+
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.createdAt").value("2026-11-25T10:00:00"))
+                .andExpect(jsonPath("$.data.updatedAt").value("2026-11-28T10:30:00"))
+                .andExpect(jsonPath("$.data.completedAt").value("2026-11-29T11:00:00"));
+    }
+
+    private MockHttpServletRequestBuilder authenticatedDetail(Long owner) {
+        return get("/api/v1/reviews/{reviewId}", reviewId)
+                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(owner));
+    }
+
+    private void assertNotFound(Long owner, Long id) {
+        assertThatThrownBy(() -> reviewQueryService.getDetailSnapshot(owner, id))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    private Long insertDocument(String type, long version, String filename) {
+        return jdbc.queryForObject(
+                "insert into documents (review_id, document_type, version, original_filename, s3_path) values (?, ?, ?, ?, ?) returning id",
+                Long.class,
+                reviewId,
+                type,
+                version,
+                filename,
+                "test/" + filename);
+    }
+}
