@@ -129,7 +129,10 @@ def stage_questions() -> list[dict]:
 
 # ---------- 가상고객 ----------
 def people() -> list[dict]:
-    with (ROOT / "data" / "personas.csv").open(encoding="utf-8-sig") as f:
+    # PERSONA_FILE (2026-11-29): NVIDIA 데이터셋으로 만든 72명(data/personas_nemotron.csv) 등으로 바꿔 쓸 때. 기본은 기존 72명
+    import os
+    name = os.environ.get("PERSONA_FILE", "personas.csv")
+    with (ROOT / "data" / name).open(encoding="utf-8-sig") as f:
         return list(csv.DictReader(f))
 
 

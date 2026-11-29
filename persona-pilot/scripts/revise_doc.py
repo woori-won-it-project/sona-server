@@ -41,7 +41,7 @@ REVISE_RULES = """1. 사실(숫자·기간·비율·금액·조건·대상·예�
 5. 어려운 보험 용어는 그대로 두되, 바로 뒤에 쉬운 말 풀이를 붙여도 됩니다.
 6. [그대로 둘 문구]에 있는 문구는 글자 그대로 남기고, 그 사실을 말하는 문장에는 반드시 그 문구를 넣습니다.
 7. 표·숫자 나열은 줄을 바꿔 정리해도 되지만 숫자는 그대로 둡니다.
-8. '⚠️ 꼭 확인하세요:' 한 줄에는 한도·예외 숫자를 하나만 씁니다. 알릴 숫자가 여러 개면 경고 줄을 나눕니다."""
+8. '⚠️ 꼭 확인하세요:' 한 줄에는 한도·예외 하나(한 가지 사실)만 씁니다. 알릴 한도가 여러 개면 경고 줄을 나눕니다."""
 # 규칙 8 (2026-11-29, 사용자 결정): wc_rag4_rev 에서 60일·365일을 한 경고문에 같이 넣었더니 365일 문항의 중 정답률이 71 → 46 으로 떨어짐
 
 PROMPT = """보험 상품설명서의 한 구간을 소비자가 덜 오해하도록 고쳐 쓰세요.
@@ -93,8 +93,14 @@ def check(orig, rev, facts):
     if added:
         errs.append(f"새로 생긴 숫자 {added}")
     for ln in rev.split("\n"):
-        if "⚠️" in ln and sum(nums(ln).values()) > 1:
-            errs.append(f"경고 줄에 숫자가 여러 개 (규칙 8): {ln.strip()[:50]}")
+        if "⚠️" not in ln:
+            continue
+        # 규칙 8 확인: 경고 줄 하나에 '문항 하나의 사실'만. 문구나 정답 숫자가 걸리는 문항이 2개 이상이면 거절
+        # (유방암 '180일 이전이면 10%' 처럼 한 사실 안의 조건·금액 숫자 두 개는 허용)
+        hit = {f["fact_id"] for f in facts
+               if any(re.search(rx, ln) for rx in f["units"]) or re.sub(r"\s+", "", f["correct"]) in re.sub(r"\s+", "", ln)}
+        if len(hit) > 1:
+            errs.append(f"경고 줄에 사실이 여러 개 {sorted(hit)} (규칙 8): {ln.strip()[:50]}")
     for f in facts:
         for rx in f["units"]:
             if not re.search(rx, rev):

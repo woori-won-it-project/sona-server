@@ -115,6 +115,9 @@ def apply(params):
     def hide_units(p, sentences):
         import re
         raw = params["unit_base"] + float(p["diligence"]) + bonus.get(p["knowledge"], 0.0)
+        if params.get("fin_adjust") and p.get("fin_score"):
+            # v15 (2026-11-29): 같은 단계 안에서도 개인 금융지식 점수가 높을수록 덜 놓친다 — (점수 - 단계 평균)/100 (가정값)
+            raw += (float(p["fin_score"]) - FIN_MEAN[p["knowledge"]]) / 100
         age_f = float((params.get("age_unit") or {}).get(p["age_group"], 1.0))
         if params.get("age_unit_precap"):
             # v14 (2026-11-29): 최대 1로 자르기 '전에' 나이 배수를 곱한다. v13 은 자른 뒤 곱해서 상·중이 똑같이 0.56 이 됐다
@@ -133,6 +136,10 @@ def apply(params):
         return missed
 
     ch.hide_content_units = hide_units
+    global FIN_MEAN
+    _ps = [q for q in bm.people() if q.get("fin_score")]
+    FIN_MEAN = {L: (sum(float(q["fin_score"]) for q in _ps if q["knowledge"] == L)
+                    / max(1, sum(1 for q in _ps if q["knowledge"] == L))) for L in "상중하"}
 
 
 def grade(answers):
