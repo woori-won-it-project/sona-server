@@ -39,6 +39,9 @@ def load(name, file):
 # 동양생명 암치료보험: 상품설명서(guide_only)에 다뤄질 수 있는 조항
 # v1 (2026-11-28): 7·8·11·12·28·40 → 5문항. v2: 질문 수를 늘리려고 15개로 넓힘 (설명서로 답할 수 없으면 LLM 이 0개를 낸다)
 DY_CLAUSES = [3, 4, 7, 8, 9, 11, 12, 13, 21, 24, 28, 31, 34, 35, 40]
+# v3 (dy_rag7~): 질문 수를 10개 이상으로 늘리려고 숫자가 나올 만한 조항 16개를 더함 (31개)
+DY_CLAUSES_WIDE = DY_CLAUSES + [2, 5, 6, 10, 15, 16, 23, 25, 26, 27, 29, 33, 36, 37, 41, 45]
+WIDE_CASES = {"dy_rag7"}
 N_BASE, N_DEC = 14, 6
 FIELD_CHARS = 350  # 자료 칸별로 LLM 에 넘기는 글자 수
 
@@ -49,11 +52,11 @@ def case_dir(case):
     return d
 
 
-def dy_clauses():
+def dy_clauses(case=""):
     mat = load("build_materials", "02_build_materials.py")
     arts = mat.split_articles(mat.load_main_terms())
     out = []
-    for n in DY_CLAUSES:
+    for n in (DY_CLAUSES_WIDE if case in WIDE_CASES else DY_CLAUSES):
         text = arts[n]
         title = re.search(r"【([^】]+)】", text)
         out.append({"clause_id": f"제{n}조", "title": title.group(1) if title else "", "text": text})
@@ -67,7 +70,7 @@ def stage_search(case):
     from retrieval_mix import by_score, rank_split
 
     load_dotenv()
-    clauses = dy_clauses()
+    clauses = dy_clauses(case)
     res = oa_client().embeddings.create(model=DEFAULT_MODEL, input=[c["text"] for c in clauses],
                                         dimensions=DEFAULT_DIMENSIONS)
     vecs = [d.embedding for d in sorted(res.data, key=lambda d: d.index)]
@@ -158,13 +161,13 @@ SPECIFIC_RULE = """
 
 # v6 (dy_rag6~): dy_rag5 도 15문항 중 3개만 찍기 검사 통과. 통과한 것은 모두 '업계 표준과 다른 숫자' 문항.
 # 그래서 정답을 숫자 하나로 정하고, 세 보기를 같은 단위의 숫자만으로 쓴다 (문장 단서 제거).
-NUMERIC_CASES = {"dy_rag6"}
+NUMERIC_CASES = {"dy_rag6", "dy_rag7"}
 NUMERIC_RULE = """
 
 [중요 — 숫자형 문제만]
 - 쟁점은 분쟁 자료에서 가져오되, 정답이 **설명서에 적힌 숫자 하나**(기간·나이·비율·횟수·금액·일수)인 질문만 만드세요.
   예) "이 상품은 가입 후 몇 년 안에 지급사유가 생기면 감액 지급하나요?" → 정답 "1년"
-- 숫자로 답할 수 없는 쟁점이면 0개.
+- 숫자로 답할 수 없는 쟁점이면 0개. 한 조항에 이 상품만의 숫자가 여러 개 있으면 **서로 다른 숫자로 최대 3개**까지 만드세요.
 - 세 보기는 **같은 단위의 숫자만** 쓰세요 (예: "1년" / "2년" / "3년", "50%" / "70%" / "80%"). 설명 문장을 붙이지 마세요.
   조건이 꼭 필요하면 질문에 넣고, 보기는 숫자만 다르게 하세요.
 - 오답 숫자는 업계에서 흔한 숫자나 설명서 안의 다른 숫자로 고르세요. 정답이 '가운데 값'으로만 몰리지 않게 하세요.
@@ -190,7 +193,7 @@ def stage_generate(case):
         guide = json.loads((ROOT / "results_c" / "path_docs.json").read_text(encoding="utf-8"))["guide_only"]["text"]
     else:
         guide = (ROOT / "results_b" / "document.txt").read_text(encoding="utf-8")
-    clauses = {c["clause_id"]: c for c in dy_clauses()}
+    clauses = {c["clause_id"]: c for c in dy_clauses(case)}
     compact = guide.replace(" ", "")
     raw, facts, options = [], [], []
     for s in search:

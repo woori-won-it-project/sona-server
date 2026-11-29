@@ -1,0 +1,531 @@
+[
+ {
+  "fact_id": "R1",
+  "options": [
+   {
+    "text": "6개월",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2년",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "1년",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R10",
+  "options": [
+   {
+    "text": "3영업일",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2영업일",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "5영업일",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R11",
+  "options": [
+   {
+    "text": "30일",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "15일",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "7일",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R12",
+  "options": [
+   {
+    "text": "80세",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "90세",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "100세",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R13",
+  "options": [
+   {
+    "text": "30일",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "180일",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "90일",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R14",
+  "options": [
+   {
+    "text": "30일",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "14일",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "7일",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R16",
+  "options": [
+   {
+    "text": "700,920원",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "0원",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "93,030원",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R17",
+  "options": [
+   {
+    "text": "2년",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "1년",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "0.5년",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R18",
+  "options": [
+   {
+    "text": "1,000만원",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "500만원",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "2,000만원",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R19",
+  "options": [
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R2",
+  "options": [
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R20",
+  "options": [
+   {
+    "text": "1개월",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "6개월",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "3개월",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R21",
+  "options": [
+   {
+    "text": "70세",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "60세",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "80세",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R22",
+  "options": [
+   {
+    "text": "0원",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "420,960원",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "745,530원",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R3",
+  "options": [
+   {
+    "text": "15년",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "10년",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "0년",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R4",
+  "options": [
+   {
+    "text": "10,000만원",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "3,000만원",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "5,000만원",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R5",
+  "options": [
+   {
+    "text": "2년",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "6개월",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "1년",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R6",
+  "options": [
+   {
+    "text": "30%",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "70%",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R7",
+  "options": [
+   {
+    "text": "11차년도",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "9차년도",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "10차년도",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R8",
+  "options": [
+   {
+    "text": "3년",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "1년",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "2년",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R9",
+  "options": [
+   {
+    "text": "60일",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "30일",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "45일",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R23",
+  "options": [
+   {
+    "text": "4가지",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "6가지",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "8가지",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R24",
+  "options": [
+   {
+    "text": "최초 갑상선암 진단일부터 1년까지이며, 전이 진단일에 기간을 새로 세지 않는다.",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "림프절 전이 진단일부터 10년까지이며, 전이 진단일에 기간을 새로 센다.",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "최초 갑상선암 진단일부터 10년까지이며, 전이 진단일에 기간을 새로 세지 않는다.",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ }
+]
