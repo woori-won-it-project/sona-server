@@ -39,6 +39,9 @@ TERMS_PROMPT = """아래 보험 상품설명서에서 보험을 잘 모르는 �
 {doc}"""
 
 
+GUESS_LIMIT = 0.6  # 읽지 않고 이 비율을 넘게 맞히면 상식 문항으로 빼고 채점 (2026-11-29: --guess-limit 로 완화 가능)
+
+
 def setup(case):
     d = ROOT / "results_valid" / case
     doc = (d / "document.txt").read_text(encoding="utf-8")
@@ -57,7 +60,7 @@ def setup(case):
     gf = d / "guess.json"
     if gf.exists():
         guess = json.loads(gf.read_text(encoding="utf-8"))
-        t.COMMON_SENSE = {k for k, v in guess.items() if v > 0.6}
+        t.COMMON_SENSE = {k for k, v in guess.items() if v > GUESS_LIMIT}
     return d, doc
 
 
@@ -102,7 +105,9 @@ if __name__ == "__main__":
     ap.add_argument("stage", choices=["terms", "options", "run", "all"])
     ap.add_argument("--case", default="won")
     ap.add_argument("--label", default="v5")
+    ap.add_argument("--guess-limit", type=float, default=0.6)
     a = ap.parse_args()
+    GUESS_LIMIT = a.guess_limit
     d, doc = setup(a.case)
     if a.stage in ("terms", "all"):
         stage_terms(d, doc)
