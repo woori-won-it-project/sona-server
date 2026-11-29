@@ -4,6 +4,7 @@ import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.application.DocumentUploadValidator;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import com.sona.api.global.openai.ResponsesClient.Pdf;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.StringWriter;
@@ -21,9 +22,11 @@ import org.apache.pdfbox.text.PDFTextStripper;
 
 final class AnalysisPdf implements AutoCloseable {
     private final PDDocument source;
+    private final byte[] bytes;
 
-    private AnalysisPdf(PDDocument source) {
+    private AnalysisPdf(PDDocument source, byte[] bytes) {
         this.source = source;
+        this.bytes = bytes;
     }
 
     static AnalysisPdf open(DocumentStorage storage, String key, Runnable checkDeadline) throws IOException {
@@ -37,12 +40,28 @@ final class AnalysisPdf implements AutoCloseable {
         if (bytes.length > DocumentUploadValidator.MAX_FILE_SIZE) {
             throw unsupportedTextPdf();
         }
+        return load(bytes);
+    }
+
+    static AnalysisPdf open(Pdf original) {
+        return load(original.bytes());
+    }
+
+    private static AnalysisPdf load(byte[] bytes) {
         try {
-            return new AnalysisPdf(
-                    Loader.loadPDF(new RandomAccessReadBuffer(bytes), IOUtils.createTempFileOnlyStreamCache()));
+            var document = Loader.loadPDF(new RandomAccessReadBuffer(bytes), IOUtils.createTempFileOnlyStreamCache());
+            if (document.getNumberOfPages() == 0) {
+                document.close();
+                throw unsupportedTextPdf();
+            }
+            return new AnalysisPdf(document, bytes);
         } catch (IOException failure) {
             throw unsupportedTextPdf();
         }
+    }
+
+    Pdf original(String filename) {
+        return new Pdf(filename, bytes);
     }
 
     List<String> readPages(Runnable checkDeadline) throws IOException {
