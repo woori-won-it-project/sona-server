@@ -22,6 +22,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.LongSupplier;
 import org.springframework.core.io.ClassPathResource;
 
 public final class ReviewPdfExtractor {
@@ -32,13 +33,24 @@ public final class ReviewPdfExtractor {
     private final Settings settings;
     private final ExtractionPrompt termsPrompt;
     private final ExtractionPrompt guidePrompt;
+    private final LongSupplier nanoTime;
 
     public ReviewPdfExtractor(DocumentStorage storage, ResponsesClient client, ObjectMapper mapper, Settings settings) {
+        this(storage, client, mapper, settings, System::nanoTime);
+    }
+
+    ReviewPdfExtractor(
+            DocumentStorage storage,
+            ResponsesClient client,
+            ObjectMapper mapper,
+            Settings settings,
+            LongSupplier nanoTime) {
         this.storage = storage;
         this.client = client;
         this.termsCandidates = new ClauseCandidates(mapper);
         this.guideCandidates = new GuideCandidates(mapper);
         this.settings = settings;
+        this.nanoTime = nanoTime;
         this.termsPrompt = new ExtractionPrompt(
                 "terms.pdf", "terms_clauses", loadPrompt("terms_clause_extraction_v1.md"), termsCandidates.schema());
         this.guidePrompt = new ExtractionPrompt(
@@ -49,11 +61,12 @@ public final class ReviewPdfExtractor {
     }
 
     public Result extract(String termsKey, String productGuideKey) {
-        long started = System.nanoTime();
-        try (var guide = AnalysisPdf.open(storage, productGuideKey);
-                var terms = AnalysisPdf.open(storage, termsKey)) {
-            var guidePages = guide.readPages();
-            var termsPages = terms.readPages();
+        long started = nanoTime.getAsLong();
+        Runnable checkDeadline = () -> requireTimeRemaining(started);
+        try (var guide = AnalysisPdf.open(storage, productGuideKey, checkDeadline);
+                var terms = AnalysisPdf.open(storage, termsKey, checkDeadline)) {
+            var guidePages = guide.readPages(checkDeadline);
+            var termsPages = terms.readPages(checkDeadline);
             var clauses = extractTerms(terms, termsPages, started);
             var passages = extractGuide(guide, guidePages, started);
             requireTimeRemaining(started);
@@ -163,7 +176,7 @@ public final class ReviewPdfExtractor {
         requireTimeRemaining(started);
         var content = List.<ResponsesClient.Content>of(
                 new Text("This PDF has " + window.size() + " local pages." + scope),
-                new Pdf(prompt.filename(), document.copy(window)));
+                new Pdf(prompt.filename(), document.copy(window, () -> requireTimeRemaining(started))));
         var outcome = client.respond(new Request(
                 settings.model(),
                 prompt.instructions(),
@@ -174,6 +187,7 @@ public final class ReviewPdfExtractor {
         if (!(outcome instanceof Completed completed)) {
             throw invalid();
         }
+        requireTimeRemaining(started);
         return completed.json();
     }
 
@@ -190,8 +204,8 @@ public final class ReviewPdfExtractor {
     }
 
     private Duration requireTimeRemaining(long started) {
-        long remaining = settings.totalTimeout().toNanos() - (System.nanoTime() - started);
-        if (remaining <= 0) {
+        long remaining = settings.totalTimeout().toNanos() - (nanoTime.getAsLong() - started);
+        if (remaining <= 0 || Thread.currentThread().isInterrupted()) {
             throw invalid();
         }
         return Duration.ofNanos(Math.min(remaining, settings.requestTimeout().toNanos()));

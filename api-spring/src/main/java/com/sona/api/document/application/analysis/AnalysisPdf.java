@@ -16,6 +16,7 @@ import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
 
 final class AnalysisPdf implements AutoCloseable {
@@ -25,11 +26,14 @@ final class AnalysisPdf implements AutoCloseable {
         this.source = source;
     }
 
-    static AnalysisPdf open(DocumentStorage storage, String key) throws IOException {
+    static AnalysisPdf open(DocumentStorage storage, String key, Runnable checkDeadline) throws IOException {
+        checkDeadline.run();
         byte[] bytes;
         try (var input = storage.get(key).orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR))) {
+            checkDeadline.run();
             bytes = input.readNBytes(DocumentUploadValidator.MAX_FILE_SIZE + 1);
         }
+        checkDeadline.run();
         if (bytes.length > DocumentUploadValidator.MAX_FILE_SIZE) {
             throw unsupportedTextPdf();
         }
@@ -41,11 +45,12 @@ final class AnalysisPdf implements AutoCloseable {
         }
     }
 
-    List<String> readPages() throws IOException {
+    List<String> readPages(Runnable checkDeadline) throws IOException {
+        checkDeadline.run();
         if (!source.getCurrentAccessPermission().canExtractContent()) {
             throw unsupportedTextPdf();
         }
-        var stripper = new PageTextStripper(source.getNumberOfPages());
+        var stripper = new PageTextStripper(source.getNumberOfPages(), checkDeadline);
         stripper.writeText(source, stripper.buffer);
         if (stripper.pages.stream().noneMatch(page -> page.codePoints().anyMatch(Character::isLetterOrDigit))) {
             throw unsupportedTextPdf();
@@ -53,10 +58,11 @@ final class AnalysisPdf implements AutoCloseable {
         return List.copyOf(stripper.pages);
     }
 
-    byte[] copy(Window window) throws IOException {
+    byte[] copy(Window window, Runnable checkDeadline) throws IOException {
         try (var segment = new PDDocument(IOUtils.createTempFileOnlyStreamCache());
                 var bytes = new ByteArrayOutputStream()) {
             for (int page = window.first(); page <= window.last(); page++) {
+                checkDeadline.run();
                 var original = source.getPage(page - 1);
                 var imported = segment.importPage(original);
                 imported.setResources(original.getResources());
@@ -65,6 +71,7 @@ final class AnalysisPdf implements AutoCloseable {
                 imported.getCOSObject().removeItem(COSName.B);
                 imported.getCOSObject().removeItem(COSName.AA);
             }
+            checkDeadline.run();
             segment.save(bytes);
             return bytes.toByteArray();
         }
@@ -84,12 +91,20 @@ final class AnalysisPdf implements AutoCloseable {
     private static final class PageTextStripper extends PDFTextStripper {
         private final List<String> pages;
         private final StringWriter buffer = new StringWriter();
+        private final Runnable checkDeadline;
 
-        private PageTextStripper(int pageCount) {
+        private PageTextStripper(int pageCount, Runnable checkDeadline) {
             pages = new ArrayList<>(Collections.nCopies(pageCount, ""));
+            this.checkDeadline = checkDeadline;
             setLineSeparator("\n");
             setSortByPosition(true);
             setShouldSeparateByBeads(false);
+        }
+
+        @Override
+        public void processPage(PDPage page) throws IOException {
+            checkDeadline.run();
+            super.processPage(page);
         }
 
         @Override

@@ -4,11 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sona.api.document.application.DocumentStorage;
+import com.sona.api.document.application.DocumentStorage.FailureReason;
+import com.sona.api.document.application.DocumentStorage.StorageException;
 import com.sona.api.document.application.analysis.ReviewPdfExtractor.PageWindows;
 import com.sona.api.document.domain.ClauseRepository;
 import com.sona.api.document.domain.Document;
@@ -24,6 +27,8 @@ import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStep;
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.net.SocketTimeoutException;
 import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
@@ -32,6 +37,8 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
@@ -155,6 +162,35 @@ class ReviewAnalysisServiceTest {
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.INVALID_REVIEW_STATUS));
         assertThat(step(review.getId())).isEqualTo(ReviewStep.QUESTION_SELECT);
         verifyNoInteractions(storage, fake);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void releasesReservationAfterStorageAcquisitionOrStreamTimeout(boolean acquisition) throws Exception {
+        var review = review();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        var stream = mock(InputStream.class);
+        var timeout = new SocketTimeoutException();
+        String guideKey = DocumentType.PRODUCT_GUIDE.name();
+        if (acquisition) {
+            when(storage.get(guideKey)).thenThrow(new StorageException(FailureReason.FAILED, timeout));
+        } else {
+            when(storage.get(guideKey)).thenReturn(Optional.of(stream));
+            when(stream.readNBytes(org.mockito.ArgumentMatchers.anyInt())).thenThrow(timeout);
+        }
+        var fake = mock(ResponsesClient.class);
+        assertThatThrownBy(() -> service(fake).prepare(1L, review.getId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_ERROR));
+        assertThat(step(review.getId())).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(review.getId()))
+                .hasSize(2);
+        if (!acquisition) {
+            verify(stream).close();
+        }
+        verifyNoInteractions(fake);
     }
 
     private ReviewAnalysisService service(ResponsesClient fake) {
