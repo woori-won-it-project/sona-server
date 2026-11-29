@@ -1,0 +1,163 @@
+[
+ {
+  "fact_id": "R1",
+  "options": [
+   {
+    "text": "10회",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "6회",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "12회",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R2",
+  "options": [
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "60%",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "40%",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R3",
+  "options": [
+   {
+    "text": "30배",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "12배",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "24배",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R4",
+  "options": [
+   {
+    "text": "2년",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "6개월",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "1년",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R5",
+  "options": [
+   {
+    "text": "730일",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "90일",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "180일",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R6",
+  "options": [
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R7",
+  "options": [
+   {
+    "text": "5년",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "20년",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "10년",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ }
+]

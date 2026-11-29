@@ -52,7 +52,30 @@ def case_dir(case):
     return d
 
 
+DOC_CASES = {"won_rag": "won"}  # 약관 조항 대신 설명서 구간으로 검색하는 케이스 → 설명서가 있는 케이스 폴더
+
+
+DOC_RULE = """
+- (설명서 구간 검색) 이 구간에 이 상품의 숫자가 2개 이상 있으면 **최소 2개** 만드세요. 표 안의 숫자(나이·기간·비율·금액)도 포함합니다."""
+
+
+def doc_sections(src):
+    """설명서를 Q·■ 머리 줄 단위 구간으로 나눈다 (WON 처럼 약관 조항을 따로 뽑지 않은 상품용, 2026-11-29)."""
+    lines = (ROOT / "results_valid" / src / "document.txt").read_text(encoding="utf-8").splitlines()
+    out, cur = [], []
+    for ln in lines:
+        if re.match(r"^(Q\d+[:.]|■)", ln) and cur:
+            out.append(cur)
+            cur = []
+        cur.append(ln)
+    out.append(cur)
+    return [{"clause_id": f"구간{i + 1}", "title": c[0].strip()[:40], "text": "\n".join(c)} for i, c in enumerate(out)
+            if len("".join(c)) > 80]
+
+
 def dy_clauses(case=""):
+    if case in DOC_CASES:
+        return doc_sections(DOC_CASES[case])
     mat = load("build_materials", "02_build_materials.py")
     arts = mat.split_articles(mat.load_main_terms())
     out = []
@@ -161,7 +184,7 @@ SPECIFIC_RULE = """
 
 # v6 (dy_rag6~): dy_rag5 도 15문항 중 3개만 찍기 검사 통과. 통과한 것은 모두 '업계 표준과 다른 숫자' 문항.
 # 그래서 정답을 숫자 하나로 정하고, 세 보기를 같은 단위의 숫자만으로 쓴다 (문장 단서 제거).
-NUMERIC_CASES = {"dy_rag6", "dy_rag7"}
+NUMERIC_CASES = {"dy_rag6", "dy_rag7", "won_rag"}
 NUMERIC_RULE = """
 
 [중요 — 숫자형 문제만]
@@ -189,24 +212,29 @@ def stage_generate(case):
     d = case_dir(case)
     search = json.loads((d / "search.json").read_text(encoding="utf-8"))
     # v1: 상품설명서 2~4쪽(약 8천 자, guide_only). v2(dy_rag2~): 상품설명서 전체(약 1만 8천 자) — 실제 서비스처럼 전체를 읽는다
-    if case == "dy_rag":
+    if case in DOC_CASES:
+        guide = (ROOT / "results_valid" / DOC_CASES[case] / "document.txt").read_text(encoding="utf-8")
+    elif case == "dy_rag":
         guide = json.loads((ROOT / "results_c" / "path_docs.json").read_text(encoding="utf-8"))["guide_only"]["text"]
     else:
         guide = (ROOT / "results_b" / "document.txt").read_text(encoding="utf-8")
     clauses = {c["clause_id"]: c for c in dy_clauses(case)}
     compact = guide.replace(" ", "")
+    # 2026-11-29: 표 안 문장은 줄바꿈으로 끊겨 근거 확인에서 빠졌다 → 근거 확인은 모든 공백·줄바꿈을 무시
+    compact_ws = re.sub(r"\s+", "", guide)
     raw, facts, options = [], [], []
     for s in search:
         c = clauses[s["clause_id"]]
         prev = "\n".join(f"- {f['question']}" for f in facts) or "(없음)"
         prompt = Q_PROMPT.format(clause_id=c["clause_id"], clause_title=c["title"], clause_text=c["text"],
                                  n=len(s["cases"]), cases=fmt_cases(s["cases"]), guide=guide, prev=prev,
-                                 extra="" if case in ("dy_rag", "dy_rag2", "dy_rag3", "dy_rag4")
-                                 else NUMERIC_RULE if case in NUMERIC_CASES else SPECIFIC_RULE)
+                                 extra=("" if case in ("dy_rag", "dy_rag2", "dy_rag3", "dy_rag4")
+                                        else NUMERIC_RULE if case in NUMERIC_CASES else SPECIFIC_RULE)
+                                 + (DOC_RULE if case in DOC_CASES else ""))
         out = bm.call_json(prompt, f"rag_question:{case}:{c['clause_id']}", Q_SCHEMA, thinking="adaptive",
                            effort="medium", max_tokens=6000)
         for q in out["questions"]:
-            quote_ok = q["guide_quote"].replace(" ", "")[:30] in compact
+            quote_ok = re.sub(r"\s+", "", q["guide_quote"])[:30] in compact_ws
             raw.append({"clause_id": c["clause_id"], "quote_in_guide": quote_ok, **q})
             if not quote_ok or len(q["wrong"]) < 2:
                 print("  제외 (설명서 근거 없음 또는 보기 부족):", q["question"][:40])
