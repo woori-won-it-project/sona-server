@@ -7,6 +7,11 @@ spring:
         static: ap-northeast-2
   profiles:
     default: local
+  servlet:
+    multipart:
+      max-file-size: 20MB
+      max-request-size: 42MB
+      file-size-threshold: 0B
   # 루트 .env를 프로퍼티로 읽음 (IDE/bootRun 실행 시). OS 환경변수가 항상 우선.
   config:
     import:
