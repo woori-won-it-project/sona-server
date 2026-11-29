@@ -188,6 +188,9 @@ def stage_run(label, params):
             budget = round(len(docs[p["path"]]["text"]) * ratio[p["knowledge"]] * (0.6 + 0.8 * dl))
         else:
             budget = round(ch.memo_budget(float(p["diligence"])) * scale.get(p["knowledge"], 1.0))
+        # v12 (2026-11-29, 사용자 결정): 나이대별 기억 용량. 보험연구원 2019 '가입한 보험의 보장내용을 알고 있다'
+        # 20대 47.7 / 40대 66.9 / 60대 이상 37.4 → 40대 기준 20대 0.71 · 60대 0.56 을 메모 한도에 곱한다 (정보를 덜어내기만 함)
+        budget = round(budget * float((params.get("age_memo") or {}).get(p["age_group"], 1.0)))
         chunks = int((params.get("memo_chunks") or {}).get(p["knowledge"], 1))
         if p["knowledge"] in params.get("openbook", []):
             # 본 글로 답하는 단계는 메모가 쓰이지 않으므로 메모 호출을 건너뛴다 (비용 절감)
