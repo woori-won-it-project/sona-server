@@ -5,7 +5,6 @@ import com.sona.api.document.application.DocumentUploadValidator;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.openai.ResponsesClient.Pdf;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.StringWriter;
 import java.util.ArrayList;
@@ -13,7 +12,6 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import org.apache.pdfbox.Loader;
-import org.apache.pdfbox.cos.COSName;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
@@ -77,25 +75,6 @@ final class AnalysisPdf implements AutoCloseable {
         return List.copyOf(stripper.pages);
     }
 
-    byte[] copy(Window window, Runnable checkDeadline) throws IOException {
-        try (var segment = new PDDocument(IOUtils.createTempFileOnlyStreamCache());
-                var bytes = new ByteArrayOutputStream()) {
-            for (int page = window.first(); page <= window.last(); page++) {
-                checkDeadline.run();
-                var original = source.getPage(page - 1);
-                var imported = segment.importPage(original);
-                imported.setResources(original.getResources());
-                // Destinations and article threads can reference pages outside the selected window.
-                imported.getCOSObject().removeItem(COSName.ANNOTS);
-                imported.getCOSObject().removeItem(COSName.B);
-                imported.getCOSObject().removeItem(COSName.AA);
-            }
-            checkDeadline.run();
-            segment.save(bytes);
-            return bytes.toByteArray();
-        }
-    }
-
     @Override
     public void close() throws IOException {
         source.close();
@@ -131,31 +110,6 @@ final class AnalysisPdf implements AutoCloseable {
             super.writePage();
             pages.set(getCurrentPageNo() - 1, buffer.toString().strip());
             buffer.getBuffer().setLength(0);
-        }
-    }
-
-    record Window(int first, int last) {
-        int size() {
-            return last - first + 1;
-        }
-
-        int originalPage(int localPage) {
-            return first + localPage - 1;
-        }
-
-        static List<Window> partition(int pages, int windowSize, int overlap) {
-            if (windowSize < 1 || overlap < 0 || overlap >= windowSize) {
-                throw new IllegalArgumentException("Invalid PDF window size or overlap");
-            }
-            var windows = new ArrayList<Window>();
-            for (int first = 1; first <= pages; first += windowSize - overlap) {
-                int last = first + (Math.min(windowSize, pages - first + 1) - 1);
-                windows.add(new Window(first, last));
-                if (last == pages) {
-                    break;
-                }
-            }
-            return List.copyOf(windows);
         }
     }
 }
