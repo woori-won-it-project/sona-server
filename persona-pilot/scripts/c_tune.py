@@ -192,7 +192,9 @@ def stage_run(label, params):
         if ratio:
             # v6: 메모 한도 = 문서 길이 x 이해 단계 비율 x 꼼꼼함 계수(0.6 ~ 1.4). 문서가 짧으면 메모도 짧아진다
             dl = min(1.0, max(0.0, (float(p["diligence"]) - 0.30) / 0.45))
-            budget = round(len(docs[p["path"]]["text"]) * ratio[p["knowledge"]] * (0.6 + 0.8 * dl))
+            # memo_doc_chars (2026-11-29, 수정 재실험): 수정본이 길어져도 메모 한도가 늘지 않게 원본 길이로 고정
+            doc_len = int(params.get("memo_doc_chars") or len(docs[p["path"]]["text"]))
+            budget = round(doc_len * ratio[p["knowledge"]] * (0.6 + 0.8 * dl))
         else:
             budget = round(ch.memo_budget(float(p["diligence"])) * scale.get(p["knowledge"], 1.0))
         # v12 (2026-11-29, 사용자 결정): 나이대별 기억 용량. 보험연구원 2019 '가입한 보험의 보장내용을 알고 있다'
