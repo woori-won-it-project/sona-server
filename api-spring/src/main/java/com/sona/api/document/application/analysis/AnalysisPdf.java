@@ -87,6 +87,7 @@ final class AnalysisPdf implements AutoCloseable {
 
         private PageTextStripper(int pageCount) {
             pages = new ArrayList<>(Collections.nCopies(pageCount, ""));
+            setLineSeparator("\n");
             setSortByPosition(true);
             setShouldSeparateByBeads(false);
         }
