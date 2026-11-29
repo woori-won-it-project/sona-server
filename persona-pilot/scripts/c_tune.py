@@ -188,9 +188,27 @@ def stage_run(label, params):
             budget = round(len(docs[p["path"]]["text"]) * ratio[p["knowledge"]] * (0.6 + 0.8 * dl))
         else:
             budget = round(ch.memo_budget(float(p["diligence"])) * scale.get(p["knowledge"], 1.0))
+        chunks = int((params.get("memo_chunks") or {}).get(p["knowledge"], 1))
         if p["knowledge"] in params.get("openbook", []):
             # 본 글로 답하는 단계는 메모가 쓰이지 않으므로 메모 호출을 건너뛴다 (비용 절감)
             d = {"first_impression": "", "memory": [], "hard_parts": []}
+        elif chunks > 1:
+            # v11 (2026-11-29, dy_rag7): 긴 설명서는 메모가 앞부분에서 한도가 차서 뒷부분(청약 철회·납입최고 등)이 상에게도 안 남았다.
+            # 꼼꼼한 사람은 끝까지 고르게 적는다고 보고, 본 글을 구간으로 나눠 구간마다 한도/구간 수만큼 메모한다 (정보는 더하지 않음)
+            lines = seen.split("\n")
+            size = -(-len(lines) // chunks)
+            d = {"first_impression": "", "memory": [], "hard_parts": []}
+            for k in range(chunks):
+                part = "\n".join(lines[k * size:(k + 1) * size])
+                if not part.strip():
+                    continue
+                sub_budget = budget // chunks
+                r = bm.call_json(ch.READ_PROMPT_V3.format(card=ch.card(p), path_name=ch.PATH_NAME[p["path"]],
+                                                          budget=sub_budget, seen=part),
+                                 f"tune_read:{p['person_id']}:part{k}", bm.READ_SCHEMA, max_tokens=4000)
+                d["first_impression"] = d["first_impression"] or r.get("first_impression", "")
+                d["memory"] += ch.cut_memo(r["memory"], sub_budget)
+                d["hard_parts"] += r.get("hard_parts", [])
         else:
             d = bm.call_json(ch.READ_PROMPT_V3.format(card=ch.card(p), path_name=ch.PATH_NAME[p["path"]], budget=budget,
                                                       seen=seen),
