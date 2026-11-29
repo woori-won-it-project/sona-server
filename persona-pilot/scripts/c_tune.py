@@ -126,8 +126,15 @@ def apply(params):
             # v13: 나이대 배수를 내용을 볼 확률에도 곱한다 (age_unit, 메모 한도와 같은 근거·같은 값)
             p_catch = min(1.0, raw) * age_f
         missed = []
+        form_f = {"heading": bp.RULES["format"]["heading"], "aside": bp.RULES["format"]["aside"], "normal": 1.0}
         for i, (unit, rx) in enumerate(ch.CONTENT_UNITS.items()):
-            if bp.sentence_rng(int(p["seed"]), "C_UNIT:" + unit, i).random() < p_catch:
+            pc = p_catch
+            if params.get("unit_prominence"):
+                # v16 (2026-11-29): 내용을 통째로 놓칠 확률도 '얼마나 눈에 띄게 쓰였나'를 따른다.
+                # 그 내용이 나오는 문장들 중 가장 눈에 띄는 형식의 가중치(문장 읽기와 같은 값: 제목·경고 1.3 · 괄호·주석 0.5)를 곱한다
+                fs = [form_f.get(s.get("format"), 1.0) for s in sentences if re.search(rx, s["text"])]
+                pc = min(1.0, (raw * age_f if params.get("age_unit_precap") else p_catch) * (max(fs) if fs else 1.0))
+            if bp.sentence_rng(int(p["seed"]), "C_UNIT:" + unit, i).random() < pc:
                 continue
             missed.append(unit)
             for s in sentences:
@@ -136,6 +143,13 @@ def apply(params):
         return missed
 
     ch.hide_content_units = hide_units
+    # v16 (2026-11-29): '⚠️'로 시작하는 경고 줄도 제목·경고 형식(heading)으로 본다. 이전에는 보통 문장(1.0)으로 처리됐음
+    if not hasattr(bp, "_orig_sentence_format"):
+        bp._orig_sentence_format = bp.sentence_format
+    if params.get("warn_heading"):
+        bp.sentence_format = lambda s: "heading" if s.lstrip().startswith("⚠") else bp._orig_sentence_format(s)
+    else:
+        bp.sentence_format = bp._orig_sentence_format
     global FIN_MEAN
     _ps = [q for q in bm.people() if q.get("fin_score")]
     FIN_MEAN = {L: (sum(float(q["fin_score"]) for q in _ps if q["knowledge"] == L)
