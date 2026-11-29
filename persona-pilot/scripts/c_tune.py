@@ -114,9 +114,14 @@ def apply(params):
 
     def hide_units(p, sentences):
         import re
-        p_catch = min(1.0, params["unit_base"] + float(p["diligence"]) + bonus.get(p["knowledge"], 0.0))
-        # v13 (2026-11-29): 나이대 배수를 내용을 볼 확률에도 곱한다 (age_unit, 메모 한도와 같은 근거·같은 값)
-        p_catch *= float((params.get("age_unit") or {}).get(p["age_group"], 1.0))
+        raw = params["unit_base"] + float(p["diligence"]) + bonus.get(p["knowledge"], 0.0)
+        age_f = float((params.get("age_unit") or {}).get(p["age_group"], 1.0))
+        if params.get("age_unit_precap"):
+            # v14 (2026-11-29): 최대 1로 자르기 '전에' 나이 배수를 곱한다. v13 은 자른 뒤 곱해서 상·중이 똑같이 0.56 이 됐다
+            p_catch = min(1.0, raw * age_f)
+        else:
+            # v13: 나이대 배수를 내용을 볼 확률에도 곱한다 (age_unit, 메모 한도와 같은 근거·같은 값)
+            p_catch = min(1.0, raw) * age_f
         missed = []
         for i, (unit, rx) in enumerate(ch.CONTENT_UNITS.items()):
             if bp.sentence_rng(int(p["seed"]), "C_UNIT:" + unit, i).random() < p_catch:
