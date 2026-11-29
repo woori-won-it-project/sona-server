@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.application.DocumentStorage.FailureReason;
 import com.sona.api.document.application.DocumentStorage.StorageException;
-import com.sona.api.document.application.analysis.ReviewPdfExtractor.PageWindows;
 import com.sona.api.document.domain.ClauseRepository;
 import com.sona.api.document.domain.Document;
 import com.sona.api.document.domain.DocumentRepository;
@@ -94,20 +93,12 @@ class ReviewAnalysisServiceTest {
         var service = service(request -> {
             assertThat(TransactionSynchronizationManager.isActualTransactionActive())
                     .isFalse();
-            if ("product_guide_passages".equals(request.schemaName())) {
-                return new Completed("""
-                        {"passages":[{"text":"Document text.","startPage":1,"endPage":1}]}
-                        """);
-            }
             if (calls.incrementAndGet() == 1) {
                 modelEntered.countDown();
                 await(finishFirstAttempt);
                 return ResponsesClient.Failure.TIMEOUT;
             }
-            return new Completed("""
-                    {"clauses":[{"number":"Article 1","title":"Purpose",
-                    "text":"Article 1 (Purpose) Document text.","startPage":1,"endPage":1}]}
-                    """);
+            return new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON);
         });
 
         try (var worker = Executors.newSingleThreadExecutor()) {
@@ -131,7 +122,7 @@ class ReviewAnalysisServiceTest {
                             .isEqualTo(ErrorCode.AI_CALL_FAILED));
         }
         assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
-        assertThat(service.prepare(1L, id).clauses()).hasSize(1);
+        assertThat(service.prepare(1L, id).productType()).isEqualTo("Example policy");
         assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
         assertThat(documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(id)).hasSize(2);
         assertThat(clauses.count()).isEqualTo(clausesBefore);
@@ -172,11 +163,11 @@ class ReviewAnalysisServiceTest {
         saveDocument(review, DocumentType.PRODUCT_GUIDE);
         var stream = mock(InputStream.class);
         var timeout = new SocketTimeoutException();
-        String guideKey = DocumentType.PRODUCT_GUIDE.name();
+        String termsKey = DocumentType.TERMS.name();
         if (acquisition) {
-            when(storage.get(guideKey)).thenThrow(new StorageException(FailureReason.FAILED, timeout));
+            when(storage.get(termsKey)).thenThrow(new StorageException(FailureReason.FAILED, timeout));
         } else {
-            when(storage.get(guideKey)).thenReturn(Optional.of(stream));
+            when(storage.get(termsKey)).thenReturn(Optional.of(stream));
             when(stream.readNBytes(org.mockito.ArgumentMatchers.anyInt())).thenThrow(timeout);
         }
         var fake = mock(ResponsesClient.class);
@@ -194,14 +185,9 @@ class ReviewAnalysisServiceTest {
     }
 
     private ReviewAnalysisService service(ResponsesClient fake) {
-        var settings = new ReviewPdfExtractor.Settings(
-                "test-model",
-                new PageWindows(3, 1),
-                new PageWindows(2, 1),
-                Duration.ofSeconds(2),
-                Duration.ofSeconds(15));
+        var settings = new ReviewProductAnalyzer.Settings("test-model", Duration.ofSeconds(2), Duration.ofSeconds(15));
         return new ReviewAnalysisService(
-                reviews, documents, transactions, new ReviewPdfExtractor(storage, fake, mapper, settings));
+                reviews, documents, transactions, new ReviewProductAnalyzer(storage, fake, mapper, settings));
     }
 
     private Review review() {

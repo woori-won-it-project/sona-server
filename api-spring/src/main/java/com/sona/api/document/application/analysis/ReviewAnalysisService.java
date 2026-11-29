@@ -16,14 +16,14 @@ import org.springframework.transaction.support.TransactionTemplate;
 public final class ReviewAnalysisService {
     private final ReviewRepository reviews;
     private final DocumentRepository documents;
-    private final ReviewPdfExtractor extractor;
+    private final ReviewProductAnalyzer extractor;
     private final TransactionTemplate stateChange;
 
     public ReviewAnalysisService(
             ReviewRepository reviews,
             DocumentRepository documents,
             PlatformTransactionManager transactions,
-            ReviewPdfExtractor extractor) {
+            ReviewProductAnalyzer extractor) {
         this.reviews = reviews;
         this.documents = documents;
         this.extractor = extractor;
@@ -33,14 +33,14 @@ public final class ReviewAnalysisService {
     }
 
     // Internal preparation stops before question generation and leaves the review available for another attempt.
-    public ReviewPdfExtractor.Result prepare(Long memberId, Long reviewId) {
+    public ProductAnalysis prepare(Long memberId, Long reviewId) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Review analysis must run outside a transaction");
         }
         var keys = stateChange.execute(status -> reserve(memberId, reviewId));
         Throwable extractionFailure = null;
         try {
-            return extractor.extract(keys.terms(), keys.productGuide());
+            return extractor.analyze(keys.terms(), keys.productGuide());
         } catch (RuntimeException | Error failure) {
             extractionFailure = failure;
             throw failure;

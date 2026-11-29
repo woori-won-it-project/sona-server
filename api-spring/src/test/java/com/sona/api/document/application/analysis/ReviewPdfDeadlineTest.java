@@ -10,7 +10,6 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sona.api.document.application.DocumentStorage;
-import com.sona.api.document.application.analysis.ReviewPdfExtractor.PageWindows;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.openai.ResponsesClient;
@@ -29,25 +28,24 @@ class ReviewPdfDeadlineTest {
     private final AtomicLong now = new AtomicLong();
     private final DocumentStorage storage = mock(DocumentStorage.class);
     private final ResponsesClient client = mock(ResponsesClient.class);
-    private final ReviewPdfExtractor extractor = new ReviewPdfExtractor(
+    private final ReviewProductAnalyzer extractor = new ReviewProductAnalyzer(
             storage,
             client,
             new ObjectMapper(),
-            new ReviewPdfExtractor.Settings(
-                    "test-model", new PageWindows(3, 1), new PageWindows(2, 1), Duration.ofSeconds(3), TOTAL),
+            new ReviewProductAnalyzer.Settings("test-model", Duration.ofSeconds(3), TOTAL),
             now::get);
 
     @Test
     void expiredStorageAcquisitionClosesTheStreamBeforeReadingOrOpeningAnotherObject() throws Exception {
         var stream = mock(InputStream.class);
-        when(storage.get("guide")).thenAnswer(ignored -> {
+        when(storage.get("terms")).thenAnswer(ignored -> {
             now.set(TOTAL.toNanos());
             return Optional.of(stream);
         });
         assertDeadlineFailure();
         verify(stream).close();
         verify(stream, never()).readNBytes(org.mockito.ArgumentMatchers.anyInt());
-        verify(storage, never()).get("terms");
+        verify(storage, never()).get("guide");
         verifyNoInteractions(client);
     }
 
@@ -63,10 +61,7 @@ class ReviewPdfDeadlineTest {
         var sent = ArgumentCaptor.forClass(Request.class);
         when(client.respond(sent.capture())).thenAnswer(ignored -> {
             now.set(TOTAL.toNanos());
-            return new Completed("""
-                    {"clauses":[{"number":"Article 1","title":null,
-                    "text":"Article 1 Terms text.","startPage":1,"endPage":1}]}
-                    """);
+            return new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON);
         });
 
         assertDeadlineFailure();
@@ -75,7 +70,7 @@ class ReviewPdfDeadlineTest {
     }
 
     private void assertDeadlineFailure() {
-        assertThatThrownBy(() -> extractor.extract("terms", "guide"))
+        assertThatThrownBy(() -> extractor.analyze("terms", "guide"))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.AI_CALL_FAILED));
