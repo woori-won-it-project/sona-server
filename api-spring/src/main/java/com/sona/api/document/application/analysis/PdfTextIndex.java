@@ -74,6 +74,10 @@ final class PdfTextIndex {
         return compact.length();
     }
 
+    boolean hasLetters(int start, int end) {
+        return compact.substring(start, end).codePoints().anyMatch(Character::isLetter);
+    }
+
     boolean coversWholeLines(int start, int end) {
         return onlySpaceThroughLineEnd(rawOffsets[start] - 1, -1)
                 && onlySpaceThroughLineEnd(rawOffsets[end - 1] + 1, 1);

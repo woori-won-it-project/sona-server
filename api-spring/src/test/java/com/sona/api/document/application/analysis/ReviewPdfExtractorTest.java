@@ -124,6 +124,69 @@ class ReviewPdfExtractorTest {
     }
 
     @Test
+    void doesNotRepeatAWindowThatCannotCoverTheVerifiedArticleEnd() throws Exception {
+        String partial = "Article 1\nBeginning.";
+        stubDocuments(partial, "", "", "", "Ending.", "", "Chapter 2 Back cover");
+        var requests = new ArrayList<Request>();
+        var extractor = extractor(1, request -> {
+            requests.add(request);
+            return pdfText(request).contains("Beginning.") ? clauses(candidate(1, null, partial, 1, 1)) : clauses();
+        });
+        assertThatThrownBy(() -> extractor.extract("terms", "guide"))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.AI_CALL_FAILED));
+        assertThat(requests).hasSize(2).allMatch(request -> !isGuide(request));
+    }
+
+    @Test
+    void rejectsAnOmittedClauseEvenWhenOtherCandidatesAreValid() throws Exception {
+        String first = "Article 1 (Purpose)\nText one.";
+        stubDocuments(first + "\nArticle 2 (Payment)\nText two.");
+        var extractor =
+                extractor(1, request -> isGuide(request) ? passages() : clauses(candidate(1, "Purpose", first, 1, 1)));
+        assertThatThrownBy(() -> extractor.extract("terms", "guide"))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.AI_CALL_FAILED));
+    }
+
+    @Test
+    void rejectsAnEmptyWindowWhenItContainsAnUnreturnedArticle() throws Exception {
+        String first = "Article 1\nText one.";
+        stubDocuments(first, "", "", "", "Article 2\nText two.");
+        var extractor = extractor(1, request -> {
+            if (isGuide(request)) {
+                return passages();
+            }
+            return pdfText(request).contains("Text one.") ? clauses(candidate(1, null, first, 1, 1)) : clauses();
+        });
+        assertThatThrownBy(() -> extractor.extract("terms", "guide"))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.AI_CALL_FAILED));
+    }
+
+    @Test
+    void ignoresExplicitContentsEntriesAndKeepsRepeatedNumbersAtDifferentLocations() throws Exception {
+        String first = "Article 1 (Purpose)\nText one.";
+        String rider = "Article 1 (Purpose)\nRider text.";
+        stubDocuments(
+                "Contents\nArticle 1 (Purpose) .... 2\nArticle 1 (Purpose) .... 4", first, "Chapter 2 Riders", rider);
+        var extractor = extractor(1, request -> {
+            if (isGuide(request)) {
+                return passages();
+            }
+            var entry = candidate(1, "Purpose", first, 2, 2);
+            return clauses(entry, entry, candidate(1, "Purpose", rider, 4, 4));
+        });
+        assertThat(extractor.extract("terms", "guide").clauses())
+                .containsExactly(
+                        new VerifiedClause("Article 1", "Purpose", first, 2, 2, 1),
+                        new VerifiedClause("Article 1", "Purpose", rider, 4, 4, 2));
+    }
+
+    @Test
     void rejectsGuidePassagesThatOmitPartOfTheSourceLine() throws Exception {
         String article = "Article 1\nTerms text.";
         stubDocuments(article);

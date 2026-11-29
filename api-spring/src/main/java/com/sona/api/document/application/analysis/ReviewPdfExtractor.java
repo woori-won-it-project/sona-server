@@ -80,10 +80,11 @@ public final class ReviewPdfExtractor {
             if (!covers(verified.get(span.start()), span)) {
                 int first = span.firstPage();
                 int last = first + (Math.min(settings.terms().size(), pages.size() - first + 1) - 1);
-                if (last <= span.lastPage()) {
+                var followUp = new Window(first, last);
+                if (!verifier.canCompleteIn(span, followUp)) {
                     throw invalid();
                 }
-                followUps.add(new Window(first, last));
+                followUps.add(followUp);
             }
         }
         for (Window window : followUps) {
@@ -93,6 +94,7 @@ public final class ReviewPdfExtractor {
                 || boundary.values().stream().anyMatch(span -> !covers(verified.get(span.start()), span))) {
             throw invalid();
         }
+        verifier.requireCoverage(verified.keySet());
 
         var result = new ArrayList<VerifiedClause>();
         int previousEnd = 0;

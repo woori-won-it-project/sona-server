@@ -3,6 +3,7 @@ package com.sona.api.document.application.analysis;
 import com.sona.api.document.application.analysis.ClauseCandidates.Candidate;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import java.util.Collection;
 import java.util.List;
 import java.util.TreeMap;
 import java.util.regex.Pattern;
@@ -13,6 +14,9 @@ final class PdfClauseVerifier {
     private static final Pattern SECTION =
             Pattern.compile("^(?:제[0-9]+[편장절관]|(?:Chapter|Part|Section)[0-9]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern BRACKETED_TITLE = Pattern.compile("^(?:\\([^)]+\\)|\\[[^]]+]|（[^）]+）)");
+    private static final Pattern CONTENTS_PAGE = Pattern.compile("(?:\\.{3,}|…+|·{3,})[0-9]+$");
+    private static final Pattern KOREAN_REFERENCE =
+            Pattern.compile("^제[0-9]+조(?:의[0-9]+)?(?:에(?:따라|따른|의하여|의한)|에서(?:정한|규정한)|의규정에따라)");
 
     private final PdfTextIndex index;
     private final TreeMap<Integer, String> headings = new TreeMap<>();
@@ -22,10 +26,34 @@ final class PdfClauseVerifier {
         int offset = 0;
         for (String line : index.original().split("\n", -1)) {
             String heading = PdfTextIndex.compact(line);
-            if (NUMBER.matcher(heading).find() || SECTION.matcher(heading).find()) {
+            if (isHeading(heading)) {
                 headings.put(index.offsetAt(offset), heading);
             }
             offset += line.length() + 1;
+        }
+    }
+
+    private boolean isHeading(String heading) {
+        return (NUMBER.matcher(heading).find() || SECTION.matcher(heading).find())
+                && !CONTENTS_PAGE.matcher(heading).find()
+                && !KOREAN_REFERENCE.matcher(heading).find();
+    }
+
+    void requireCoverage(Collection<Integer> verifiedStarts) {
+        for (var entry : headings.entrySet()) {
+            int start = entry.getKey();
+            String heading = entry.getValue();
+            var number = NUMBER.matcher(heading);
+            if (!number.find() || verifiedStarts.contains(start)) {
+                continue;
+            }
+            String remainder = heading.substring(number.end());
+            // Require separate body text and a standalone number or bracketed heading. Unbracketed
+            // titles, references and table-of-contents lines can be indistinguishable in flattened text.
+            if ((remainder.isEmpty() || BRACKETED_TITLE.matcher(remainder).matches())
+                    && index.hasLetters(start + heading.length(), clauseEnd(start))) {
+                throw new BusinessException(ErrorCode.AI_CALL_FAILED);
+            }
         }
     }
 
@@ -37,8 +65,7 @@ final class PdfClauseVerifier {
         int last = window.originalPage(candidate.endPage());
         var match = index.find(
                 quote, first, last, (start, end) -> headingMatches(headings.get(start), quote, number, title));
-        Integer nextHeading = headings.higherKey(match.start());
-        int expectedEnd = nextHeading == null ? index.length() : nextHeading;
+        int expectedEnd = clauseEnd(match.start());
         int visibleEnd = Math.min(expectedEnd, index.pageEnd(window.last()));
         if (match.end() != visibleEnd) {
             throw new BusinessException(ErrorCode.AI_CALL_FAILED);
@@ -51,7 +78,16 @@ final class PdfClauseVerifier {
                 last,
                 match.start(),
                 match.end(),
-                visibleEnd == expectedEnd);
+                expectedEnd);
+    }
+
+    boolean canCompleteIn(Span span, AnalysisPdf.Window window) {
+        return span.expectedEnd() <= index.pageEnd(window.last());
+    }
+
+    private int clauseEnd(int start) {
+        Integer nextHeading = headings.higherKey(start);
+        return nextHeading == null ? index.length() : nextHeading;
     }
 
     private boolean headingMatches(String heading, String quote, String number, String title) {
@@ -80,5 +116,9 @@ final class PdfClauseVerifier {
             int lastPage,
             int start,
             int end,
-            boolean complete) {}
+            int expectedEnd) {
+        boolean complete() {
+            return end == expectedEnd;
+        }
+    }
 }

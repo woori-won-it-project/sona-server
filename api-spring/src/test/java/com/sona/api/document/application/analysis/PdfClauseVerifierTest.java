@@ -61,4 +61,25 @@ class PdfClauseVerifierTest {
                         .complete())
                 .isFalse();
     }
+
+    @Test
+    void aReferenceAtTheStartOfALineDoesNotEndTheCurrentArticle() {
+        String prefix = "제1조(보험금)\n첫 문장.";
+        String full = prefix + "\n제2조에 따라 지급합니다.";
+        var verifier = new PdfClauseVerifier(List.of(full + "\n제2조(지급사유)\n다른 설명."));
+        var window = new Window(1, 1);
+        assertThatThrownBy(() -> verifier.verify(new Candidate("제1조", "보험금", prefix, 1, 1), window))
+                .isInstanceOf(BusinessException.class);
+        assertThat(verifier.verify(new Candidate("제1조", "보험금", full, 1, 1), window)
+                        .text())
+                .isEqualTo(full);
+    }
+
+    @Test
+    void rejectsExplicitContentsEntriesEvenIfTheModelQuotesThemExactly() {
+        String contents = "제1조(목적) ..... 2";
+        var verifier = new PdfClauseVerifier(List.of(contents, "제1조(목적)\n실제 본문."));
+        assertThatThrownBy(() -> verifier.verify(new Candidate("제1조", "목적", contents, 1, 1), new Window(1, 2)))
+                .isInstanceOf(BusinessException.class);
+    }
 }
