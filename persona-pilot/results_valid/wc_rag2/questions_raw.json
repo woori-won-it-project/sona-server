@@ -1,0 +1,596 @@
+[
+ {
+  "clause_id": "구간3",
+  "quote_in_guide": true,
+  "question": "보험료 납입기간이 완료된 뒤 계약을 해지하면 표준형 해약환급금의 몇 %를 지급하나요?",
+  "correct": "50%",
+  "wrong": [
+   {
+    "text": "100%",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "납입기간이 완료된 이후 해지하면 표준형 해약환급금의 50%를 지급합니다. 표준형 환급금 전액을 받거나 납입기간 이후에도 환급금이 전혀 없다고 보는 것은 설명서 내용과 다릅니다.",
+  "guide_quote": "보험료 납입기간이 완료된 이후 계약이 해지되는 경우에는 표준형 해약환급금의 50%에 해당하는 금액을 지급합니다.",
+  "key_phrases": [
+   "납입기간이 완료된 이후",
+   "표준형 해약환급금의 50%",
+   "50%에 해당하는 금액"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간4",
+  "quote_in_guide": true,
+  "question": "계약일로부터 표준체 계약전환을 신청할 수 있는 가장 이른 시점은 몇 년 이후인가요?",
+  "correct": "1년",
+  "wrong": [
+   {
+    "text": "0.5년",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "2년",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서에 따르면 계약일로부터 1년이 지난 뒤 정해진 조건을 충족하면 일반심사형 상품으로 전환할 수 있습니다.",
+  "guide_quote": "표준체계약전환제도는 계약일로부터 1 년이후 아래의 조건을 충족할 경우 일반심사형 상품으로 전환하는 제도입니다.",
+  "key_phrases": [
+   "계약일로부터 1 년이후",
+   "아래의 조건을 충족할 경우"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간5",
+  "quote_in_guide": true,
+  "question": "보험가입금액 100만원 기준, 사망 시 표에 적힌 사망보험금은 얼마인가요?",
+  "correct": "100만원",
+  "wrong": [
+   {
+    "text": "200만원",
+    "critical": true,
+    "from_case": "C129"
+   },
+   {
+    "text": "50만원",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "표에는 보험가입금액 100만원 기준 사망보험금이 100만원으로 기재되어 있습니다. 다만 실제 지급액은 주계약의 이미 납입한 보험료와 비교해 큰 금액으로 정합니다.",
+  "guide_quote": "사망보험금\n피보험자가 보험기간 중 사망하였을 경우\n100만원",
+  "key_phrases": [
+   "보험가입금액 100만원",
+   "사망보험금",
+   "100만원"
+  ],
+  "evidence_cases": [
+   "C129"
+  ]
+ },
+ {
+  "clause_id": "구간6",
+  "quote_in_guide": true,
+  "question": "암진단비가 특약 보험가입금액의 50%로 지급되는 계약 경과기간은 언제인가요?",
+  "correct": "1년 미만",
+  "wrong": [
+   {
+    "text": "2년 미만",
+    "critical": false,
+    "from_case": "C18"
+   },
+   {
+    "text": "3년 미만",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서에는 계약일부터 1년 미만에 지급사유가 발생하면 특약 보험가입금액의 50%를 지급한다고 되어 있습니다. C18의 신청인은 2년 이내 발생한 지급사유에 50%를 지급한 것이 부당하다고 주장했습니다.",
+  "guide_quote": "계약일로부터\n1년 미만\n특약 보험가입금액의\n50%",
+  "key_phrases": [
+   "1년 미만",
+   "특약 보험가입금액의\n50%"
+  ],
+  "evidence_cases": [
+   "C18"
+  ]
+ },
+ {
+  "clause_id": "구간6",
+  "quote_in_guide": true,
+  "question": "유방암이 아닌 암으로 계약일로부터 1년 미만에 진단확정되면 지급비율은 얼마인가요?",
+  "correct": "50%",
+  "wrong": [
+   {
+    "text": "100%",
+    "critical": true,
+    "from_case": "C18"
+   },
+   {
+    "text": "10%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "유방암 예외가 아닌 경우 계약일부터 1년 미만에 지급사유가 발생하면 특약 보험가입금액의 50%를 지급합니다. C18의 신청인은 50% 지급이 부당하다고 주장했으며, 100% 지급을 기대하는 오해에 해당합니다.",
+  "guide_quote": "계약일로부터\n1년 미만\n특약 보험가입금액의\n50%",
+  "key_phrases": [
+   "1년 미만",
+   "50%"
+  ],
+  "evidence_cases": [
+   "C18"
+  ]
+ },
+ {
+  "clause_id": "구간7",
+  "quote_in_guide": true,
+  "question": "계약일부터 암보장개시일까지 며칠이 지난 날의 다음 날인가요?",
+  "correct": "90일",
+  "wrong": [
+   {
+    "text": "30일",
+    "critical": true,
+    "from_case": "D64438"
+   },
+   {
+    "text": "180일",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서는 계약일부터 90일이 지난 날의 다음 날을 암보장개시일로 정합니다. D64438은 암보장 책임개시일 이전 진단 여부가 쟁점이 된 사례입니다.",
+  "guide_quote": "암보장개시일은 계약일(다만, 부활(효력회복)한 경우 부활(효력회복)일)부터 그 날을 포함하여 90일이 지난 날의 다음 날로 합니다.",
+  "key_phrases": [
+   "90일이 지난 날"
+  ],
+  "evidence_cases": [
+   "D64438"
+  ]
+ },
+ {
+  "clause_id": "구간9",
+  "quote_in_guide": true,
+  "question": "중증 갑상선암으로 보험금 지급사유가 생기고 계약일부터 1년 이상 지난 경우, 암진단비는 특약 보험가입금액의 몇 %인가요?",
+  "correct": "100%",
+  "wrong": [
+   {
+    "text": "50%",
+    "critical": false,
+    "from_case": ""
+   },
+   {
+    "text": "150%",
+    "critical": true,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서의 암진단비 지급표는 계약일부터 1년 이상 경과한 경우 특약 보험가입금액의 100%를 지급한다고 정합니다. 중증 갑상선암은 암에 해당하는 진단비가 지급되므로 이 지급 기준이 적용됩니다.",
+  "guide_quote": "계약일로부터\n1년 이상\n특약 보험가입금액의\n100%",
+  "key_phrases": [
+   "계약일로부터 1년 이상",
+   "특약 보험가입금액의 100%"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간9",
+  "quote_in_guide": true,
+  "question": "중증 갑상선암으로 지급되는 암진단비는 몇 회까지 받을 수 있나요?",
+  "correct": "1회",
+  "wrong": [
+   {
+    "text": "2회",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0회",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "암진단비는 최초 1회 한도로 지급됩니다. 중증 갑상선암은 암에 해당하는 진단비가 지급되지만, 지급 횟수 기준은 설명서에 정한 최초 1회 한도입니다.",
+  "guide_quote": "암진단비\n피보험자가 보험기간 중 암보장개시일 이후에 암으로 진단확정 되었을 때\n(최초 1회한)",
+  "key_phrases": [
+   "암진단비",
+   "최초 1회한"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간10",
+  "quote_in_guide": true,
+  "question": "유방암 진단비가 특약 보험가입금액의 10%로 지급되는 것은 계약일부터 몇 일 경과 이전인가요?",
+  "correct": "180일",
+  "wrong": [
+   {
+    "text": "90일",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "365일",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서에는 유방암의 경우 계약일부터 180일 경과 이전에 지급사유가 발생하면 특약 보험가입금액의 10%를 지급한다고 되어 있습니다.",
+  "guide_quote": "(다만, 유방암의 경우 계약일로부터 180일경과 이전에 지급사유 발생시에는 특약 보험가입금액의 10% 지급)",
+  "key_phrases": [
+   "유방암의 경우",
+   "180일경과 이전"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간10",
+  "quote_in_guide": true,
+  "question": "유방암 진단비가 계약일부터 180일 경과 이전에 지급사유가 발생하면 특약 보험가입금액의 몇 %인가요?",
+  "correct": "10%",
+  "wrong": [
+   {
+    "text": "50%",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "유방암은 계약일부터 180일 경과 이전에 지급사유가 발생하면 특약 보험가입금액의 10%가 지급됩니다.",
+  "guide_quote": "(다만, 유방암의 경우 계약일로부터 180일경과 이전에 지급사유 발생시에는 특약 보험가입금액의 10% 지급)",
+  "key_phrases": [
+   "유방암의 경우",
+   "특약 보험가입금액의 10%"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간11",
+  "quote_in_guide": true,
+  "question": "계약일로부터 1년 미만에 기타피부암으로 진단확정되면 진단비는 특약 보험가입금액의 몇 %인가요?",
+  "correct": "50%",
+  "wrong": [
+   {
+    "text": "100%",
+    "critical": true,
+    "from_case": "C18"
+   },
+   {
+    "text": "10%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서상 기타피부암은 계약일로부터 1년 미만에 진단확정되면 특약 보험가입금액의 50%를 지급합니다. C18에서는 소비자가 보장개시일이 지난 뒤에는 감액 지급이 부당하다고 주장한 사례가 있어, 전액 지급으로 오해할 수 있습니다.",
+  "guide_quote": "특약 보험가입금액\n(다만, 계약일로부터 1년미만\n진단확정시 50% 지급)",
+  "key_phrases": [
+   "1년미만",
+   "50% 지급"
+  ],
+  "evidence_cases": [
+   "C18"
+  ]
+ },
+ {
+  "clause_id": "구간13",
+  "quote_in_guide": true,
+  "question": "중증 갑상선암이 아닌 갑상선암으로 진단확정되면 갑상선암 진단비는 몇 회 지급되나요?",
+  "correct": "1회",
+  "wrong": [
+   {
+    "text": "2회",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0회",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "갑상선암 진단비는 최초 1회 지급하며, 제3항에서 정한 중증 갑상선암으로 진단확정된 경우에는 지급되지 않습니다. 이 질문은 그 중증 예외에 해당하지 않는 경우를 묻습니다.",
+  "guide_quote": "피보험자가 이 특약의 보험기간 중 갑상선암으로 진단확정 되었을 때 (최초 1회한)",
+  "key_phrases": [
+   "갑상선암으로 진단확정",
+   "최초 1회한"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간14",
+  "quote_in_guide": true,
+  "question": "암 최초 진단 후 보험기간이 끝나도 지급기간이 남아 있다면, 보험금 지급기간은 최대 몇 년인가요?",
+  "correct": "10년",
+  "wrong": [
+   {
+    "text": "0년",
+    "critical": false,
+    "from_case": "C146"
+   },
+   {
+    "text": "5년",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서는 최초 암진단확정일부터 10년까지를 보험금 지급기간으로 정하고, 보험기간이 종료되어도 지급기간이 종료되지 않았다면 보험금을 지급한다고 안내합니다.",
+  "guide_quote": "회사는 피보험자가 이 특약의 보험기간 중 암보장개시일 이후에 암으로 최초 진단확정되고 보험기간이 종료되더라도 “보험금 지급기간”이 종료되지 않았다면, 보험금을 지급합니다.",
+  "key_phrases": [
+   "최대 10년간",
+   "보험금 지급기간"
+  ],
+  "evidence_cases": [
+   "C146"
+  ]
+ },
+ {
+  "clause_id": "구간14",
+  "quote_in_guide": true,
+  "question": "암 주요치료로 인정되는 치료를 같은 연도에 여러 차례 받으면, 암주요치료비는 연간 몇 회 지급되나요?",
+  "correct": "1회",
+  "wrong": [
+   {
+    "text": "0회",
+    "critical": false,
+    "from_case": "D64762"
+   },
+   {
+    "text": "2회",
+    "critical": true,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "암주요치료비는 연간 1회 한도로 지급됩니다. 치료가 암의 직접적인 치료에 해당하는지는 별도로 판단해야 합니다.",
+  "guide_quote": "암주요치료비와 상급종합병원Ⅱ암주요치료비는 각각 연간 1회에 한하여 보험금을 지급하며, 이를 초과하여 발생한 “암 주요치료”에 대해서는 보험금을 지급하지 않습니다.",
+  "key_phrases": [
+   "연간 1회한",
+   "연간 1회에 한하여"
+  ],
+  "evidence_cases": [
+   "D64762"
+  ]
+ },
+ {
+  "clause_id": "구간15",
+  "quote_in_guide": true,
+  "question": "최초 암진단확정일 기준으로 치료일을 기준일까지 연장하는 예외는 몇 차년도 치료에 적용되나요?",
+  "correct": "10차년도",
+  "wrong": [
+   {
+    "text": "11차년도",
+    "critical": true,
+    "from_case": "D64596"
+   },
+   {
+    "text": "9차년도",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서는 최초 암진단확정일 기준 10차년도에 암 주요치료를 받은 경우, 해당 치료일까지 보험금 지급기간으로 본다고 정합니다. 보험기간 만료 후 치료도 보장된다고 주장한 분쟁 사례의 오해를 반영해 11차년도를 오답으로 구성했습니다.",
+  "guide_quote": "제2-2조(보험금의 지급사유) 제1호에 한하여 “최초 암진단확정일”을 기준으로 10차년도에 “암 주요치료”를 받은 경우에는 “최초 암진단확정일”로부터 10차년도 치료일까지를 “보험금 지급기간”으로 합니다.",
+  "key_phrases": [
+   "10차년도에",
+   "치료일까지",
+   "보험금 지급기간"
+  ],
+  "evidence_cases": [
+   "D64596"
+  ]
+ },
+ {
+  "clause_id": "구간16",
+  "quote_in_guide": true,
+  "question": "최초 암진단확정일부터 암 주요치료 보험금 지급 대상이 되는 기간은 몇 년까지인가요?",
+  "correct": "10년",
+  "wrong": [
+   {
+    "text": "15년",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "5년",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "보험금 지급기간은 최초 암진단확정일부터 그 날을 포함하여 10년까지입니다.",
+  "guide_quote": "“보험금 지급기간”이란 암의 최초 진단확정일(이하 “최초 암진단확정일”이라 합니다)부터 그 날을 포함하여 10년까지의 기간으로 보험금 지급 대상이 되는 기간을 말합니다.",
+  "key_phrases": [
+   "그 날을 포함하여 10년까지"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간17",
+  "quote_in_guide": true,
+  "question": "10차년도 치료일까지 보험금 지급기간을 늘리는 특례가 적용되는 지급사유 호는 모두 몇 개인가요?",
+  "correct": "2개",
+  "wrong": [
+   {
+    "text": "1개",
+    "critical": false,
+    "from_case": ""
+   },
+   {
+    "text": "3개",
+    "critical": true,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서는 제1호와 제2호 각각에 대해 10차년도 치료일까지 보험금 지급기간을 연장한다고 정하므로 적용되는 지급사유 호는 2개입니다.",
+  "guide_quote": "제2-2조(보험금의 지급사유) 제1호에 한하여 “최초 암진단확정일”을 기준으로 10차년도에 “암 주요치료”를 받은 경우에는 “최초 암진단확정일”로부터 10차년도 치료일까지를 “보험금 지급기간”으로 합니다. 또한, 제2-2조(보험금의 지급사유) 제2호에 한하여 “최초 암진단확정일”을 기준으로 10차년도에 “상급종합병원Ⅱ”에서 “암 주요치료”를 받은 경우에는 “최초 암진단확정일”로부터 10차년도 치료일까지를 “보험금 지급기간”으로 합니다.",
+  "key_phrases": [
+   "제1호에 한하여",
+   "제2호에 한하여"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간18",
+  "quote_in_guide": true,
+  "question": "최초 암진단확정일부터 각 ‘연간’ 구간은 몇 년 단위로 도래하나요?",
+  "correct": "1년",
+  "wrong": [
+   {
+    "text": "2년",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0.5년",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서는 ‘연간’을 최초 암진단확정일부터 매 1년 단위로 도래하는 해당일 전일까지의 기간으로 정합니다.",
+  "guide_quote": "“연간”이란 “최초 암진단확정일”부터 그 날을 포함하여 매1년 단위로 도래하는 암진단확정 해당일 전일까지의 기간을 의미합니다.",
+  "key_phrases": [
+   "매1년 단위",
+   "암진단확정 해당일 전일까지"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간19",
+  "quote_in_guide": true,
+  "question": "이 특약에서 진단되거나 암 주요치료를 받아도 보험금이 지급되지 않는 암은 몇 종류인가요?",
+  "correct": "2종류",
+  "wrong": [
+   {
+    "text": "1종류",
+    "critical": true,
+    "from_case": "D64791"
+   },
+   {
+    "text": "3종류",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서는 기타피부암과 갑상선암을 암의 정의에서 제외하고, 이들 암의 진단 또는 주요치료에 보험금을 지급하지 않는다고 안내합니다. D64791에서는 갑상선암 진단과 림프절 전이가 관련된 보험금 분쟁이 있었습니다.",
+  "guide_quote": "기타피부암 및 갑상선암은 암의 정의에서 제외되는 바, 기타피부암 또는 갑상선암으로 진단확정 되거나 기타피부암 또는 갑상선암으로 “암 주요치료”를 받았을 경우에는 보험금이 지급되지 않습니다.",
+  "key_phrases": [
+   "기타피부암 및 갑상선암",
+   "보험금이 지급되지 않습니다"
+  ],
+  "evidence_cases": [
+   "D64791"
+  ]
+ },
+ {
+  "clause_id": "구간20",
+  "quote_in_guide": true,
+  "question": "상급종합병원Ⅱ에서 받은 암 주요치료에 대한 해당 급부는 연간 몇 회까지 지급되나요?",
+  "correct": "1회",
+  "wrong": [
+   {
+    "text": "2회",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0회",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "상급종합병원Ⅱ 암주요치료비는 암주요치료비와 별도로 연간 1회 지급됩니다. 해당 연도에 치료를 더 받아도 이 급부는 추가 지급되지 않습니다.",
+  "guide_quote": "암주요치료비와 상급종합병원Ⅱ암주요치료비는 각각 연간 1회에 한하여 보험금을 지급하며, 이를 초과하여 발생한 “암 주요치료”에 대해서는 보험금을 지급하지 않습니다.",
+  "key_phrases": [
+   "각각 연간 1회",
+   "이를 초과하여"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간21",
+  "quote_in_guide": true,
+  "question": "보험기간이 끝난 뒤에도 지급기간 내 치료를 받으면, 암주요치료비는 최대 몇 회 지급되나요?",
+  "correct": "10회",
+  "wrong": [
+   {
+    "text": "0회",
+    "critical": false,
+    "from_case": ""
+   },
+   {
+    "text": "1회",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "최초 암진단확정일부터 최대 10년간, 최대 10회 지급됩니다. 보험기간이 끝나더라도 보험금 지급기간이 종료되지 않았다면 보험금을 지급합니다.",
+  "guide_quote": "(다만, 최초 암진단확정일부터 최대 10년간, 최대 10회 지급)",
+  "key_phrases": [
+   "최대 10년간",
+   "최대 10회 지급"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간22",
+  "quote_in_guide": true,
+  "question": "예시에서 대장암 진단확정일은 위암 최초 진단확정일 기준 몇 차년도인가요?",
+  "correct": "4차년도",
+  "wrong": [
+   {
+    "text": "5차년도",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "3차년도",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "위암 최초 진단확정일은 2x02년 7월 1일이고 대장암 진단확정일은 2x05년 8월 1일입니다. 예시의 연간 구간에 따르면 2x05년 7월 1일부터 2x06년 6월 30일까지가 4차년도입니다.",
+  "guide_quote": "위암 최초 진단확정일: 2x02년 7월 1일\n- 대장암 최초 진단확정일: 2x05년 8월 1일",
+  "key_phrases": [
+   "위암 최초 진단확정일",
+   "대장암 최초 진단확정일"
+  ],
+  "evidence_cases": []
+ },
+ {
+  "clause_id": "구간23",
+  "quote_in_guide": true,
+  "question": "보험료 납입기간이 완료된 뒤 해지하면 표준형 해약환급금의 몇 %를 지급하나요?",
+  "correct": "50%",
+  "wrong": [
+   {
+    "text": "100%",
+    "critical": true,
+    "from_case": ""
+   },
+   {
+    "text": "0%",
+    "critical": false,
+    "from_case": ""
+   }
+  ],
+  "answer_reason": "설명서는 보험료 납입기간 완료 후 해지하면 표준형 해약환급금의 50%를 지급한다고 안내합니다.",
+  "guide_quote": "보험료 납입기간이 완료된 이후 계약이 해지되는 경우에는 표준형 해약환급금의 50%에 해당하는 금액을 지급합니다.",
+  "key_phrases": [
+   "보험료 납입기간이 완료된 이후",
+   "표준형 해약환급금의 50%"
+  ],
+  "evidence_cases": []
+ }
+]

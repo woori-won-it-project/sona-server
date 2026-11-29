@@ -1,0 +1,531 @@
+[
+ {
+  "fact_id": "R1",
+  "options": [
+   {
+    "text": "0%",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "100%",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R2",
+  "options": [
+   {
+    "text": "2년",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "1년",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "0.5년",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R3",
+  "options": [
+   {
+    "text": "50만원",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "200만원",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "100만원",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R4",
+  "options": [
+   {
+    "text": "1년 미만",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "3년 미만",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "2년 미만",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R5",
+  "options": [
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "10%",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "100%",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R6",
+  "options": [
+   {
+    "text": "30일",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "90일",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "180일",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R7",
+  "options": [
+   {
+    "text": "100%",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "150%",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "50%",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R8",
+  "options": [
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R9",
+  "options": [
+   {
+    "text": "365일",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "90일",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "180일",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R10",
+  "options": [
+   {
+    "text": "50%",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "0%",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "10%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R11",
+  "options": [
+   {
+    "text": "10%",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "100%",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R12",
+  "options": [
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R13",
+  "options": [
+   {
+    "text": "10년",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "5년",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "0년",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R14",
+  "options": [
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R15",
+  "options": [
+   {
+    "text": "9차년도",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "11차년도",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "10차년도",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R16",
+  "options": [
+   {
+    "text": "5년",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "10년",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "15년",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R17",
+  "options": [
+   {
+    "text": "1개",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "2개",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "3개",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R18",
+  "options": [
+   {
+    "text": "2년",
+    "correct": false,
+    "critical": true,
+    "key": "A"
+   },
+   {
+    "text": "0.5년",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "1년",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R19",
+  "options": [
+   {
+    "text": "3종류",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "1종류",
+    "correct": false,
+    "critical": true,
+    "key": "B"
+   },
+   {
+    "text": "2종류",
+    "correct": true,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R20",
+  "options": [
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "1회",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "2회",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R21",
+  "options": [
+   {
+    "text": "10회",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "0회",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "1회",
+    "correct": false,
+    "critical": false,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R22",
+  "options": [
+   {
+    "text": "3차년도",
+    "correct": false,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "4차년도",
+    "correct": true,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "5차년도",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ },
+ {
+  "fact_id": "R23",
+  "options": [
+   {
+    "text": "50%",
+    "correct": true,
+    "critical": false,
+    "key": "A"
+   },
+   {
+    "text": "0%",
+    "correct": false,
+    "critical": false,
+    "key": "B"
+   },
+   {
+    "text": "100%",
+    "correct": false,
+    "critical": true,
+    "key": "C"
+   }
+  ]
+ }
+]

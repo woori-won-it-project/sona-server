@@ -59,13 +59,27 @@ DOC_RULE = """
 - (설명서 구간 검색) 이 구간에 이 상품의 숫자가 2개 이상 있으면 **최소 2개** 만드세요. 표 안의 숫자(나이·기간·비율·금액)도 포함합니다."""
 
 
-def doc_sections(src):
-    """설명서를 Q·■ 머리 줄 단위 구간으로 나눈다 (WON 처럼 약관 조항을 따로 뽑지 않은 상품용, 2026-11-29)."""
+# wc_rag2 (2026-11-29): wc_rag 는 채점 5문항뿐 → 특약 안의 번호 주석(1. 2. ...)까지 잘게 나눠 문제를 더 만든다.
+# 표 속 환급률·보험료 숫자는 하가 찍기보다 낮아지는 원인이라 묻지 않는다. 이미 만든 wc_rag 질문은 중복 금지 목록에 넣는다.
+FINE_CASES = {"wc_rag2"}
+SEED_PREV = {"wc_rag2": "wc_rag"}
+DOC_CASES["wc_rag2"] = "wc"
+NO_TABLE_RULE = """
+- **해약환급금 표·보험료 표의 숫자(환급률, 납입보험료, 해약환급금 금액)는 묻지 마세요.** 지급 조건·기간·비율·횟수·나이·예외 대상을 물으세요."""
+
+
+def doc_sections(src, fine=False):
+    """설명서를 Q·■ 머리 줄 단위 구간으로 나눈다 (WON 처럼 약관 조항을 따로 뽑지 않은 상품용, 2026-11-29).
+    fine: 번호 주석(1. 2. ...)에서도 나누고, 80자 이하 조각은 앞 구간에 붙인다."""
     lines = (ROOT / "results_valid" / src / "document.txt").read_text(encoding="utf-8").splitlines()
+    head = r"^(Q\d+[:.]|Q :|■|-. 무배당|\d+\. \S)" if fine else r"^(Q\d+[:.]|Q :|■|-. 무배당)"
     out, cur = [], []
     for ln in lines:
-        if re.match(r"^(Q\d+[:.]|Q :|■|-. 무배당)", ln) and cur:
-            out.append(cur)
+        if re.match(head, ln) and cur:
+            if fine and out and len("".join(cur)) <= 80:
+                out[-1] += cur
+            else:
+                out.append(cur)
             cur = []
         cur.append(ln)
     out.append(cur)
@@ -75,7 +89,7 @@ def doc_sections(src):
 
 def dy_clauses(case=""):
     if case in DOC_CASES:
-        return doc_sections(DOC_CASES[case])
+        return doc_sections(DOC_CASES[case], fine=case in FINE_CASES)
     mat = load("build_materials", "02_build_materials.py")
     arts = mat.split_articles(mat.load_main_terms())
     out = []
@@ -184,7 +198,7 @@ SPECIFIC_RULE = """
 
 # v6 (dy_rag6~): dy_rag5 도 15문항 중 3개만 찍기 검사 통과. 통과한 것은 모두 '업계 표준과 다른 숫자' 문항.
 # 그래서 정답을 숫자 하나로 정하고, 세 보기를 같은 단위의 숫자만으로 쓴다 (문장 단서 제거).
-NUMERIC_CASES = {"dy_rag6", "dy_rag7", "won_rag", "wc_rag"}
+NUMERIC_CASES = {"dy_rag6", "dy_rag7", "won_rag", "wc_rag", "wc_rag2", "wc_all"}
 NUMERIC_RULE = """
 
 [중요 — 숫자형 문제만]
@@ -230,7 +244,7 @@ def stage_generate(case):
                                  n=len(s["cases"]), cases=fmt_cases(s["cases"]), guide=guide, prev=prev,
                                  extra=("" if case in ("dy_rag", "dy_rag2", "dy_rag3", "dy_rag4")
                                         else NUMERIC_RULE if case in NUMERIC_CASES else SPECIFIC_RULE)
-                                 + (DOC_RULE if case in DOC_CASES else ""))
+                                 + (DOC_RULE if case in DOC_CASES else "") + (NO_TABLE_RULE if case in FINE_CASES else ""))
         out = bm.call_json(prompt, f"rag_question:{case}:{c['clause_id']}", Q_SCHEMA, thinking="adaptive",
                            effort="medium", max_tokens=6000)
         for q in out["questions"]:
