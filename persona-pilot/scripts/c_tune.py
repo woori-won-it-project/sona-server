@@ -203,6 +203,15 @@ def stage_run(label, params):
         h = answer_habit.get(p["knowledge"])
         return ORIG_CARD(p) + ("\n답하는 습관: " + h if h else "")
 
+    warn_clause = params.get("memo_warn_clause") or {}
+
+    def memo_card(p, text):
+        # v17 (2026-11-29): 경고문을 어떻게 기억하는지는 읽은 글에 실제로 '⚠'가 있을 때만 메모 습관에 붙인다.
+        # 8-44 에서는 경고문이 없는 수정 전 설명서에도 이 문장이 붙어, 중이 수정 전부터 숫자를 덜 적었다 (59.7 → 42.4)
+        c = ch.card(p)
+        w = warn_clause.get(p["knowledge"])
+        return c + (" " + w if w and "⚠" in text else "")
+
     def read_one(p):
         tl.bonus = read_bonus.get(p["knowledge"], 0.0)
         # c_hybrid.read_one 과 같고, 메모 한도에 용어 이해 단계별 배수(memo_scale)만 곱한다
@@ -236,15 +245,15 @@ def stage_run(label, params):
                 if not part.strip():
                     continue
                 sub_budget = budget // chunks
-                r = bm.call_json(ch.READ_PROMPT_V3.format(card=ch.card(p), path_name=ch.PATH_NAME[p["path"]],
+                r = bm.call_json(ch.READ_PROMPT_V3.format(card=memo_card(p, part), path_name=ch.PATH_NAME[p["path"]],
                                                           budget=sub_budget, seen=part),
                                  f"tune_read:{p['person_id']}:part{k}", bm.READ_SCHEMA, max_tokens=4000)
                 d["first_impression"] = d["first_impression"] or r.get("first_impression", "")
                 d["memory"] += ch.cut_memo(r["memory"], sub_budget)
                 d["hard_parts"] += r.get("hard_parts", [])
         else:
-            d = bm.call_json(ch.READ_PROMPT_V3.format(card=ch.card(p), path_name=ch.PATH_NAME[p["path"]], budget=budget,
-                                                      seen=seen),
+            d = bm.call_json(ch.READ_PROMPT_V3.format(card=memo_card(p, seen), path_name=ch.PATH_NAME[p["path"]],
+                                                      budget=budget, seen=seen),
                              f"tune_read:{p['person_id']}", bm.READ_SCHEMA, max_tokens=4000)
         d["memory"] = ch.cut_memo(d["memory"], budget)
         return {"person_id": p["person_id"], "read_count": sum(s["read"] for s in sentences), "total": len(sentences),
