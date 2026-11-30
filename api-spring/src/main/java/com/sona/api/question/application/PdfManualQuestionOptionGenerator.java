@@ -10,17 +10,21 @@ import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.openai.ResponsesClient;
 import java.io.IOException;
+import java.io.StringWriter;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.text.PDFTextStripper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -188,15 +192,60 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
         if (correctCount != 1) {
             throw failed("INVALID_NUMERIC_OPTIONS");
         }
-        return new GeneratedQuestion(options, document, evidencePage, evidenceQuote, List.of());
+        var phrases = new LinkedHashSet<String>();
+        if (!root.path("keyPhrases").isEmpty()) {
+            var guidePages = extractPages(guidePdf);
+            for (var phrase : root.path("keyPhrases")) {
+                String value = phrase.asText("").strip();
+                if (phrase.isTextual()
+                        && value.length() >= 3
+                        && value.length() <= 255
+                        && guidePages.values().stream().anyMatch(page -> page.contains(normalize(value)))) {
+                    phrases.add(value);
+                }
+                if (phrases.size() == 5) {
+                    break;
+                }
+            }
+        }
+        return new GeneratedQuestion(options, document, evidencePage, evidenceQuote, List.copyOf(phrases));
     }
 
     private int locatePage(PDDocument document, int reportedPage, String quote) {
-        if (reportedPage > document.getNumberOfPages()
-                || !extractPage(document, reportedPage).contains(quote)) {
+        if (reportedPage <= document.getNumberOfPages()
+                && extractPage(document, reportedPage).contains(quote)) {
+            return reportedPage;
+        }
+        var matches = extractPages(document).entrySet().stream()
+                .filter(page -> page.getValue().contains(quote))
+                .map(Map.Entry::getKey)
+                .limit(2)
+                .toList();
+        if (matches.size() != 1) {
             throw failed("ANSWER_EVIDENCE_UNVERIFIED");
         }
-        return reportedPage;
+        return matches.getFirst();
+    }
+
+    private Map<Integer, String> extractPages(PDDocument pdf) {
+        Map<Integer, String> pages = new LinkedHashMap<>();
+        var buffer = new StringWriter();
+        try {
+            var stripper = new PDFTextStripper() {
+                @Override
+                public void processPage(PDPage page) throws IOException {
+                    buffer.getBuffer().setLength(0);
+                    super.processPage(page);
+                    pages.put(getCurrentPageNo(), normalize(buffer.toString()));
+                }
+            };
+            stripper.setSortByPosition(true);
+            stripper.setShouldSeparateByBeads(false);
+            stripper.writeText(pdf, buffer);
+            return pages;
+        } catch (IOException failure) {
+            throw failed("ANSWER_DOCUMENT_UNREADABLE");
+        }
     }
 
     private String extractPage(PDDocument pdf, int page) {
