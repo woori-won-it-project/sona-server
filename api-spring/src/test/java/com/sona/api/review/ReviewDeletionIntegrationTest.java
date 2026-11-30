@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.application.DocumentStorage.FailureReason;
 import com.sona.api.document.application.DocumentStorage.StorageException;
-import com.sona.api.global.auth.TokenProvider;
+import com.sona.api.global.auth.AuthenticatedMockMvcTest;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
@@ -29,11 +29,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
-import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -41,10 +39,9 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 @SpringBootTest
-@AutoConfigureMockMvc
 @ActiveProfiles("test")
 @ExtendWith(OutputCaptureExtension.class)
-class ReviewDeletionIntegrationTest {
+class ReviewDeletionIntegrationTest extends AuthenticatedMockMvcTest {
 
     private static final String PATH = "/api/v1/reviews/{reviewId}";
 
@@ -56,9 +53,6 @@ class ReviewDeletionIntegrationTest {
 
     @Autowired
     DataSource dataSource;
-
-    @Autowired
-    TokenProvider tokens;
 
     @MockitoBean
     DocumentStorage storage;
@@ -91,6 +85,15 @@ class ReviewDeletionIntegrationTest {
         mvc.perform(authenticatedDelete(owner, -1L))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        assertThat(reviewExistsFromAnotherConnection()).isTrue();
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void rejectsAuthenticatedDeleteWithoutCsrfAndPreservesReview() throws Exception {
+        mvc.perform(delete(PATH, reviewId).cookie(accessCookie(owner)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
         assertThat(reviewExistsFromAnotherConnection()).isTrue();
         verifyNoInteractions(storage);
     }
@@ -208,7 +211,7 @@ class ReviewDeletionIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder authenticatedDelete(Long memberId, Long id) {
-        return delete(PATH, id).header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(memberId));
+        return withCsrf(delete(PATH, id).cookie(accessCookie(memberId)));
     }
 
     private Long insertMember() {
