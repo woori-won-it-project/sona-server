@@ -133,6 +133,13 @@ class QuestionDraftOutputTest {
     }
 
     private java.util.List<QuestionDraftOutput.Draft> parse(String json, QuestionLimits limits) {
-        return output.parse(json, limits, 2, 2, () -> {}, java.util.function.UnaryOperator.identity());
+        return output.parse(
+                json,
+                limits,
+                2,
+                2,
+                new DisputeCitationSources(java.util.List.of()),
+                () -> {},
+                java.util.function.UnaryOperator.identity());
     }
 }

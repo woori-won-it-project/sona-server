@@ -105,12 +105,13 @@ public final class ReviewQuestionAnalysisService {
             stage = "DISPUTE_SEARCH";
             List<DisputeHit> hits = search(product, started);
             log.info("Review dispute search: reviewId={}, selectedCases={}", reviewId, hits.size());
+            var caseSources = new DisputeCitationSources(hits);
             stage = "DOCUMENT_READ";
             ReviewPdfDocuments pdfs =
                     ReviewPdfDocuments.read(storage, keys.terms(), keys.productGuide(), () -> remaining(started));
             var sources = drafts.readCitationSources(pdfs, () -> remaining(started));
             stage = "QUESTION_GENERATION";
-            var request = drafts.request(model, remaining(started), pdfs, product, hits, sources);
+            var request = drafts.request(model, remaining(started), pdfs, product, caseSources, sources);
             var response = client.respond(request);
             if (!(response instanceof Completed completed)) {
                 Map<String, Object> details = switch (response) {
@@ -124,7 +125,7 @@ public final class ReviewQuestionAnalysisService {
                 throw new BusinessException(ErrorCode.AI_CALL_FAILED, details);
             }
             stage = "EVIDENCE_VALIDATION";
-            List<Draft> generated = drafts.validate(completed.json(), hits, sources, () -> remaining(started));
+            List<Draft> generated = drafts.validate(completed.json(), caseSources, sources, () -> remaining(started));
             if (generated.isEmpty()) {
                 throw new BusinessException(
                         ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));

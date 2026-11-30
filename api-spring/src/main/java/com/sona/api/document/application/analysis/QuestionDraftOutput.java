@@ -6,7 +6,6 @@ import static com.sona.api.document.application.analysis.AnalysisJson.requireFie
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.sona.api.dispute.search.DisputeHit;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import java.math.BigDecimal;
@@ -55,8 +54,7 @@ final class QuestionDraftOutput {
         option.set("critical", json.type("boolean"));
         question.set("options", json.array(json.object(option)));
         var caseEvidence = json.fields();
-        caseEvidence.set("caseKey", json.type("string"));
-        caseEvidence.set("quote", json.type("string"));
+        caseEvidence.set("excerptId", json.type("string"));
         question.set("caseEvidence", json.array(json.object(caseEvidence)));
         question.set("termsEvidence", json.array(json.object(terms)));
         question.set("productGuideEvidence", json.array(quoteSchema));
@@ -71,6 +69,7 @@ final class QuestionDraftOutput {
             QuestionLimits limits,
             int termsPageCount,
             int guidePageCount,
+            DisputeCitationSources caseSources,
             Runnable checkDeadline,
             UnaryOperator<Draft> verify) {
         JsonNode rows;
@@ -104,7 +103,7 @@ final class QuestionDraftOutput {
             }
             checkDeadline.run();
             try {
-                var draft = parseQuestion(row, termsPageCount, guidePageCount);
+                var draft = parseQuestion(row, termsPageCount, guidePageCount, caseSources);
                 boolean caseBased = draft.sourceType() == SourceType.CASE_BASED;
                 if (caseBased ? caseCount >= limits.caseBased() : misunderstandingCount >= limits.misunderstanding()) {
                     continue;
@@ -149,7 +148,7 @@ final class QuestionDraftOutput {
         return List.copyOf(accepted);
     }
 
-    private Draft parseQuestion(JsonNode row, int termsPages, int guidePages) {
+    private Draft parseQuestion(JsonNode row, int termsPages, int guidePages, DisputeCitationSources caseSources) {
         parseField("INVALID_QUESTION_FIELDS", () -> {
             requireFields(
                     row,
@@ -168,7 +167,12 @@ final class QuestionDraftOutput {
                 "INVALID_TERMS_EVIDENCE",
                 () -> AnalysisJson.list(row.path("termsEvidence"), value -> parseTerms(value, termsPages)));
         var cases = parseField(
-                "INVALID_DISPUTE_EVIDENCE", () -> AnalysisJson.list(row.path("caseEvidence"), this::parseCaseEvidence));
+                "INVALID_DISPUTE_EVIDENCE",
+                () -> AnalysisJson.list(row.path("caseEvidence"), value -> {
+                    requireFields(value, "excerptId");
+                    return caseSources.resolve(AnalysisJson.string(value.path("excerptId"), 32));
+                }));
+        cases = cases.stream().distinct().toList();
         var guide = parseField(
                 "INVALID_PRODUCT_GUIDE_EVIDENCE",
                 () -> AnalysisJson.list(row.path("productGuideEvidence"), value -> parseQuote(value, guidePages)));
@@ -236,45 +240,6 @@ final class QuestionDraftOutput {
                 .toLowerCase(Locale.ROOT)
                 .replaceAll("(?U)\\s+", " ")
                 .strip();
-    }
-
-    private CaseEvidence parseCaseEvidence(JsonNode node) {
-        requireFields(node, "caseKey", "quote");
-        return new CaseEvidence(
-                AnalysisJson.string(node.path("caseKey"), 80), AnalysisJson.string(node.path("quote"), 2000), null);
-    }
-
-    List<Draft> verifyCaseEvidence(List<Draft> drafts, List<DisputeHit> hits) {
-        return drafts.stream()
-                .map(draft -> {
-                    var verified = draft.caseEvidence().stream()
-                            .map(evidence -> {
-                                var hit = hits.stream()
-                                        .filter(candidate -> candidate.caseKey().equals(evidence.caseKey()))
-                                        .filter(candidate -> compact(candidate.bestChunkText())
-                                                .contains(compact(evidence.quote())))
-                                        .findFirst()
-                                        .orElseThrow(AnalysisJson::invalid);
-                                return new CaseEvidence(evidence.caseKey(), evidence.quote(), hit.bestChunkId());
-                            })
-                            .toList();
-                    if (draft.sourceType() == SourceType.CASE_BASED && verified.isEmpty()) {
-                        throw AnalysisJson.invalid();
-                    }
-                    return new Draft(
-                            draft.sourceType(),
-                            draft.text(),
-                            draft.generationReason(),
-                            draft.options(),
-                            verified,
-                            draft.termsEvidence(),
-                            draft.productGuideEvidence());
-                })
-                .toList();
-    }
-
-    private String compact(String value) {
-        return Normalizer.normalize(value, Normalizer.Form.NFKC).replaceAll("(?U)\\s+", "");
     }
 
     private Option parseOption(JsonNode node) {

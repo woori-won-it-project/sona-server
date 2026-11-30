@@ -1,7 +1,6 @@
 package com.sona.api.document.application.analysis;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sona.api.dispute.search.DisputeHit;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.Draft;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.Quote;
 import com.sona.api.global.error.BusinessException;
@@ -16,14 +15,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
 import java.util.function.UnaryOperator;
-import java.util.stream.Collectors;
 
 final class ReviewQuestionDrafts {
-    private static final int MAX_CASE_CONTEXT_LENGTH = 600;
-
     private final QuestionDraftOutput output;
     private final QuestionLimits limits;
-    private final String instructions = AnalysisPrompt.read("review_question_drafts_v10.md");
+    private final String instructions = AnalysisPrompt.read("review_question_drafts_v11.md");
 
     ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits) {
         this.output = new QuestionDraftOutput(mapper);
@@ -35,7 +31,7 @@ final class ReviewQuestionDrafts {
             Duration timeout,
             ReviewPdfDocuments documents,
             ProductAnalysis analysis,
-            List<DisputeHit> hits,
+            DisputeCitationSources caseSources,
             DraftCitationSources sources) {
         String product = analysis == null
                 ? "{}"
@@ -46,14 +42,14 @@ final class ReviewQuestionDrafts {
                                 analysis.majorCoverages(),
                                 analysis.contractConditions(),
                                 analysis.searchTermCandidates());
-        String cases = hits.stream()
-                .map(hit -> "caseKey=%s; chunkId=%d; title=%s; text=%s%s"
-                        .formatted(
-                                hit.caseKey(), hit.bestChunkId(), hit.title(), hit.bestChunkText(), caseContext(hit)))
-                .collect(Collectors.joining("\n\n"));
         String context =
                 "Storage ceilings after verification: CASE_BASED %d, MISUNDERSTANDING %d, total %d. Return up to 12 candidates and up to 9 per type before verification.\nProduct analysis: %s\nRetrieved dispute evidence (may be empty):\n%s"
-                        .formatted(limits.caseBased(), limits.misunderstanding(), limits.total(), product, cases);
+                        .formatted(
+                                limits.caseBased(),
+                                limits.misunderstanding(),
+                                limits.total(),
+                                product,
+                                caseSources.catalog());
         return new Request(
                 model,
                 instructions,
@@ -63,37 +59,21 @@ final class ReviewQuestionDrafts {
                 timeout);
     }
 
-    private String caseContext(DisputeHit hit) {
-        var context = new StringBuilder();
-        appendCaseContext(context, "complaint", hit.complaint());
-        appendCaseContext(context, "disputeIssue", hit.disputeIssue());
-        appendCaseContext(context, "decisionReason", hit.decisionReason());
-        return context.toString();
-    }
-
-    private void appendCaseContext(StringBuilder context, String label, String value) {
-        if (value != null && !value.isBlank()) {
-            context.append("\n")
-                    .append(label)
-                    .append(": ")
-                    .append(
-                            value,
-                            0,
-                            value.offsetByCodePoints(
-                                    0, Math.min(MAX_CASE_CONTEXT_LENGTH, value.codePointCount(0, value.length()))));
-        }
-    }
-
     DraftCitationSources readCitationSources(ReviewPdfDocuments documents, Runnable checkDeadline) throws IOException {
         return new DraftCitationSources(
                 pages(documents.terms(), checkDeadline), pages(documents.productGuide(), checkDeadline));
     }
 
     List<Draft> validate(String payload, ReviewPdfDocuments documents, Runnable checkDeadline) throws IOException {
-        return validate(payload, List.of(), readCitationSources(documents, checkDeadline), checkDeadline);
+        return validate(
+                payload,
+                new DisputeCitationSources(List.of()),
+                readCitationSources(documents, checkDeadline),
+                checkDeadline);
     }
 
-    List<Draft> validate(String payload, List<DisputeHit> hits, DraftCitationSources sources, Runnable checkDeadline) {
+    List<Draft> validate(
+            String payload, DisputeCitationSources caseSources, DraftCitationSources sources, Runnable checkDeadline) {
         List<String> termsPages = sources.termsPages();
         List<String> guidePages = sources.guidePages();
 
@@ -108,33 +88,30 @@ final class ReviewQuestionDrafts {
             var excerpt = guide.locate(quote.text(), quote.startPage(), quote.endPage(), (start, end) -> true);
             return PolicyEvidenceVerifier.verifiedSourceQuote(guide, guide.containingLines(excerpt));
         };
-        return output.parse(payload, limits, termsPages.size(), guidePages.size(), checkDeadline, draft -> {
-            var terms = verifyEvidence(
-                    "TERMS_QUOTE_MISMATCH",
-                    () -> draft.termsEvidence().stream()
-                            .map(sources::termsEvidence)
-                            .map(policy::verify)
-                            .distinct()
-                            .toList());
-            var guideQuotes = verifyEvidence(
-                    "PRODUCT_GUIDE_QUOTE_MISMATCH",
-                    () -> draft.productGuideEvidence().stream()
-                            .map(verifyGuide)
-                            .distinct()
-                            .toList());
-            var withVerifiedQuotes = new Draft(
-                    draft.sourceType(),
-                    draft.text(),
-                    draft.generationReason(),
-                    draft.options(),
-                    draft.caseEvidence(),
-                    terms,
-                    guideQuotes);
-            return verifyEvidence(
-                    "DISPUTE_QUOTE_MISMATCH",
-                    () -> output.verifyCaseEvidence(List.of(withVerifiedQuotes), hits)
-                            .getFirst());
-        });
+        return output.parse(
+                payload, limits, termsPages.size(), guidePages.size(), caseSources, checkDeadline, draft -> {
+                    var terms = verifyEvidence(
+                            "TERMS_QUOTE_MISMATCH",
+                            () -> draft.termsEvidence().stream()
+                                    .map(sources::termsEvidence)
+                                    .map(policy::verify)
+                                    .distinct()
+                                    .toList());
+                    var guideQuotes = verifyEvidence(
+                            "PRODUCT_GUIDE_QUOTE_MISMATCH",
+                            () -> draft.productGuideEvidence().stream()
+                                    .map(verifyGuide)
+                                    .distinct()
+                                    .toList());
+                    return new Draft(
+                            draft.sourceType(),
+                            draft.text(),
+                            draft.generationReason(),
+                            draft.options(),
+                            draft.caseEvidence(),
+                            terms,
+                            guideQuotes);
+                });
     }
 
     private <T> T verifyEvidence(String reason, Supplier<T> verify) {

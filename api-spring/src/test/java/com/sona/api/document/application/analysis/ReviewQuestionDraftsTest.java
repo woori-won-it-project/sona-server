@@ -31,19 +31,18 @@ class ReviewQuestionDraftsTest {
                 null,
                 0.8,
                 8,
-                "Actual case excerpt.",
+                "Actual case excerpt.\nThe applicant omitted the notice.",
                 null,
                 "Thought proof was optional.",
                 "Proof requirement",
                 "Proof was required.",
                 null);
-        var request = drafts.request(
-                "stub-model",
-                Duration.ofSeconds(2),
-                documents,
-                null,
-                List.of(hit),
-                drafts.readCitationSources(documents, () -> {}));
+        var caseSources = new DisputeCitationSources(List.of(hit));
+        var citationSources = drafts.readCitationSources(documents, () -> {});
+        var caseDraft = DRAFT.replace("MISUNDERSTANDING", "CASE_BASED")
+                .replace("\"caseEvidence\":[]", "\"caseEvidence\":[{\"excerptId\":\"E2\"}]");
+        var request =
+                drafts.request("stub-model", Duration.ofSeconds(2), documents, null, caseSources, citationSources);
         ResponsesClient stub = second -> {
             assertThat(second.schemaName()).isEqualTo("review_question_drafts");
             assertThat(second.content()).hasSize(3);
@@ -54,7 +53,8 @@ class ReviewQuestionDraftsTest {
                             "15",
                             "Retrieved dispute evidence",
                             "caseKey=C7",
-                            "text=Actual case excerpt.",
+                            "E1 | Actual case excerpt.",
+                            "E2 | The applicant omitted the notice.",
                             "complaint: Thought proof was optional.",
                             "decisionReason: Proof was required.",
                             "Exact citation catalog");
@@ -62,10 +62,20 @@ class ReviewQuestionDraftsTest {
                     .isEqualTo(documents.terms().bytes());
             assertThat(((Pdf) second.content().get(2)).bytes())
                     .isEqualTo(documents.productGuide().bytes());
-            return new Completed(wrap(DRAFT));
+            return new Completed(wrap(caseDraft));
         };
-        var result = drafts.validate(((Completed) stub.respond(request)).json(), documents, () -> {});
+        var result =
+                drafts.validate(((Completed) stub.respond(request)).json(), caseSources, citationSources, () -> {});
         assertThat(result).hasSize(1);
+        assertThat(result.getFirst().caseEvidence())
+                .containsExactly(new QuestionDraftOutput.CaseEvidence("C7", "The applicant omitted the notice.", 8L));
+        assertThatThrownBy(() ->
+                        drafts.validate(wrap(caseDraft.replace("E2", "E999")), caseSources, citationSources, () -> {}))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails())
+                                .containsEntry("rejected", java.util.Map.of("DISPUTE_EXCERPT_ID_UNKNOWN", 1)));
+
         assertThat(result.getFirst().generationReason()).isEqualTo("Potential confusion");
         assertThat(result.getFirst().termsEvidence().getFirst().quote().text()).isEqualTo("1. Proof required.");
         var guide = result.getFirst().productGuideEvidence().getFirst();
