@@ -17,6 +17,7 @@ import com.sona.api.experiment.domain.ReadingMemo;
 import com.sona.api.experiment.domain.ReadingMemoRepository;
 import com.sona.api.persona.ai.PersonaAi.GeneratedOptions;
 import com.sona.api.persona.application.PersonaCard;
+import com.sona.api.persona.domain.FinancialLiteracy;
 import com.sona.api.persona.domain.Persona;
 import com.sona.api.persona.domain.ReviewPersona;
 import com.sona.api.persona.domain.ReviewPersonaRepository;
@@ -65,16 +66,23 @@ public class ExperimentSteps {
         Long reviewId = experiment.getReview().getId();
 
         Document guide = guideOf(experimentId);
-        String guideText = clauseRepository.findByDocumentIdOrderBySequenceAsc(guide.getId()).stream()
-                .map(ExperimentSteps::clauseText)
-                .collect(Collectors.joining("\n"));
+        String guideText = guideText(guide);
         if (guideText.isBlank()) {
             throw new IllegalStateException("상품설명서 텍스트가 비어 있습니다 (조항 추출 전).");
         }
+        // 재실험이면 첫 실험의 설명서 길이로 메모 한도를 정한다 (설명서만 바뀌고 사람은 그대로)
+        Experiment first = experiment;
+        while (first.getParentExperiment() != null) {
+            first = first.getParentExperiment();
+        }
+        int memoDocChars = first == experiment
+                ? guideText.length()
+                : guideText(guideOf(first.getId())).length();
 
-        List<PersonaSlot> personas = reviewPersonaRepository.findWithPersonaByReviewId(reviewId).stream()
-                .map(ExperimentSteps::slot)
-                .toList();
+        List<ReviewPersona> selected = reviewPersonaRepository.findWithPersonaByReviewId(reviewId);
+        Map<FinancialLiteracy, Double> finMean = finScoreMean(selected);
+        List<PersonaSlot> personas =
+                selected.stream().map(rp -> slot(rp, finMean)).toList();
         List<QuestionSnapshot> questions = questionApprovalChecker.requireApproved(reviewId).stream()
                 .map(q -> new QuestionSnapshot(
                         q.getId(),
@@ -84,7 +92,24 @@ public class ExperimentSteps {
                                 : q.getReferenceAnswer().name(),
                         q.getReferenceAnswerReason()))
                 .toList();
-        return new RunPlan(experimentId, experiment.isInitial(), guide.getId(), guideText, personas, questions);
+        return new RunPlan(
+                experimentId, experiment.isInitial(), guide.getId(), guideText, memoDocChars, personas, questions);
+    }
+
+    private String guideText(Document guide) {
+        return clauseRepository.findByDocumentIdOrderBySequenceAsc(guide.getId()).stream()
+                .map(ExperimentSteps::clauseText)
+                .collect(Collectors.joining("\n"));
+    }
+
+    /** 금융지식 단계별 개인 점수 평균 (점수가 있는 페르소나만). 같은 단계 안의 미세 보정 기준 */
+    static Map<FinancialLiteracy, Double> finScoreMean(List<ReviewPersona> selected) {
+        return selected.stream()
+                .map(ReviewPersona::getPersona)
+                .filter(p -> p.getFinScore() != null)
+                .collect(Collectors.groupingBy(
+                        Persona::getFinancialLiteracy,
+                        Collectors.averagingDouble(p -> p.getFinScore().doubleValue())));
     }
 
     private Document guideOf(long experimentId) {
@@ -99,11 +124,20 @@ public class ExperimentSteps {
         return c.getTitle() == null ? c.getContent() : "[" + c.getTitle() + "]\n" + c.getContent();
     }
 
-    private static PersonaSlot slot(ReviewPersona rp) {
+    private static PersonaSlot slot(ReviewPersona rp, Map<FinancialLiteracy, Double> finMean) {
         Persona p = rp.getPersona();
+        double finDelta = p.getFinScore() == null || !finMean.containsKey(p.getFinancialLiteracy())
+                ? 0.0
+                : (p.getFinScore().doubleValue() - finMean.get(p.getFinancialLiteracy())) / 100.0;
         PersonaProfile profile = new PersonaProfile(
-                p.getId(), p.getFinancialLiteracy(), p.getDiligence().doubleValue(), p.getDisposition());
-        return new PersonaSlot(rp.getId(), profile, p.getInfoPath(), PersonaCard.of(p), PersonaCard.forReading(p));
+                p.getId(),
+                p.getFinancialLiteracy(),
+                p.getDiligence().doubleValue(),
+                p.getDisposition(),
+                p.getAgeGroup().memoryFactor(),
+                finDelta);
+        return new PersonaSlot(
+                rp.getId(), profile, p.getInfoPath(), PersonaCard.forAnswer(p), PersonaCard.forReading(p));
     }
 
     /** 보기가 없는 질문 id */

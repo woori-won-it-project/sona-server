@@ -59,4 +59,27 @@ public class Persona {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private Disposition disposition;
+
+    // ---- 고정 패널 인물 정보 (2026-11-30, 이슈 #30). 예전 카탈로그 페르소나는 비어 있다 ----
+
+    /** 실제 나이. 있으면 AI 소개 글에 나이대 대신 쓴다 */
+    private Integer age;
+
+    @Column(length = 10)
+    private String sex;
+
+    @Column(length = 30)
+    private String education;
+
+    @Column(length = 100)
+    private String occupation;
+
+    /** 가구 형태 (분류용, 점수 계산에는 쓰지 않음) */
+    @Enumerated(EnumType.STRING)
+    @Column(length = 20)
+    private Household household;
+
+    /** 개인 금융지식 점수 = 나이대 점수 + 학력 보정 + 개인차. 같은 단계 안에서 내용 놓치기를 미세 보정한다 */
+    @Column(name = "fin_score", precision = 4, scale = 1)
+    private BigDecimal finScore;
 }

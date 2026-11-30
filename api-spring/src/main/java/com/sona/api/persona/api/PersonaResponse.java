@@ -3,6 +3,7 @@ package com.sona.api.persona.api;
 import com.sona.api.persona.domain.AgeGroup;
 import com.sona.api.persona.domain.Disposition;
 import com.sona.api.persona.domain.FinancialLiteracy;
+import com.sona.api.persona.domain.Household;
 import com.sona.api.persona.domain.InfoPath;
 import com.sona.api.persona.domain.Persona;
 import java.math.BigDecimal;
@@ -17,7 +18,14 @@ public record PersonaResponse(
         AgeGroup ageGroup,
         BigDecimal diligence,
         InfoPath infoPath,
-        Disposition disposition) {
+        Disposition disposition,
+        // 고정 패널 인물 정보 (이슈 #30). 예전 카탈로그 페르소나는 null
+        Integer age,
+        String sex,
+        String education,
+        String occupation,
+        Household household,
+        BigDecimal finScore) {
 
     public static PersonaResponse from(Persona p) {
         return new PersonaResponse(
@@ -29,6 +37,12 @@ public record PersonaResponse(
                 p.getAgeGroup(),
                 p.getDiligence(),
                 p.getInfoPath(),
-                p.getDisposition());
+                p.getDisposition(),
+                p.getAge(),
+                p.getSex(),
+                p.getEducation(),
+                p.getOccupation(),
+                p.getHousehold(),
+                p.getFinScore());
     }
 }

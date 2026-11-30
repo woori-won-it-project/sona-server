@@ -10,6 +10,7 @@ import com.sona.api.persona.ai.PersonaAi.OptionView;
 import com.sona.api.persona.ai.PersonaAi.PersonaAnswer;
 import com.sona.api.persona.ai.PersonaAi.QuestionBrief;
 import com.sona.api.persona.ai.PersonaAi.QuestionWithOptions;
+import com.sona.api.persona.application.PersonaCard;
 import com.sona.api.persona.domain.InfoPath;
 import com.sona.api.persona.engine.ContentUnit;
 import com.sona.api.persona.engine.PersonaReader;
@@ -128,10 +129,24 @@ public class ExperimentRunner {
             List<QuestionWithOptions> views,
             Map<Long, List<Grader.Option>> options) {
         String text = slot.infoPath() == InfoPath.GUIDE ? plan.guideText() : agentTalk;
-        ReadResult read = PersonaReader.read(slot.profile(), text, units, hardTerms);
+        ReadResult read = PersonaReader.read(slot.profile(), text, units, hardTerms, plan.memoDocChars());
 
-        Memo memo = ai.writeMemo(slot.readingCard(), slot.infoPath().label(), read.seenText(), read.memoBudget());
-        List<String> lines = PersonaReader.cutMemo(memo.lines() == null ? List.of() : memo.lines(), read.memoBudget());
+        // 구간 나눠 메모 (상 4 · 중 3 · 하 1): 구간마다 한도/구간 수만큼 적고 이어 붙인다
+        List<String> parts = PersonaReader.splitForMemo(
+                read.seenText(), PersonaReader.memoChunks(slot.profile().literacy()));
+        int subBudget = read.memoBudget() / Math.max(1, parts.size());
+        List<String> written = new ArrayList<>();
+        String firstImpression = null;
+        for (String part : parts) {
+            String card = PersonaCard.withWarnClause(
+                    slot.readingCard(), slot.profile().literacy(), part);
+            Memo memo = ai.writeMemo(card, slot.infoPath().label(), part, subBudget);
+            written.addAll(PersonaReader.cutMemo(memo.lines() == null ? List.of() : memo.lines(), subBudget));
+            if (firstImpression == null) {
+                firstImpression = memo.firstImpression();
+            }
+        }
+        List<String> lines = PersonaReader.cutMemo(written, read.memoBudget());
         String memoText = lines.isEmpty()
                 ? "(기억나는 내용이 없음)"
                 : lines.stream().map(l -> "- " + l).collect(Collectors.joining("\n"));
@@ -148,7 +163,7 @@ public class ExperimentRunner {
             graded.add(new GradedAnswer(
                     q.questionId(), choice, reason, Grader.grade(options.get(q.questionId()), choice)));
         }
-        steps.saveResult(plan.experimentId(), slot.reviewPersonaId(), memoText, memo.firstImpression(), graded);
+        steps.saveResult(plan.experimentId(), slot.reviewPersonaId(), memoText, firstImpression, graded);
         log.info(
                 "페르소나 완료 experimentId={} reviewPersonaId={} 읽은문장={}/{} 놓친내용={} 잘린문장={} 가린용어={}",
                 plan.experimentId(),
