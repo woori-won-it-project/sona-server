@@ -21,7 +21,7 @@ Sona는 보험사 담당자가 **약관·상품설명서를 올리면, 소비자
 | DB | PostgreSQL + pgvector + pg_trgm | 16 (pgvector 0.8.7) |
 | 메시징·캐시 | RabbitMQ, Redis | 3.13.7, 7.4.12 |
 | 임베딩 | OpenAI `text-embedding-3-small` | 1536차원 |
-| LLM (페르소나·생성) | OpenAI GPT (모델 미정), 기본값 `mock` | 설정 `sona.llm.*`. 현재 코드는 Claude 연동이라 GPT로 바꿔야 함 |
+| LLM (페르소나·생성) | OpenAI GPT `gpt-6-luna`, 기본값 `mock` | 설정 `sona.llm.*` (`LLM_PROVIDER=openai`, 키는 `OPENAI_API_KEY`). 호출은 `global/llm/OpenAiLlmClient` 한 곳 |
 | 데이터 수집·가공 | Python (`scripts/`) | 3.11 |
 | 코드 정렬 | Spotless + palantir-java-format | 2.103.0 |
 | 운영 | AWS (ECR, RDS, Parameter Store `/sona/prd/`) | `infra/prod/` |
@@ -255,6 +255,7 @@ LIMIT 50;
 | 2026-11-27 | 이슈 브랜치 자동 생성 Action 제거, 수동 생성 유지 | 이름 규칙이 사람 입력에 달려 있어 자동화 이득이 적음 |
 | 2026-11-27 | 페르소나는 설명서만 읽고, 메모 → 3지선다, 코드 채점 | 예/아니오는 AI 가 상식으로 95~100% 맞힘, 서술형은 채점 AI 가 흔들림. 3지선다 + 코드 채점으로 같은 사람 점수 흔들림 7.1 → 3.5 |
 | 2026-11-30 | 페르소나 고정 패널 81명 (나이 x 가구 형태 x 금융 지식, NVIDIA 합성 인물), 나이 배수, 메모 습관, 재실험 메모 한도 고정, 설명서 수정 규칙 9개 (7장) | 팀 승인. 파일럿에서 수정 전후 모든 연령의 중·하 정답률이 반복 오차보다 크게 오름 (EVIDENCE.md 8-47) |
+| 2026-11-30 | 페르소나 LLM 모델 `gpt-6-luna` (이슈 #44) | 승인된 81명 실험(#30)을 이 모델로 냈다. 다른 모델로 바꾸면 정답률이 달라질 수 있어 재실험이 필요 |
 
 ## 10. 아직 정하지 않은 것
 
@@ -262,7 +263,6 @@ LIMIT 50;
 - 질문 생성 때 LLM에 넘길 입력 형식 (20건 전체 / 사례별 어떤 칸)
 - 조항 개념 뽑기 방식과 개념 목록 파일 위치 (`resources/`)
 - 만든 질문이 좋은지 확인하는 기준
-- 페르소나 LLM을 GPT로 바꾸는 작업 담당 (현재 코드는 Claude 연동)
 - 분쟁사례의 "소비자가 믿은 것 / 실제 판단"을 질문 재료로 정리하는 방식
 - 실험 실행을 RabbitMQ 큐로 옮기는 시점 (지금은 스레드 풀)
 - 공용 개발 DB 운영 방식
