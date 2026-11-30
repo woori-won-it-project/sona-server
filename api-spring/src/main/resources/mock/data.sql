@@ -1,5 +1,7 @@
 -- mock 프로필 목업 데이터. 모두 지어낸 테스트 값이다 (실제 상품·회원 아님).
--- 로그인: 사번 EMP001 / 비밀번호 password123
+-- 로그인: 사번 32202326 (또는 42108203) / 비밀번호 MockPaJfJ!Kz7pn3
+--   mock(H2) 전용 공개 비밀번호다. 사번은 실제 테스트 계정(db/seed/R__test_accounts.sql)과 같지만 비밀번호는 다르다
+--   사번·비밀번호 규칙은 db/seed/R__test_accounts.sql 주석 참고
 --
 -- 검수 1: 첫 실험 -> 수정 제안 -> 상품설명서 V2 업로드 -> 재실험까지 끝난 상태 (리포트·비교 화면 시험용)
 --   첫 실험 오해율: (오답 1 + 판단 불가 2) / 9 = 33.33
@@ -9,8 +11,8 @@
 
 -- 회원 ------------------------------------------------------------------
 INSERT INTO members (id, employee_number, name, password_hash, created_at) VALUES
-(1, 'EMP001', '홍길동', '{noop}password123', TIMESTAMP '2026-11-20 09:00:00'),
-(2, 'EMP002', '김테스트', '{noop}password123', TIMESTAMP '2026-11-20 09:00:00');
+(1, '32202326', '홍길동', '{noop}MockPaJfJ!Kz7pn3', TIMESTAMP '2026-11-20 09:00:00'),
+(2, '42108203', '김테스트', '{noop}MockPaJfJ!Kz7pn3', TIMESTAMP '2026-11-20 09:00:00');
 
 -- 검수 ------------------------------------------------------------------
 INSERT INTO reviews (id, member_id, title, status, current_step, created_at, updated_at, completed_at) VALUES
