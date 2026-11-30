@@ -56,7 +56,7 @@ jobs:
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
         run: |
           # 서버의 레포를 dev 최신으로 맞춘 뒤 새 deploy.sh 를 실행한다
-          CMD="cd /opt/sona && git config --global --add safe.directory /opt/sona && git fetch -q origin dev && git reset -q --hard origin/dev && bash infra/prod/deploy.sh ${GITHUB_SHA}"
+          CMD="export HOME=/root && cd /opt/sona && git -c safe.directory=/opt/sona fetch -q origin dev && git -c safe.directory=/opt/sona reset -q --hard origin/dev && bash infra/prod/deploy.sh ${GITHUB_SHA}"
           CMD_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript \
