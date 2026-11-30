@@ -6,11 +6,12 @@ import java.util.regex.Pattern;
 
 /**
  * 문장 하나가 읽힐 확률 (파일럿 config/reading_rules.yaml, 모두 가정값).
- * 읽힘 확률 = (0.55 + 0.25 x 꼼꼼함) x 위치 x 형식 x 종류, 최대 1.
+ * 읽힘 확률 = (0.70 + 0.25 x 꼼꼼함) x 위치 x 형식 x 종류, 최대 1.
+ * 기본값 0.70 은 목표 정답률(하 40 · 중 60 · 상 80%대)에 맞춘 값 (EVIDENCE.md 8-10, 이전 0.55).
  */
 public final class ReadingRules {
 
-    static final double BUDGET_BASE = 0.55;
+    static final double BUDGET_BASE = 0.70;
     static final double BUDGET_SLOPE = 0.25;
     /** 글의 앞 30% 는 위치 가중치 1.0, 끝으로 갈수록 0.7 까지 줄어든다 */
     static final double POSITION_FULL_UNTIL = 0.30;
@@ -35,7 +36,15 @@ public final class ReadingRules {
     private ReadingRules() {}
 
     public static double probability(int index, int total, String sentence, double diligence, Disposition disposition) {
-        double budget = BUDGET_BASE + BUDGET_SLOPE * diligence;
+        return probability(index, total, sentence, diligence, disposition, 0.0);
+    }
+
+    /**
+     * @param readBonus 금융지식 단계별 읽기 보정 (상 +0.2 · 중 +0.1 · 하 0). 기본값(0.70 + 0.25 x 꼼꼼함)에 더한다 (파일럿 read_bonus)
+     */
+    public static double probability(
+            int index, int total, String sentence, double diligence, Disposition disposition, double readBonus) {
+        double budget = BUDGET_BASE + BUDGET_SLOPE * diligence + readBonus;
         double pos = total > 1 ? (double) index / (total - 1) : 0.0;
         double position = pos <= POSITION_FULL_UNTIL
                 ? 1.0
@@ -55,6 +64,15 @@ public final class ReadingRules {
         return Math.min(1.0, budget * position * form * kind);
     }
 
+    /** 형식 가중치: 내용 단위를 볼 확률에도 같은 값을 쓴다 ({@link PersonaReader}) */
+    static double formFactor(String sentence) {
+        return switch (format(sentence)) {
+            case HEADING -> HEADING_FACTOR;
+            case ASIDE -> ASIDE_FACTOR;
+            case NORMAL -> 1.0;
+        };
+    }
+
     enum Format {
         HEADING,
         ASIDE,
@@ -68,7 +86,9 @@ public final class ReadingRules {
     }
 
     static Format format(String s) {
-        boolean heading = HEADING_SENTENCE.matcher(s).matches()
+        // '⚠️ 꼭 확인하세요' 같은 경고 줄은 제목·경고 형식으로 본다 (설명서 수정 규칙 2, 이슈 #30)
+        boolean heading = s.stripLeading().startsWith("⚠")
+                || HEADING_SENTENCE.matcher(s).matches()
                 || s.endsWith("?")
                 || (s.startsWith("[") && s.endsWith("]"))
                 || (BRACKET_HEAD.matcher(s).matches() && s.length() < 40)

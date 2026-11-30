@@ -103,7 +103,14 @@ CREATE TABLE personas (
     age_group           VARCHAR(10)  NOT NULL CHECK (age_group IN ('TWENTIES','FORTIES','SIXTIES')),
     diligence           NUMERIC(3,2) NOT NULL CHECK (diligence BETWEEN 0 AND 1),   -- 꼼꼼함
     info_path           VARCHAR(20)  NOT NULL CHECK (info_path IN ('GUIDE','AGENT_TALK')),  -- 설명서 직접 / 설계사 설명
-    disposition         VARCHAR(20)  NOT NULL CHECK (disposition IN ('OPTIMISTIC','CAUTIOUS'))
+    disposition         VARCHAR(20)  NOT NULL CHECK (disposition IN ('OPTIMISTIC','CAUTIOUS')),
+    -- 고정 패널 인물 정보 (2026-11-30, 이슈 #30). NVIDIA Nemotron-Personas-Korea(CC BY 4.0)에서 뽑은 값. 비어 있으면 예전 카탈로그 페르소나
+    age                 INT          CHECK (age BETWEEN 19 AND 99),
+    sex                 VARCHAR(10),
+    education           VARCHAR(30),
+    occupation          VARCHAR(100),
+    household           VARCHAR(20)  CHECK (household IN ('SINGLE','FAMILY','WITH_CHILDREN')),  -- 1인 가구 / 그 외 가족 동거 / 자녀 있는 가구 (분류용)
+    fin_score           NUMERIC(4,1)                                                          -- 개인 금융지식 점수 (상·중·하 배정과 내용 놓치기 미세 보정)
 );
 
 CREATE TABLE review_personas (
