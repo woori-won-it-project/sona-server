@@ -47,14 +47,10 @@ final class ReviewQuestionDrafts {
         checkDeadline.run();
         var policy = new PolicyEvidenceVerifier(termsPages);
         var guide = new PdfTextIndex(guidePages);
-        UnaryOperator<Quote> verifyGuide = quote -> PolicyEvidenceVerifier.verifiedQuote(
-                guidePages,
-                quote,
-                guide.find(
-                        PdfTextIndex.compact(quote.text()),
-                        quote.startPage(),
-                        quote.endPage(),
-                        guide::coversWholeLines));
+        UnaryOperator<Quote> verifyGuide = quote -> {
+            var excerpt = guide.locate(quote.text(), quote.startPage(), quote.endPage(), (start, end) -> true);
+            return PolicyEvidenceVerifier.verifiedSourceQuote(guidePages, guide, quote, guide.containingLines(excerpt));
+        };
         var verified = drafts.stream()
                 .map(draft -> {
                     checkDeadline.run();
