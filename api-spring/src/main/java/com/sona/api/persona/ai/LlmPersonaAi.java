@@ -9,16 +9,16 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** Claude 로 페르소나 실험의 AI 작업을 한다. 프롬프트는 resources/prompts/*_v1.md */
+/** OpenAI GPT 로 페르소나 실험의 AI 작업을 한다. 프롬프트는 resources/prompts/*_v1.md */
 @Component
 @RequiredArgsConstructor
-@ConditionalOnProperty(name = "sona.llm.provider", havingValue = "claude")
+@ConditionalOnProperty(name = "sona.llm.provider", havingValue = "openai")
 public class LlmPersonaAi implements PersonaAi {
 
     private final LlmClient llm;
     private final PromptTemplates prompts;
 
-    // structured output 모양 (Claude 응답을 이 record 로 받는다)
+    // structured output 모양 (GPT 응답을 이 record 로 받는다)
     public record OptionsOutput(List<GeneratedOptions> items) {}
 
     public record TermsOutput(List<String> terms) {}
