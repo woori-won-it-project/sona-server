@@ -24,7 +24,9 @@ class ReviewQuestionDraftsTest {
         ResponsesClient stub = second -> {
             assertThat(second.schemaName()).isEqualTo("review_question_drafts");
             assertThat(second.content()).hasSize(3);
-            assertThat(((Text) second.content().get(0)).text()).contains("10", "5", "15", "Cases are unavailable");
+            assertThat(((Text) second.content().get(0)).text())
+                    .contains("10", "5", "15", "Retrieved dispute evidence")
+                    .doesNotContain("Cases are unavailable");
             assertThat(((Pdf) second.content().get(1)).bytes())
                     .isEqualTo(documents.terms().bytes());
             assertThat(((Pdf) second.content().get(2)).bytes())
@@ -44,8 +46,7 @@ class ReviewQuestionDraftsTest {
     void rejectsMissingCaseContractAndUnverifiableQuotes() throws Exception {
         var documents = documents();
         for (String invalid : new String[] {
-            DRAFT.replace("MISUNDERSTANDING", "CASE_BASED"),
-            DRAFT.replace("Pay after proof.", "Pay before proof.")
+            DRAFT.replace("MISUNDERSTANDING", "CASE_BASED"), DRAFT.replace("Pay after proof.", "Pay before proof.")
         }) {
             assertThatThrownBy(() -> drafts.validate(wrap(invalid), documents, () -> {}))
                     .isInstanceOf(BusinessException.class);
@@ -59,8 +60,8 @@ class ReviewQuestionDraftsTest {
                 original.terms(),
                 new Pdf("product-guide.pdf", PdfFixture.pdf("Cover", "Coverage: Pay after proof. Read the terms.")));
         var reported = DRAFT.replace(
-                        "\"text\":\"Pay after proof.\",\"startPage\":2,\"endPage\":2",
-                        "\"text\":\"Pay after proof.\",\"startPage\":1,\"endPage\":1");
+                "\"text\":\"Pay after proof.\",\"startPage\":2,\"endPage\":2",
+                "\"text\":\"Pay after proof.\",\"startPage\":1,\"endPage\":1");
         var guide = drafts.validate(wrap(reported), withGuide, () -> {})
                 .getFirst()
                 .productGuideEvidence()
@@ -68,6 +69,14 @@ class ReviewQuestionDraftsTest {
         assertThat(guide.startPage()).isEqualTo(2);
         assertThat(guide.endPage()).isEqualTo(2);
         assertThat(guide.text()).isEqualTo("Coverage: Pay after proof. Read the terms.");
+    }
+
+    @Test
+    void keepsOnlyQuestionsWithVerifiedEvidence() throws Exception {
+        var invalid =
+                DRAFT.replace("Can I claim?", "Is proof needed?").replace("Pay after proof.", "Pay before proof.");
+        var result = drafts.validate(wrap(invalid, DRAFT), documents(), () -> {});
+        assertThat(result).extracting(QuestionDraftOutput.Draft::text).containsExactly("Can I claim?");
     }
 
     @Test

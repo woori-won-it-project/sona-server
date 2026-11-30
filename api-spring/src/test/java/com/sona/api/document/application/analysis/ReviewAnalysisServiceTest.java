@@ -9,6 +9,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.dispute.search.DisputeSearchService;
 import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.application.DocumentStorage.FailureReason;
 import com.sona.api.document.application.DocumentStorage.StorageException;
@@ -21,6 +22,9 @@ import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.openai.ResponsesClient;
 import com.sona.api.global.openai.ResponsesClient.Completed;
 import com.sona.api.member.domain.MemberRepository;
+import com.sona.api.question.domain.QuestionEvidenceRepository;
+import com.sona.api.question.domain.QuestionOptionRepository;
+import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.review.application.ReviewDeletionService;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
@@ -60,6 +64,15 @@ class ReviewAnalysisServiceTest {
 
     @Autowired
     private ClauseRepository clauses;
+
+    @Autowired
+    private QuestionRepository questions;
+
+    @Autowired
+    private QuestionEvidenceRepository evidences;
+
+    @Autowired
+    private QuestionOptionRepository options;
 
     @Autowired
     private ReviewDeletionService deletion;
@@ -153,6 +166,59 @@ class ReviewAnalysisServiceTest {
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.INVALID_REVIEW_STATUS));
         assertThat(step(review.getId())).isEqualTo(ReviewStep.QUESTION_SELECT);
         verifyNoInteractions(storage, fake);
+    }
+
+    @Test
+    void analyzesDocumentsSearchesCasesAndAtomicallySavesNumericQuestionOptions() throws Exception {
+        var review = review();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        long id = review.getId();
+        byte[] termsPdf = PdfFixture.pdf("Cover", "Article 1 (Payment)\n1. Proof required.");
+        byte[] guidePdf = PdfFixture.pdf("Cover", "Pay after proof.\n- 7 -");
+        when(storage.get(anyString())).thenAnswer(invocation -> {
+            String key = invocation.getArgument(0);
+            return Optional.of(new ByteArrayInputStream(key.equals("TERMS") ? termsPdf : guidePdf));
+        });
+        var calls = new AtomicInteger();
+        ResponsesClient fake = request -> {
+            calls.incrementAndGet();
+            return request.schemaName().equals("review_product_analysis")
+                    ? new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON)
+                    : new Completed(QuestionDraftOutputTest.wrap(QuestionDraftOutputTest.DRAFT));
+        };
+        var settings = new ReviewProductAnalyzer.Settings("test-model", Duration.ofSeconds(2), Duration.ofSeconds(15));
+        var workflow = new ReviewQuestionAnalysisService(
+                reviews,
+                documents,
+                new ReviewProductAnalyzer(storage, fake, mapper, settings),
+                storage,
+                fake,
+                (DisputeSearchService) query -> java.util.List.of(),
+                questions,
+                evidences,
+                options,
+                transactions,
+                mapper,
+                "test-model",
+                Duration.ofSeconds(2),
+                Duration.ofSeconds(15));
+
+        var result = workflow.analyze(1L, id);
+
+        assertThat(result.questions()).hasSize(1);
+        assertThat(result.questions().getFirst().options()).hasSize(3);
+        assertThat(step(id)).isEqualTo(ReviewStep.QUESTION_SELECT);
+        var savedQuestion = questions.findByReviewIdOrderByIdAsc(id).getFirst();
+        assertThat(savedQuestion.getStatus().name()).isEqualTo("DRAFT");
+        assertThat(savedQuestion.getKeyPhrases()).isEqualTo("Pay after proof.");
+        var savedOptions = options.findByQuestionIdOrderByOptionKeyAsc(savedQuestion.getId());
+        assertThat(savedOptions).hasSize(3);
+        assertThat(savedOptions).extracting(option -> option.getOptionText()).containsExactlyInAnyOrder("1", "2", "3");
+        assertThat(savedOptions).filteredOn(option -> option.isCorrect()).hasSize(1);
+        assertThat(evidences.findByQuestionIdIn(java.util.List.of(savedQuestion.getId())))
+                .hasSize(2);
+        assertThat(calls).hasValue(2);
     }
 
     @ParameterizedTest

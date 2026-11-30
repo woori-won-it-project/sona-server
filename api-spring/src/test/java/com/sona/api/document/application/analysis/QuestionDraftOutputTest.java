@@ -13,6 +13,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 class QuestionDraftOutputTest {
     static final String DRAFT = """
             {"sourceType":"MISUNDERSTANDING","text":"Can I claim?","generationReason":"Potential confusion",
+             "options":[{"value":"1","correct":true,"critical":false},{"value":"2","correct":false,"critical":true},{"value":"3","correct":false,"critical":false}],"caseEvidence":[],
              "termsEvidence":[{"number":"Article 1","title":"Payment","paragraph":null,"subparagraph":"1.","kind":"MAIN",
              "quote":{"text":"1. Proof required.","startPage":2,"endPage":2}}],
              "productGuideEvidence":[{"text":"Pay after proof.","startPage":2,"endPage":2}]}
@@ -20,17 +21,36 @@ class QuestionDraftOutputTest {
     private final QuestionDraftOutput output = new QuestionDraftOutput(new ObjectMapper());
 
     @Test
-    void acceptsFewerThanConfiguredAndRejectsCountsOverEitherLimit() {
+    void keepsOnlyQuestionsWithinConfiguredLimits() {
         assertThat(parse(wrap(DRAFT), QuestionLimits.DEFAULT)).hasSize(1);
         assertThat(parse(wrap(), QuestionLimits.DEFAULT)).isEmpty();
         String distinct = DRAFT.replace("Can I claim?", "Must I provide proof?");
-        assertThatThrownBy(() -> parse(wrap(DRAFT, distinct), new QuestionLimits(2, 1, 2)))
-                .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> parse(wrap(DRAFT, distinct), new QuestionLimits(1, 1, 1)))
-                .isInstanceOf(BusinessException.class);
+        assertThat(parse(wrap(DRAFT, distinct), new QuestionLimits(2, 1, 2))).hasSize(1);
+        assertThat(parse(wrap(DRAFT, distinct), new QuestionLimits(1, 1, 1))).hasSize(1);
         assertThatThrownBy(
                         () -> parse(wrap(DRAFT.replace("MISUNDERSTANDING", "CASE_BASED")), new QuestionLimits(0, 3, 3)))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void acceptsThreeNumericOptionsWithOneCorrectAndAtLeastOneCriticalDistractor() {
+        var parsed = parse(wrap(DRAFT), QuestionLimits.DEFAULT).getFirst();
+        assertThat(parsed.options()).hasSize(3);
+        assertThat(parsed.options().stream().filter(QuestionDraftOutput.Option::correct))
+                .hasSize(1);
+        assertThat(parsed.options().stream().filter(QuestionDraftOutput.Option::critical))
+                .hasSize(1);
+        assertThat(parsed.options())
+                .extracting(QuestionDraftOutput.Option::value)
+                .containsExactly("1", "2", "3");
+        for (String invalid : new String[] {
+            DRAFT.replace("\"value\":\"1\"", "\"value\":\"90일\""),
+            DRAFT.replace("\"correct\":true", "\"correct\":false"),
+            DRAFT.replace("\"value\":\"3\"", "\"value\":\"2\"")
+        }) {
+            assertThatThrownBy(() -> parse(wrap(invalid), QuestionLimits.DEFAULT))
+                    .isInstanceOf(BusinessException.class);
+        }
     }
 
     @ParameterizedTest
@@ -41,10 +61,21 @@ class QuestionDraftOutputTest {
     }
 
     @Test
-    void rejectsDuplicatesAcrossTypesEvenWithEquivalentSpacingAndPunctuation() {
-        String duplicate = DRAFT.replace("Can I claim?", "CAN I  CLAIM？").replace("MISUNDERSTANDING", "CASE_BASED");
-        assertThatThrownBy(() -> parse(wrap(DRAFT, duplicate), QuestionLimits.DEFAULT))
-                .isInstanceOf(BusinessException.class);
+    void keepsFirstQuestionWhenAnotherHasEquivalentSpacingAndPunctuation() {
+        String duplicate = DRAFT.replace("Can I claim?", "CAN I  CLAIM？");
+        assertThat(parse(wrap(DRAFT, duplicate), QuestionLimits.DEFAULT)).hasSize(1);
+    }
+
+    @Test
+    void keepsValidSiblingAfterInvalidPageAndReportsReasonWhenNoneRemain() {
+        var outOfRange = DRAFT.replace("\"startPage\":2", "\"startPage\":3");
+        assertThat(parse(wrap(outOfRange, DRAFT), QuestionLimits.DEFAULT)).hasSize(1);
+        assertThatThrownBy(() -> parse(wrap(outOfRange), QuestionLimits.DEFAULT))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails())
+                                .containsEntry("reason", "NO_VERIFIED_QUESTIONS")
+                                .containsEntry("rejected", java.util.Map.of("INVALID_PDF_PAGE", 1)));
     }
 
     @ParameterizedTest
@@ -52,6 +83,34 @@ class QuestionDraftOutputTest {
     void rejectsMalformedOrMultiQuestionText(String text) {
         assertThatThrownBy(() -> parse(wrap(DRAFT.replace("Can I claim?", text)), QuestionLimits.DEFAULT))
                 .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void normalizesOptionalLabelsAndHarmlessNumericFormatting() {
+        String draft = DRAFT.replace("\"subparagraph\":\"1.\"", "\"subparagraph\":\"   \"")
+                .replace("\"value\":\"1\"", "\"value\":\" １,０００.０ \"")
+                .replace("\"critical\":true", "\"critical\":false")
+                .replace("Can I claim?", "최대 며칠 동안 지급되나요");
+        var result = parse(wrap(draft), QuestionLimits.DEFAULT).getFirst();
+        assertThat(result.text()).isEqualTo("최대 며칠 동안 지급되나요?");
+        assertThat(result.options())
+                .extracting(QuestionDraftOutput.Option::value)
+                .containsExactly("1000", "2", "3");
+        assertThat(result.options()).noneMatch(QuestionDraftOutput.Option::critical);
+        assertThat(result.termsEvidence().getFirst().subparagraph()).isNull();
+    }
+
+    @Test
+    void identifiesInvalidOptionsAndMissingMainEvidenceSeparately() {
+        String badOptions = DRAFT.replace("\"value\":\"3\"", "\"value\":\"2.0\"");
+        String missingMain = DRAFT.replace("\"kind\":\"MAIN\"", "\"kind\":\"EXCEPTION\"");
+        assertThatThrownBy(() -> parse(wrap(badOptions, missingMain), QuestionLimits.DEFAULT))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails())
+                                .containsEntry(
+                                        "rejected",
+                                        java.util.Map.of("INVALID_OPTIONS", 1, "MISSING_MAIN_TERMS_EVIDENCE", 1)));
     }
 
     @Test
@@ -74,6 +133,6 @@ class QuestionDraftOutputTest {
     }
 
     private java.util.List<QuestionDraftOutput.Draft> parse(String json, QuestionLimits limits) {
-        return output.parse(json, limits, 2, 2);
+        return output.parse(json, limits, 2, 2, () -> {}, java.util.function.UnaryOperator.identity());
     }
 }

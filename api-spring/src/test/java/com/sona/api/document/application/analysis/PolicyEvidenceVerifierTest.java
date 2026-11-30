@@ -36,8 +36,8 @@ class PolicyEvidenceVerifierTest {
                                 "제2조", "심사", null, null, Kind.REFERENCE, new Quote("별도 확인이 필요합니다.", 4, 4)))
                         .kind())
                 .isEqualTo(Kind.REFERENCE);
-        assertThat(verifier.verify(new TermsEvidence(
-                                "별표 1", "지급표", null, null, Kind.APPENDIX, new Quote("등급별 비율", 4, 4)))
+        assertThat(verifier.verify(
+                                new TermsEvidence("별표 1", "지급표", null, null, Kind.APPENDIX, new Quote("등급별 비율", 4, 4)))
                         .kind())
                 .isEqualTo(Kind.APPENDIX);
     }
@@ -58,8 +58,7 @@ class PolicyEvidenceVerifierTest {
         var pages = new java.util.ArrayList<>(java.util.Collections.nCopies(41, ""));
         pages.add("제1조 【보험금】\n가입자는 서류를 제출합니다.\n- 38 -");
         var verifier = new PolicyEvidenceVerifier(pages);
-        var evidence = new TermsEvidence(
-                "제1조", "보험금", null, null, Kind.MAIN, new Quote("가입자는 서류를 제출합니다.", 42, 42));
+        var evidence = new TermsEvidence("제1조", "보험금", null, null, Kind.MAIN, new Quote("가입자는 서류를 제출합니다.", 42, 42));
         var verified = verifier.verify(evidence);
         assertThat(verified.quote().startPage()).isEqualTo(42);
         assertThat(verified.quote().endPage()).isEqualTo(42);

@@ -75,6 +75,12 @@ public class Question extends BaseTimeEntity {
         this.generationReason = generationReason;
     }
 
+    public void changeManualText(String questionText) {
+        this.questionText = questionText;
+        this.referenceAnswer = null;
+        this.referenceAnswerReason = null;
+    }
+
     public void assignKeyPhrases(String keyPhrases) {
         this.keyPhrases = keyPhrases;
     }
