@@ -7,13 +7,15 @@
 ```
 server/
 ├── api-spring/        # Spring Boot API (+ Dockerfile)
+│   └── src/main/resources/db/
+│       ├── migration/ # DB 스키마 (Flyway, 앱 시작 때 자동 적용. 스키마의 단일 소유자)
+│       └── seed/      # 테스트 계정 (local·prod 프로필에서만 적용)
 ├── scripts/
-│   ├── db-dump.ps1 / db-dump.sh        # 로컬 DB → dumps/sona_YYYY-MM-DD.dump
-│   ├── db-restore.ps1 / db-restore.sh  # dump 파일 → 로컬 DB
+│   ├── db-dump.ps1 / db-dump.sh        # 로컬 DB 지식 테이블 → dumps/sona_knowledge_YYYY-MM-DD.dump
+│   ├── db-restore.ps1 / db-restore.sh  # 지식 dump → 로컬 DB (지식 테이블 3개만 교체)
 │   └── collector/     # 금감원 데이터 수집·청크·임베딩 (Python, 일회성)
 ├── infra/
-│   ├── docker-compose.yml
-│   └── init.sql       # DB 스키마 (스키마의 단일 소유자)
+│   └── docker-compose.yml
 ├── dumps/             # dump 파일 위치 (커밋 금지)
 ├── data/raw/          # 원본 파일 위치 (커밋 금지)
 └── .env.example
@@ -86,6 +88,8 @@ cd api-spring && ./gradlew bootRun
 
 루트 `.env`를 자동으로 읽기 때문에 IntelliJ에 환경변수를 따로 넣지 않아도 됩니다. 기본 프로필은 `local`입니다.
 
+앱이 시작될 때 Flyway 가 `db/migration` 의 스키마와 페르소나 81명, `db/seed` 의 테스트 계정을 DB 에 자동으로 넣습니다. 이미 적용된 파일은 다시 실행하지 않습니다. 테스트 계정 비밀번호는 담당자에게 받습니다(저장소에는 해시만 있습니다).
+
 ### B. 프론트 개발자: 백엔드 전체를 컨테이너로
 
 ```bash
@@ -103,47 +107,57 @@ docker compose -f infra/docker-compose.yml --env-file .env --profile app up -d -
 | RabbitMQ 관리 화면 | http://localhost:15672 (`.env`의 RABBITMQ_USER / PASSWORD) |
 | PostgreSQL | localhost:5432 (`.env` 값) |
 
-## 데이터 받기 (dump 복원)
+## 데이터 받기 (지식 dump 복원)
 
-dump 파일 이름은 `sona_YYYY-MM-DD.dump`(만든 날짜) 형식입니다.
+분쟁조정 지식 테이블(`dispute_case`, `case_chunk`, `case_tag`)의 데이터만 dump 로 주고받습니다. 테이블 구조는 Flyway 가 만들기 때문에 dump 에는 데이터만 들어 있습니다. 파일 이름은 `sona_knowledge_YYYY-MM-DD.dump`(만든 날짜) 형식입니다.
 
-1. 팀 드라이브에서 최신 dump(예: `sona_2026-11-24.dump`)를 받아 `dumps/`에 넣습니다.
-2. 인프라가 떠 있는 상태에서 복원 스크립트를 실행합니다. 인자가 없으면 `dumps/`에서 **가장 최근에 수정된** `.dump` 파일을 복원하고, 시작 전에 어떤 파일인지 출력합니다. 특정 파일을 복원하려면 경로를 인자로 줍니다.
+1. 인프라를 띄우고 **앱을 한 번 실행합니다**(위 "실행 방법"). Flyway 가 테이블을 만듭니다. 테이블이 없으면 복원 스크립트가 멈추고 알려 줍니다.
+2. 팀 드라이브에서 최신 dump(예: `sona_knowledge_2026-11-30.dump`)를 받아 `dumps/`에 넣습니다.
+3. 복원 스크립트를 실행합니다. 인자가 없으면 `dumps/`에서 **가장 최근에 수정된** `.dump` 파일을 복원하고, 시작 전에 어떤 파일인지 출력합니다. 특정 파일을 복원하려면 경로를 인자로 줍니다.
 
 ```powershell
 # Windows PowerShell
-.\scripts\db-restore.ps1                              # dumps/ 의 최신 .dump
-.\scripts\db-restore.ps1 dumps\sona_2026-11-24.dump   # 파일 지정
+.\scripts\db-restore.ps1                                        # dumps/ 의 최신 .dump
+.\scripts\db-restore.ps1 dumps\sona_knowledge_2026-11-30.dump   # 파일 지정
 ```
 
 ```bash
 # Mac
-bash scripts/db-restore.sh                              # dumps/ 의 최신 .dump
-bash scripts/db-restore.sh dumps/sona_2026-11-24.dump   # 파일 지정
+bash scripts/db-restore.sh                                        # dumps/ 의 최신 .dump
+bash scripts/db-restore.sh dumps/sona_knowledge_2026-11-30.dump   # 파일 지정
 ```
+
+복원은 한 트랜잭션에서 지식 테이블 3개를 비우고(`DELETE`) dump 를 넣습니다. 중간에 실패하면 아무것도 바뀌지 않습니다. 다른 테이블(검수·질문 등)은 건드리지 않으며, 질문 근거(`question_evidences`)는 글 복사본이 남고 `case_chunk_id` 만 비워집니다.
 
 > 받은 파일의 수정 시각이 다운로드 시각으로 바뀌므로, `dumps/`에 dump가 여러 개 있으면 파일을 지정하는 편이 안전합니다.
 
 로컬에 PostgreSQL 클라이언트가 없어도 됩니다. 스크립트가 `docker` 명령으로 컨테이너 안의 도구를 사용합니다.
 
-dump 만들기(데이터 담당자 전용): `db-dump.ps1` / `db-dump.sh`. 인자가 없으면 `dumps/sona_YYYY-MM-DD.dump`(오늘 날짜)로 저장하고, 경로를 인자로 주면 그 경로로 저장합니다(같은 이름이 있으면 덮어씁니다).
+dump 만들기(데이터 담당자 전용): `db-dump.ps1` / `db-dump.sh`. 지식 테이블 3개와 그 id 시퀀스의 데이터만 담습니다. 인자가 없으면 `dumps/sona_knowledge_YYYY-MM-DD.dump`(오늘 날짜)로 저장하고, 경로를 인자로 주면 그 경로로 저장합니다(같은 이름이 있으면 덮어씁니다).
 
 ```powershell
-.\scripts\db-dump.ps1                     # dumps/sona_<오늘>.dump
+.\scripts\db-dump.ps1                     # dumps/sona_knowledge_<오늘>.dump
 .\scripts\db-dump.ps1 dumps\test.dump     # 경로 지정
 ```
 
 > PowerShell에서 스크립트 실행이 막히면 `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`를 한 번 실행하세요.
 
-## 스키마가 바뀌었을 때
+## 스키마 바꾸기 (Flyway)
 
-`infra/init.sql`은 **DB 볼륨이 처음 만들어질 때만** 실행됩니다. 스키마가 바뀌면 볼륨을 지우고 다시 만들어야 합니다.
+스키마는 `api-spring/src/main/resources/db/migration` 의 SQL 파일이 기준입니다. 앱이 시작될 때 아직 적용되지 않은 파일만 순서대로 적용하고, 적용 이력은 DB 의 `flyway_schema_history` 테이블에 남습니다. `git pull` 후 앱을 실행하기만 하면 되고, DB 를 다시 만들 필요가 없습니다.
+
+- 새 파일 이름: `V{yyyyMMddHHmm}__설명.sql` (예: `V202612011430__add_reviews_memo.sql`). 시각을 버전으로 써서 여러 명이 동시에 만들어도 겹치지 않게 합니다.
+- **머지된 파일은 수정하지 않습니다.** 고칠 것이 있으면 새 파일을 추가합니다. (이미 적용된 파일이 바뀌면 앱이 시작되지 않습니다)
+- 서비스 테이블을 바꾸면 mock 프로필용 `mock/schema.sql` 도 같이 바꿉니다.
+- `V1__init.sql`, `V2__personas_panel.sql` 은 Flyway 도입 전 구조와 페르소나 81명입니다. 공용 DB(개발·운영)는 이미 이 상태라 버전 2 로 baseline 만 찍히고 그 뒤 파일부터 적용됩니다.
+
+Flyway 도입 전(`infra/init.sql`)에 만든 로컬 DB 는 한 번 다시 만듭니다.
 
 ```bash
 git pull
 docker compose -f infra/docker-compose.yml --env-file .env down -v   # -v: DB 데이터 삭제
 docker compose -f infra/docker-compose.yml --env-file .env up -d
-# 최신 dump(sona_YYYY-MM-DD.dump)를 dumps/에 넣고 restore 스크립트 실행
+# 앱을 한 번 실행해 Flyway 로 테이블을 만든 뒤, 최신 지식 dump 를 dumps/에 넣고 restore 스크립트 실행
 ```
 
 ## 운영(prod) 설정
@@ -171,4 +185,4 @@ Parameter Store 키 (값은 AWS에만 저장, 커밋 금지):
 ## 주의사항
 
 - `.env`, 원본 데이터(`data/raw/`, hwp 등), dump 파일은 **절대 커밋하지 않습니다.** 이 레포는 public입니다.
-- `spring.jpa.hibernate.ddl-auto`는 `validate`로 둡니다. `create`/`update`로 바꾸지 마세요. 스키마 변경은 `infra/init.sql`에서만 합니다.
+- `spring.jpa.hibernate.ddl-auto`는 `validate`로 둡니다. `create`/`update`로 바꾸지 마세요. 스키마 변경은 `db/migration` 에 새 파일을 추가하는 방식으로만 합니다.

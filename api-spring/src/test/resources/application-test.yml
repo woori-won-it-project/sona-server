@@ -5,6 +5,9 @@ spring:
     url: ${TEST_DB_URL:jdbc:postgresql://localhost:5432/sona_test}
     username: ${TEST_DB_USER:sona_test}
     password: ${TEST_DB_PASSWORD:sona_test}
+  # 테스트 DB 도 앱 시작 때 Flyway 로 스키마를 만든다. 테스트 계정 시드(db/seed)는 넣지 않는다
+  flyway:
+    locations: classpath:db/migration
   jpa:
     hibernate:
       ddl-auto: validate

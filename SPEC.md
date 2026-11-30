@@ -34,7 +34,7 @@ Sona는 보험사 담당자가 **약관·상품설명서를 올리면, 소비자
 |---|---|
 | `api-spring/` | Spring 서버 |
 | `scripts/collector/` | 금감원 자료 수집·청킹·임베딩·검색 평가 (Python) |
-| `infra/init.sql` | **스키마의 유일한 기준.** `ddl-auto`는 `validate` |
+| `api-spring/src/main/resources/db/migration` | **스키마의 유일한 기준** (Flyway, 앱 시작 때 자동 적용). `ddl-auto`는 `validate` |
 | `infra/docker-compose.yml` | 로컬 인프라 (postgres, rabbitmq, redis) |
 | `infra/prod/` | 운영 compose |
 
@@ -83,7 +83,7 @@ Sona는 보험사 담당자가 **약관·상품설명서를 올리면, 소비자
 | 질문 출처 | `CASE_BASED`(분쟁사례 기반) / `MISUNDERSTANDING`(AI 예상 오해) / `MANUAL`(담당자 작성) |
 | 기준 답 | 질문의 정답 `YES` / `NO` |
 | 페르소나 | 가상 소비자. 고정 패널 81명 = 나이대 3 x 가구 형태 3 x 금융 지식 3, 칸당 3명 (7장) |
-| 패널 | NVIDIA Nemotron-Personas-Korea(CC BY 4.0)에서 뽑은 합성 인물. `infra/seed/personas_panel.sql` |
+| 패널 | NVIDIA Nemotron-Personas-Korea(CC BY 4.0)에서 뽑은 합성 인물. `db/migration/V2__personas_panel.sql` |
 | 정보 경로 | `GUIDE`(설명서를 직접 읽음) / `AGENT_TALK`(설계사 설명을 들음). **페르소나는 약관을 보지 않는다** |
 | 읽기 메모 | 페르소나가 읽고 남긴 메모. 답할 때는 설명서 없이 메모만 본다 |
 | 오해율 | (오답 + 판단 불가) / 전체 × 100. 페르소나 응답은 '모르겠다'가 없어 판단 불가가 생기지 않는다 (7장) |
@@ -193,7 +193,7 @@ DOC_UPLOAD → ANALYZING → QUESTION_SELECT → ANSWER_APPROVE → PERSONA_SELE
 | `case_tag` | 자료 태그 | `axis='CONCEPT'` = 개념 태그 (검색 보정용) |
 
 - 서비스는 **읽기만** 한다. JPA Entity를 만들지 않고 `JdbcTemplate`·native query로 읽는다.
-- 데이터는 dump로 받는다 (`bash scripts/db-restore.sh dumps/<파일>`). `mock` 프로필에는 이 테이블이 없으므로 가짜 검색 결과를 돌려준다.
+- 데이터는 dump로 받는다 (앱을 한 번 실행해 Flyway 로 테이블을 만든 뒤 `bash scripts/db-restore.sh dumps/<파일>`). `mock` 프로필에는 이 테이블이 없으므로 가짜 검색 결과를 돌려준다.
 
 ### 8.2 검색 순서 (확정)
 
@@ -242,7 +242,7 @@ LIMIT 50;
 | 날짜 | 정한 것 | 이유 |
 |---|---|---|
 | 2026-11-23 | 저장소 2개 (server, front). FastAPI 없이 Spring 하나 | 배포·관리 대상을 줄이고, LLM은 HTTP 호출이라 Spring으로 충분 |
-| 2026-11-23 | 스키마는 `infra/init.sql`이 기준, `ddl-auto: validate` | 어느 PC에서나 같은 구조. JPA가 몰래 스키마를 바꾸지 않게 |
+| 2026-11-23 | 스키마는 `infra/init.sql`이 기준, `ddl-auto: validate` → 2026-11-30 변경 | 어느 PC에서나 같은 구조. JPA가 몰래 스키마를 바꾸지 않게 |
 | 2026-11-23 | 사번 로그인 (소셜 로그인 없음) | B2B 내부 사용자 |
 | 2026-11-25 | 분쟁 검색: 종류별 후보 분리 7+3, 벡터 0.7/키워드 0.3, 개념 태그 보정 | 결정례가 후보를 독차지하는 문제 해결, recall@10 0.706 → 0.836 |
 | 2026-11-28 | 검색 결과 개수 K=10 → 20 (14+6) | recall 0.80 → 0.94, 못 찾는 조항 1 → 0. K=30은 +0.005뿐. 대신 precision 0.31 → 0.20이라 질문 생성에서 무관 사례 무시 지시 필요 |
@@ -256,6 +256,7 @@ LIMIT 50;
 | 2026-11-27 | 페르소나는 설명서만 읽고, 메모 → 3지선다, 코드 채점 | 예/아니오는 AI 가 상식으로 95~100% 맞힘, 서술형은 채점 AI 가 흔들림. 3지선다 + 코드 채점으로 같은 사람 점수 흔들림 7.1 → 3.5 |
 | 2026-11-30 | 페르소나 고정 패널 81명 (나이 x 가구 형태 x 금융 지식, NVIDIA 합성 인물), 나이 배수, 메모 습관, 재실험 메모 한도 고정, 설명서 수정 규칙 9개 (7장) | 팀 승인. 파일럿에서 수정 전후 모든 연령의 중·하 정답률이 반복 오차보다 크게 오름 (EVIDENCE.md 8-47) |
 | 2026-11-30 | 페르소나 LLM 모델 `gpt-6-luna` (이슈 #44) | 승인된 81명 실험(#30)을 이 모델로 냈다. 다른 모델로 바꾸면 정답률이 달라질 수 있어 재실험이 필요 |
+| 2026-11-30 | 스키마는 Flyway `db/migration`이 기준 (`V{yyyyMMddHHmm}__설명.sql`, 머지된 파일 수정 금지), 앱 시작 때 자동 적용. 공용 DB는 V2로 baseline. 지식 테이블 데이터는 dump로만 공유 (이슈 #46) | `init.sql`은 볼륨을 처음 만들 때만 실행돼 스키마가 바뀔 때마다 모두 DB를 다시 만들어야 했고, 공용 RDS에는 손으로 적용해야 했음 |
 
 ## 10. 아직 정하지 않은 것
 
@@ -273,5 +274,5 @@ LIMIT 50;
 |---|---|---|
 | 기능 명세 (코드 주석의 `spec x.x`) | 팀 노션 | 이 SPEC.md와 다른 문서. 장 번호는 그 문서 기준 |
 | API 명세 (코드 주석의 `api.md`) | 팀 노션 v0.4 | Swagger와 함께 확인 |
-| ERD | sona-v2 최종본 | `infra/init.sql`이 기준 |
+| ERD | sona-v2 최종본 | `db/migration`이 기준 |
 | 실행 방법 | `README.md` | |

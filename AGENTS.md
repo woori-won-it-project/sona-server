@@ -33,7 +33,7 @@ Claude Code, Codex 등 AI 도구가 이 저장소에서 지켜야 하는 규칙.
   - 스크린샷 (선택)
   - 리뷰 요청 사항 (선택)
   - PR Checklist
-- 스키마(`infra/init.sql`) 변경이 있으면 리뷰 요청 사항에 "로컬 DB 재생성 필요 여부"를 적는다.
+- 스키마 변경(`db/migration` 에 파일 추가)이 있으면 리뷰 요청 사항에 바뀐 테이블과 `mock/schema.sql` 반영 여부를 적는다.
 - 무언가를 새로 정한 PR 이면 `SPEC.md` '확정된 결정'에 한 줄을 추가한다.
 - 대상 브랜치: 기능 브랜치 → `dev`
 
@@ -45,7 +45,8 @@ Claude Code, Codex 등 AI 도구가 이 저장소에서 지켜야 하는 규칙.
 
 ## 데이터와 스키마
 
-- 스키마는 `infra/init.sql` 에서만 바꾼다. `spring.jpa.hibernate.ddl-auto` 는 `validate` 를 유지한다.
+- 스키마는 `api-spring/src/main/resources/db/migration` 에 새 파일(`V{yyyyMMddHHmm}__설명.sql`)을 추가해서만 바꾼다. 머지된 마이그레이션 파일은 고치지 않는다. `spring.jpa.hibernate.ddl-auto` 는 `validate` 를 유지한다.
+- 지식 테이블 데이터는 마이그레이션에 넣지 않는다. dump(`scripts/db-dump.*`, `db-restore.*`)로만 주고받는다.
 - 지식 테이블(`dispute_case`, `case_chunk`, `case_tag`)은 읽기만 한다. INSERT·UPDATE·DELETE 하지 않고, JPA Entity 를 만들지 않는다 (ID 저장 + JdbcTemplate/native query).
 - `case_chunk.id` 는 데이터를 다시 자르면 바뀐다. 근거를 저장할 때는 `evidence_text`(글 복사본)를 함께 저장한다.
 - 임베딩은 `text-embedding-3-small`(1536차원)만 쓴다. 다른 모델로 만든 벡터와 섞지 않는다.

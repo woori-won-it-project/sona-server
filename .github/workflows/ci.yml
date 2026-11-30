@@ -53,9 +53,6 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Apply schema (infra/init.sql)
-        run: psql -v ON_ERROR_STOP=1 -f infra/init.sql
-
       - name: Build and test
         working-directory: api-spring
         run: ./gradlew build --no-daemon
