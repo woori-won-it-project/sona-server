@@ -48,6 +48,9 @@ dependencies {
             because 'springdoc-openapi 2.10.1 (swagger-core 2.2.55) 과 같은 버전이어야 함'
         }
     }
+    // 스키마 마이그레이션 (src/main/resources/db/migration). 앱 시작 때 자동 적용, 버전은 Spring Boot BOM
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
     // mock 프로필 전용 메모리 DB (로컬에서 DB 없이 실행)
     runtimeOnly 'com.h2database:h2'

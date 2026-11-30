@@ -20,7 +20,15 @@ spring:
   jpa:
     open-in-view: false
     hibernate:
-      ddl-auto: validate   # 스키마는 infra/init.sql이 소유. create/update로 바꾸지 말 것
+      ddl-auto: validate   # 스키마는 db/migration(Flyway)이 소유. create/update로 바꾸지 말 것
+  # 스키마 마이그레이션: 앱 시작 때 db/migration 의 V{yyyyMMddHHmm}__설명.sql 을 순서대로 적용한다. 머지된 파일은 고치지 않는다
+  # 이력 테이블 없이 이미 테이블이 있는 DB(init.sql 로 만든 공용 RDS)는 V2 로 baseline 만 찍고 그 뒤 파일부터 적용
+  flyway:
+    enabled: true
+    baseline-on-migrate: true
+    baseline-version: 2
+    clean-disabled: true
+    locations: classpath:db/migration
 
 sona:
   auth:
@@ -37,7 +45,7 @@ sona:
     api-key: ${OPENAI_API_KEY:}
   embedding:
     model: text-embedding-3-small
-    dimensions: 1536        # infra/init.sql의 vector(1536)과 맞출 것
+    dimensions: 1536        # db/migration/V1__init.sql 의 vector(1536)과 맞출 것
     api-key: ${OPENAI_API_KEY:}
 
 management:

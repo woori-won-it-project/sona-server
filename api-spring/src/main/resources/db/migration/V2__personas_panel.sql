@@ -4,8 +4,10 @@
 --       개인 금융지식 점수(나이대 점수 + 학력 보정 + 개인차) 순위로 상·중·하 3명씩 배정
 -- 생성: sona-persona-pilot 의 scripts/build_nemotron_personas.py --81 (data/personas_nemotron81.csv)
 -- 꼼꼼함은 소수 둘째 자리로 반올림 (personas.diligence NUMERIC(3,2))
+-- (Flyway V2) 공용 DB 처럼 고정 패널(age 가 채워진 페르소나)이 이미 있으면 아무것도 넣지 않는다
 INSERT INTO personas (name, financial_literacy, reading_behavior, description, prompt, age_group, diligence, info_path, disposition,
-                      age, sex, education, occupation, household, fin_score) VALUES
+                      age, sex, education, occupation, household, fin_score)
+SELECT v.* FROM (VALUES
 ('석주연', 'HIGH', '숫자·조건·예외까지 꼼꼼히 메모', '27세 · 여자 · 4년제 대학교 · 무직 · 1인 가구', '석주연 씨는 진해에서 부모님이 마련해주신 집에서 거주하며 공공기관 취업을 준비하는 27세의 현실적이고 꼼꼼한 성격의 취준생입니다.', 'TWENTIES', 0.58, 'GUIDE', 'OPTIMISTIC', 27, '여자', '4년제 대학교', '무직', 'SINGLE', 96.6),
 ('박채미', 'HIGH', '숫자·조건·예외까지 꼼꼼히 메모', '29세 · 여자 · 4년제 대학교 · 음료 서비스 종사원 · 1인 가구', '박채미 씨는 인천 미추홀구에서 안정적인 공공기관 행정직을 꿈꾸며, 현재는 카페 업무와 퍼즐 맞추기, 배드민턴으로 일상의 불안을 다스리는 29세 여성입니다.', 'TWENTIES', 0.40, 'GUIDE', 'CAUTIOUS', 29, '여자', '4년제 대학교', '음료 서비스 종사원', 'SINGLE', 93.6),
 ('이현종', 'HIGH', '숫자·조건·예외까지 꼼꼼히 메모', '23세 · 남자 · 4년제 대학교 · 무직 · 1인 가구', '이현종 씨는 사회복지직 공무원을 준비하는 수험생이자, 부산의 도시적 유행과 스크린 골프, 고기 외식을 즐기는 외향적인 20대 청년입니다.', 'TWENTIES', 0.35, 'GUIDE', 'CAUTIOUS', 23, '남자', '4년제 대학교', '무직', 'SINGLE', 88.6),
@@ -86,4 +88,6 @@ INSERT INTO personas (name, financial_literacy, reading_behavior, description, p
 ('김미자', 'MEDIUM', '큰 줄기 위주, 숫자 2~3개만 메모', '67세 · 여자 · 중학교 · 승용차 및 승합차 운전원 · 자녀 있는 가구', '김미자 씨는 마포구의 골목길을 꿰고 있는 베테랑 운전원으로, 소박한 월급으로 손주 사랑을 실천하며 건강한 노후를 일구어가는 강인하고 실용적인 서울 어머니입니다.', 'SIXTIES', 0.41, 'GUIDE', 'CAUTIOUS', 67, '여자', '중학교', '승용차 및 승합차 운전원', 'WITH_CHILDREN', 63.8),
 ('홍병옥', 'LOW', '큰 줄기 몇 가지만, 숫자는 거의 안 적음', '60세 · 여자 · 고등학교 · 무직 · 자녀 있는 가구', '홍병옥 씨는 부천 소사구에서 가족을 위해 헌신해 온 60대 주부로, 능숙한 살림 솜씨와 뛰어난 사교성을 가졌으며 최근에는 건강 관리와 트렌디한 카페 탐방을 통해 자신만의 즐거움을 찾아가는 인물입니다.', 'SIXTIES', 0.41, 'GUIDE', 'CAUTIOUS', 60, '여자', '고등학교', '무직', 'WITH_CHILDREN', 58.6),
 ('배소현', 'LOW', '큰 줄기 몇 가지만, 숫자는 거의 안 적음', '64세 · 여자 · 고등학교 · 머시닝센터 조작원 · 자녀 있는 가구', '배소현 씨는 구미의 금속 가공 분야에서 독보적인 숙련도를 가진 베테랑 작업자이자, 가족과 정원을 사랑하는 다정하고 사교적인 성격의 소유자입니다.', 'SIXTIES', 0.37, 'GUIDE', 'OPTIMISTIC', 64, '여자', '고등학교', '머시닝센터 조작원', 'WITH_CHILDREN', 54.5),
-('이영심', 'LOW', '큰 줄기 몇 가지만, 숫자는 거의 안 적음', '63세 · 여자 · 중학교 · 무직 · 자녀 있는 가구', '이영심 씨는 강북구 수유동에서 평생의 살림 내공을 쌓아온 정 많은 주부로, 북한산의 자연과 가족의 행복 속에서 소소한 배움을 이어가는 인물입니다.', 'SIXTIES', 0.32, 'GUIDE', 'OPTIMISTIC', 63, '여자', '중학교', '무직', 'WITH_CHILDREN', 37.5);
+('이영심', 'LOW', '큰 줄기 몇 가지만, 숫자는 거의 안 적음', '63세 · 여자 · 중학교 · 무직 · 자녀 있는 가구', '이영심 씨는 강북구 수유동에서 평생의 살림 내공을 쌓아온 정 많은 주부로, 북한산의 자연과 가족의 행복 속에서 소소한 배움을 이어가는 인물입니다.', 'SIXTIES', 0.32, 'GUIDE', 'OPTIMISTIC', 63, '여자', '중학교', '무직', 'WITH_CHILDREN', 37.5)
+) AS v (name, financial_literacy, reading_behavior, description, prompt, age_group, diligence, info_path, disposition, age, sex, education, occupation, household, fin_score)
+WHERE NOT EXISTS (SELECT 1 FROM personas WHERE age IS NOT NULL);

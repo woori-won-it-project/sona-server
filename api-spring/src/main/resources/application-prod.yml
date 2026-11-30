@@ -2,6 +2,8 @@ spring:
   config:
     import:
       - optional:aws-parameterstore:/sona/prd/
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed   # 테스트 계정 시드 포함
   rabbitmq:
     host: rabbitmq
     port: 5672
