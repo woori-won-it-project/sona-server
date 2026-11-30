@@ -1,0 +1,220 @@
+package com.sona.api.document.application.analysis;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.document.application.DocumentStorage;
+import com.sona.api.document.application.DocumentStorage.FailureReason;
+import com.sona.api.document.application.DocumentStorage.StorageException;
+import com.sona.api.document.domain.ClauseRepository;
+import com.sona.api.document.domain.Document;
+import com.sona.api.document.domain.DocumentRepository;
+import com.sona.api.document.domain.DocumentType;
+import com.sona.api.global.error.BusinessException;
+import com.sona.api.global.error.ErrorCode;
+import com.sona.api.global.openai.ResponsesClient;
+import com.sona.api.global.openai.ResponsesClient.Completed;
+import com.sona.api.member.domain.MemberRepository;
+import com.sona.api.review.application.ReviewDeletionService;
+import com.sona.api.review.domain.Review;
+import com.sona.api.review.domain.ReviewRepository;
+import com.sona.api.review.domain.ReviewStep;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.net.SocketTimeoutException;
+import java.time.Duration;
+import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+@SpringBootTest(
+        properties =
+                "spring.datasource.url=jdbc:h2:mem:sona-analysis;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
+@ActiveProfiles("mock")
+class ReviewAnalysisServiceTest {
+    @Autowired
+    private ReviewRepository reviews;
+
+    @Autowired
+    private DocumentRepository documents;
+
+    @Autowired
+    private MemberRepository members;
+
+    @Autowired
+    private ClauseRepository clauses;
+
+    @Autowired
+    private ReviewDeletionService deletion;
+
+    @Autowired
+    private PlatformTransactionManager transactions;
+
+    @Autowired
+    private ObjectMapper mapper;
+
+    private final DocumentStorage storage = mock(DocumentStorage.class);
+
+    @Test
+    void commitsReservationAndRejectsDuplicateAndDeletionThenRecoversForRetry() throws Exception {
+        var review = review();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        long clausesBefore = clauses.count();
+        long id = review.getId();
+        byte[] pdf = PdfFixture.pdf("Article 1 (Purpose)\nDocument text.");
+        when(storage.get(anyString())).thenAnswer(ignored -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive())
+                    .isFalse();
+            assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+            return Optional.of(new ByteArrayInputStream(pdf));
+        });
+
+        var modelEntered = new CountDownLatch(1);
+        var finishFirstAttempt = new CountDownLatch(1);
+        var calls = new AtomicInteger();
+        var service = service(request -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive())
+                    .isFalse();
+            if (calls.incrementAndGet() == 1) {
+                modelEntered.countDown();
+                await(finishFirstAttempt);
+                return ResponsesClient.Failure.TIMEOUT;
+            }
+            return new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON);
+        });
+
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var analysis = worker.submit(() -> service.prepare(1L, id));
+            try {
+                await(modelEntered);
+                assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+                assertThatThrownBy(() -> service.prepare(1L, id)).satisfies(failure -> {
+                    assertThat(((BusinessException) failure).getErrorCode()).isEqualTo(ErrorCode.REVIEW_PROCESSING);
+                });
+                assertThatThrownBy(() -> deletion.deleteOwned(1L, id)).satisfies(failure -> {
+                    assertThat(((BusinessException) failure).getErrorCode()).isEqualTo(ErrorCode.REVIEW_PROCESSING);
+                });
+            } finally {
+                finishFirstAttempt.countDown();
+            }
+            assertThatThrownBy(() -> analysis.get(10, TimeUnit.SECONDS))
+                    .isInstanceOf(ExecutionException.class)
+                    .hasCauseInstanceOf(BusinessException.class)
+                    .satisfies(failure -> assertThat(((BusinessException) failure.getCause()).getErrorCode())
+                            .isEqualTo(ErrorCode.AI_CALL_FAILED));
+        }
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(service.prepare(1L, id).productType()).isEqualTo("Example policy");
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(id)).hasSize(2);
+        assertThat(clauses.count()).isEqualTo(clausesBefore);
+        assertThat(calls).hasValue(2);
+    }
+
+    @Test
+    void rejectsUnownedMissingDocumentsAndOtherStagesBeforeExternalWork() {
+        var review = review();
+        saveDocument(review, DocumentType.TERMS);
+        var fake = mock(ResponsesClient.class);
+        var service = service(fake);
+        assertThatThrownBy(() -> service.prepare(-1L, review.getId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+        assertThatThrownBy(() -> service.prepare(1L, review.getId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.REQUIRED_DOCUMENT_MISSING));
+        assertThat(step(review.getId())).isEqualTo(ReviewStep.DOC_UPLOAD);
+
+        review.moveTo(ReviewStep.QUESTION_SELECT);
+        reviews.save(review);
+        assertThatThrownBy(() -> service.prepare(1L, review.getId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.INVALID_REVIEW_STATUS));
+        assertThat(step(review.getId())).isEqualTo(ReviewStep.QUESTION_SELECT);
+        verifyNoInteractions(storage, fake);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void releasesReservationAfterStorageAcquisitionOrStreamTimeout(boolean acquisition) throws Exception {
+        var review = review();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        var stream = mock(InputStream.class);
+        var timeout = new SocketTimeoutException();
+        String termsKey = DocumentType.TERMS.name();
+        if (acquisition) {
+            when(storage.get(termsKey)).thenThrow(new StorageException(FailureReason.FAILED, timeout));
+        } else {
+            when(storage.get(termsKey)).thenReturn(Optional.of(stream));
+            when(stream.readNBytes(org.mockito.ArgumentMatchers.anyInt())).thenThrow(timeout);
+        }
+        var fake = mock(ResponsesClient.class);
+        assertThatThrownBy(() -> service(fake).prepare(1L, review.getId()))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.INTERNAL_ERROR));
+        assertThat(step(review.getId())).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(review.getId()))
+                .hasSize(2);
+        if (!acquisition) {
+            verify(stream).close();
+        }
+        verifyNoInteractions(fake);
+    }
+
+    private ReviewAnalysisService service(ResponsesClient fake) {
+        var settings = new ReviewProductAnalyzer.Settings("test-model", Duration.ofSeconds(2), Duration.ofSeconds(15));
+        return new ReviewAnalysisService(
+                reviews, documents, transactions, new ReviewProductAnalyzer(storage, fake, mapper, settings));
+    }
+
+    private Review review() {
+        return reviews.save(
+                Review.builder().member(members.findById(1L).orElseThrow()).build());
+    }
+
+    private void saveDocument(Review review, DocumentType type) {
+        documents.save(Document.builder()
+                .review(review)
+                .documentType(type)
+                .s3Path(type.name())
+                .originalFilename(type.name() + ".pdf")
+                .version(1L)
+                .build());
+    }
+
+    private ReviewStep step(long id) {
+        return reviews.findById(id).orElseThrow().getCurrentStep();
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            assertThat(latch.await(10, TimeUnit.SECONDS)).isTrue();
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(failure);
+        }
+    }
+}

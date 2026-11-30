@@ -12,7 +12,7 @@ public class DocumentUploadValidator {
 
     private static final String TERMS = "terms";
     private static final String PRODUCT_GUIDE = "productGuide";
-    private static final long MAX_FILE_SIZE = 20L * 1024 * 1024;
+    public static final int MAX_FILE_SIZE = 20 * 1024 * 1024;
 
     public ValidatedParts validate(Collection<Part> parts) {
         Map<String, Part> files = new HashMap<>();
