@@ -49,7 +49,7 @@ class ApprovedLocalPdfFixtureTest {
                     "④",
                     null,
                     QuestionDraftOutput.Kind.MAIN,
-                    new QuestionDraftOutput.Quote("이 경우 회사는 보험료를 반환한 것으로 봅니다.", 41, 41, null));
+                    new QuestionDraftOutput.Quote("이 경우 회사는 보험료를 반환한 것으로 봅니다.", 41, 41));
             var verified = verifier.verify(evidence);
             org.assertj.core.api.Assertions.assertThat(verified.quote().startPage())
                     .isEqualTo(42);

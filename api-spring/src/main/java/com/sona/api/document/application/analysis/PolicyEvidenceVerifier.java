@@ -31,13 +31,11 @@ final class PolicyEvidenceVerifier {
     private static final Pattern SUBPARAGRAPH = Pattern.compile("^(\\d+[.)]|제\\s*\\d+\\s*호)(?=\\s|[가-힣]|$)");
 
     private final PdfTextIndex index;
-    private final List<String> pages;
     private final NavigableMap<Integer, Heading> headings = new TreeMap<>();
     private final NavigableMap<Integer, String> paragraphs = new TreeMap<>();
     private final NavigableMap<Integer, String> subparagraphs = new TreeMap<>();
 
     PolicyEvidenceVerifier(List<String> pages) {
-        this.pages = List.copyOf(pages);
         index = new PdfTextIndex(pages);
         int offset = 0;
         for (String line : index.original().split("\n", -1)) {
@@ -53,7 +51,6 @@ final class PolicyEvidenceVerifier {
     }
 
     TermsEvidence verify(TermsEvidence evidence) {
-        Quote quote = evidence.quote();
         Match match = findInSource(evidence);
         Match original = index.containingLines(match);
         if (!withinArticle(evidence.kind(), original.start(), original.end())) {
@@ -73,7 +70,7 @@ final class PolicyEvidenceVerifier {
                 paragraph,
                 subparagraph,
                 evidence.kind(),
-                verifiedSourceQuote(pages, index, quote, original));
+                verifiedSourceQuote(index, original));
     }
 
     private Match findInSource(TermsEvidence evidence) {
@@ -107,33 +104,8 @@ final class PolicyEvidenceVerifier {
         return new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", reason));
     }
 
-    static Quote verifiedSourceQuote(List<String> pages, PdfTextIndex index, Quote reported, Match match) {
-        int firstPage = index.pageAt(match.start());
-        int lastPage = index.pageAt(match.end() - 1);
-        var actual = new Quote(match.text(), firstPage, lastPage, reported.printedPageLabel());
-        try {
-            return verifiedQuote(pages, actual, match);
-        } catch (BusinessException rejectedLabel) {
-            return new Quote(match.text(), firstPage, lastPage, null);
-        }
-    }
-
-    static Quote verifiedQuote(List<String> pages, Quote quote, Match match) {
-        String printed = quote.printedPageLabel();
-        if (printed != null) {
-            var lines = pages.get(quote.startPage() - 1).strip().lines().toList();
-            String label = compact(printed);
-            if (lines.isEmpty()
-                    || (!pageLabelMatches(lines.getFirst(), label) && !pageLabelMatches(lines.getLast(), label))) {
-                throw AnalysisJson.invalid();
-            }
-        }
-        return new Quote(match.text(), quote.startPage(), quote.endPage(), printed);
-    }
-
-    private static boolean pageLabelMatches(String line, String label) {
-        String normalized = compact(line);
-        return normalized.equals(label) || normalized.equals("-" + label + "-");
+    static Quote verifiedSourceQuote(PdfTextIndex index, Match match) {
+        return new Quote(match.text(), index.pageAt(match.start()), index.pageAt(match.end() - 1));
     }
 
     private boolean withinArticle(Kind kind, int start, int end) {

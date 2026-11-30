@@ -18,7 +18,7 @@ import java.util.function.UnaryOperator;
 final class ReviewQuestionDrafts {
     private final QuestionDraftOutput output;
     private final QuestionLimits limits;
-    private final String instructions = AnalysisPrompt.read("review_question_drafts_v1.md");
+    private final String instructions = AnalysisPrompt.read("review_question_drafts_physical_v1.md");
 
     ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits) {
         this.output = new QuestionDraftOutput(mapper);
@@ -49,7 +49,7 @@ final class ReviewQuestionDrafts {
         var guide = new PdfTextIndex(guidePages);
         UnaryOperator<Quote> verifyGuide = quote -> {
             var excerpt = guide.locate(quote.text(), quote.startPage(), quote.endPage(), (start, end) -> true);
-            return PolicyEvidenceVerifier.verifiedSourceQuote(guidePages, guide, quote, guide.containingLines(excerpt));
+            return PolicyEvidenceVerifier.verifiedSourceQuote(guide, guide.containingLines(excerpt));
         };
         var verified = drafts.stream()
                 .map(draft -> {

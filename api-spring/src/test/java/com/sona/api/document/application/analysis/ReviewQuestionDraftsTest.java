@@ -38,7 +38,6 @@ class ReviewQuestionDraftsTest {
         var guide = result.getFirst().productGuideEvidence().getFirst();
         assertThat(guide.text()).isEqualTo("Pay after proof.");
         assertThat(guide.startPage()).isEqualTo(2);
-        assertThat(guide.printedPageLabel()).isEqualTo("7");
     }
 
     @Test
@@ -54,22 +53,20 @@ class ReviewQuestionDraftsTest {
     }
 
     @Test
-    void findsExactGuideExcerptInsideSourceLineAndDropsUnknownPrintedLabel() throws Exception {
+    void findsExactGuideExcerptOnItsPhysicalPage() throws Exception {
         var original = documents();
         var withGuide = new ReviewPdfDocuments(
                 original.terms(),
                 new Pdf("product-guide.pdf", PdfFixture.pdf("Cover", "Coverage: Pay after proof. Read the terms.")));
         var reported = DRAFT.replace(
                         "\"text\":\"Pay after proof.\",\"startPage\":2,\"endPage\":2",
-                        "\"text\":\"Pay after proof.\",\"startPage\":1,\"endPage\":1")
-                .replace("\"printedPageLabel\":\"7\"", "\"printedPageLabel\":\"99\"");
+                        "\"text\":\"Pay after proof.\",\"startPage\":1,\"endPage\":1");
         var guide = drafts.validate(wrap(reported), withGuide, () -> {})
                 .getFirst()
                 .productGuideEvidence()
                 .getFirst();
         assertThat(guide.startPage()).isEqualTo(2);
         assertThat(guide.endPage()).isEqualTo(2);
-        assertThat(guide.printedPageLabel()).isNull();
         assertThat(guide.text()).isEqualTo("Coverage: Pay after proof. Read the terms.");
     }
 

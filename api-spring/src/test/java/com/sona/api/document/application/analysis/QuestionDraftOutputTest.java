@@ -14,8 +14,8 @@ class QuestionDraftOutputTest {
     static final String DRAFT = """
             {"sourceType":"MISUNDERSTANDING","text":"Can I claim?","generationReason":"Potential confusion",
              "termsEvidence":[{"number":"Article 1","title":"Payment","paragraph":null,"subparagraph":"1.","kind":"MAIN",
-             "quote":{"text":"1. Proof required.","startPage":2,"endPage":2,"printedPageLabel":null}}],
-             "productGuideEvidence":[{"text":"Pay after proof.","startPage":2,"endPage":2,"printedPageLabel":"7"}]}
+             "quote":{"text":"1. Proof required.","startPage":2,"endPage":2}}],
+             "productGuideEvidence":[{"text":"Pay after proof.","startPage":2,"endPage":2}]}
             """;
     private final QuestionDraftOutput output = new QuestionDraftOutput(new ObjectMapper());
 

@@ -23,7 +23,6 @@ final class QuestionDraftOutput {
         quote.set("text", json.type("string"));
         quote.set("startPage", json.type("integer"));
         quote.set("endPage", json.type("integer"));
-        quote.set("printedPageLabel", json.nullableString());
         var quoteSchema = json.object(quote);
 
         var terms = json.fields();
@@ -103,17 +102,13 @@ final class QuestionDraftOutput {
     }
 
     private Quote parseQuote(JsonNode node, int pageCount) {
-        requireFields(node, "text", "startPage", "endPage", "printedPageLabel");
+        requireFields(node, "text", "startPage", "endPage");
         int start = AnalysisJson.page(node.path("startPage"), pageCount);
         int end = AnalysisJson.page(node.path("endPage"), pageCount);
         if (end < start) {
             throw invalid();
         }
-        return new Quote(
-                AnalysisJson.string(node.path("text"), Integer.MAX_VALUE),
-                start,
-                end,
-                AnalysisJson.nullableString(node.path("printedPageLabel"), Integer.MAX_VALUE));
+        return new Quote(AnalysisJson.string(node.path("text"), Integer.MAX_VALUE), start, end);
     }
 
     private ObjectNode enumSchema(Enum<?>[] values) {
@@ -145,7 +140,7 @@ final class QuestionDraftOutput {
         APPENDIX
     }
 
-    record Quote(String text, int startPage, int endPage, String printedPageLabel) {}
+    record Quote(String text, int startPage, int endPage) {}
 
     record TermsEvidence(String number, String title, String paragraph, String subparagraph, Kind kind, Quote quote) {}
 
