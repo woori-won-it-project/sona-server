@@ -45,7 +45,6 @@ final class QuestionDraftOutput {
         terms.set("quote", quoteSchema);
 
         var question = json.fields();
-        question.set("sourceType", enumSchema(SourceType.values()));
         question.set("text", json.type("string"));
         question.set("generationReason", json.type("string"));
         var option = json.fields();
@@ -60,7 +59,9 @@ final class QuestionDraftOutput {
         question.set("productGuideEvidence", json.array(quoteSchema));
 
         var root = json.fields();
-        root.set("questions", json.array(json.object(question)));
+        var draftSchema = json.object(question);
+        root.set("caseBasedQuestions", json.array(draftSchema));
+        root.set("misunderstandingQuestions", json.array(draftSchema));
         return json.object(root);
     }
 
@@ -72,12 +73,14 @@ final class QuestionDraftOutput {
             DisputeCitationSources caseSources,
             Runnable checkDeadline,
             UnaryOperator<Draft> verify) {
-        JsonNode rows;
+        JsonNode caseRows;
+        JsonNode misunderstandingRows;
         try {
             var root = json.read(payload);
-            requireFields(root, "questions");
-            rows = root.path("questions");
-            if (!rows.isArray()) {
+            requireFields(root, "caseBasedQuestions", "misunderstandingQuestions");
+            caseRows = root.path("caseBasedQuestions");
+            misunderstandingRows = root.path("misunderstandingQuestions");
+            if (!caseRows.isArray() || !misunderstandingRows.isArray()) {
                 throw invalid();
             }
         } catch (BusinessException failure) {
@@ -87,24 +90,23 @@ final class QuestionDraftOutput {
         var accepted = new ArrayList<Draft>();
         var keys = new HashSet<String>();
         var rejected = new LinkedHashMap<String, Integer>();
-        var candidateTypes = new LinkedHashMap<String, Integer>();
+        var candidateTypes = Map.of("CASE_BASED", caseRows.size(), "MISUNDERSTANDING", misunderstandingRows.size());
         var rejectedByType = new LinkedHashMap<String, Map<String, Integer>>();
+        var rows = new ArrayList<JsonNode>();
+        caseRows.forEach(rows::add);
+        misunderstandingRows.forEach(rows::add);
         int caseCount = 0;
         int misunderstandingCount = 0;
-        for (var row : rows) {
-            String source = switch (row.path("sourceType").asText()) {
-                case "CASE_BASED" -> "CASE_BASED";
-                case "MISUNDERSTANDING" -> "MISUNDERSTANDING";
-                default -> "UNKNOWN";
-            };
-            candidateTypes.merge(source, 1, Integer::sum);
+        for (int index = 0; index < rows.size(); index++) {
+            boolean caseBased = index < caseRows.size();
+            var source = caseBased ? SourceType.CASE_BASED : SourceType.MISUNDERSTANDING;
+            var row = rows.get(index);
             if (accepted.size() == limits.total()) {
                 continue;
             }
             checkDeadline.run();
             try {
-                var draft = parseQuestion(row, termsPageCount, guidePageCount, caseSources);
-                boolean caseBased = draft.sourceType() == SourceType.CASE_BASED;
+                var draft = parseQuestion(row, source, termsPageCount, guidePageCount, caseSources);
                 if (caseBased ? caseCount >= limits.caseBased() : misunderstandingCount >= limits.misunderstanding()) {
                     continue;
                 }
@@ -129,7 +131,7 @@ final class QuestionDraftOutput {
                         : "INVALID_QUESTION_FORMAT";
                 rejected.merge(reason, 1, Integer::sum);
                 rejectedByType
-                        .computeIfAbsent(source, ignored -> new LinkedHashMap<>())
+                        .computeIfAbsent(source.name(), ignored -> new LinkedHashMap<>())
                         .merge(reason, 1, Integer::sum);
             }
         }
@@ -148,11 +150,11 @@ final class QuestionDraftOutput {
         return List.copyOf(accepted);
     }
 
-    private Draft parseQuestion(JsonNode row, int termsPages, int guidePages, DisputeCitationSources caseSources) {
+    private Draft parseQuestion(
+            JsonNode row, SourceType sourceType, int termsPages, int guidePages, DisputeCitationSources caseSources) {
         parseField("INVALID_QUESTION_FIELDS", () -> {
             requireFields(
                     row,
-                    "sourceType",
                     "text",
                     "generationReason",
                     "options",
@@ -176,7 +178,6 @@ final class QuestionDraftOutput {
         var guide = parseField(
                 "INVALID_PRODUCT_GUIDE_EVIDENCE",
                 () -> AnalysisJson.list(row.path("productGuideEvidence"), value -> parseQuote(value, guidePages)));
-        var sourceType = parseField("INVALID_SOURCE_TYPE", () -> enumValue(row.path("sourceType"), SourceType.class));
         var generationReason = parseField(
                 "INVALID_GENERATION_REASON",
                 () -> AnalysisJson.string(row.path("generationReason"), Integer.MAX_VALUE));

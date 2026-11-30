@@ -2,6 +2,8 @@ package com.sona.api.document.application.analysis;
 
 import static com.sona.api.document.application.analysis.QuestionDraftOutputTest.DRAFT;
 import static com.sona.api.document.application.analysis.QuestionDraftOutputTest.wrap;
+import static com.sona.api.document.application.analysis.QuestionDraftOutputTest.wrapCases;
+import static com.sona.api.document.application.analysis.QuestionDraftOutputTest.wrapGroups;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -39,8 +41,7 @@ class ReviewQuestionDraftsTest {
                 null);
         var caseSources = new DisputeCitationSources(List.of(hit));
         var citationSources = drafts.readCitationSources(documents, () -> {});
-        var caseDraft = DRAFT.replace("MISUNDERSTANDING", "CASE_BASED")
-                .replace("\"caseEvidence\":[]", "\"caseEvidence\":[{\"excerptId\":\"E2\"}]");
+        var caseDraft = DRAFT.replace("\"caseEvidence\":[]", "\"caseEvidence\":[{\"excerptId\":\"E2\"}]");
         var request =
                 drafts.request("stub-model", Duration.ofSeconds(2), documents, null, caseSources, citationSources);
         ResponsesClient stub = second -> {
@@ -62,15 +63,23 @@ class ReviewQuestionDraftsTest {
                     .isEqualTo(documents.terms().bytes());
             assertThat(((Pdf) second.content().get(2)).bytes())
                     .isEqualTo(documents.productGuide().bytes());
-            return new Completed(wrap(caseDraft));
+            assertThat(second.schema().path("properties").has("caseBasedQuestions"))
+                    .isTrue();
+            assertThat(second.schema().path("properties").has("misunderstandingQuestions"))
+                    .isTrue();
+            return new Completed(
+                    wrapGroups(caseDraft, DRAFT + "," + DRAFT.replace("Can I claim?", "When can I claim?")));
         };
         var result =
                 drafts.validate(((Completed) stub.respond(request)).json(), caseSources, citationSources, () -> {});
-        assertThat(result).hasSize(1);
+        assertThat(result)
+                .extracting(QuestionDraftOutput.Draft::sourceType)
+                .containsExactly(
+                        QuestionDraftOutput.SourceType.CASE_BASED, QuestionDraftOutput.SourceType.MISUNDERSTANDING);
         assertThat(result.getFirst().caseEvidence())
                 .containsExactly(new QuestionDraftOutput.CaseEvidence("C7", "The applicant omitted the notice.", 8L));
-        assertThatThrownBy(() ->
-                        drafts.validate(wrap(caseDraft.replace("E2", "E999")), caseSources, citationSources, () -> {}))
+        assertThatThrownBy(() -> drafts.validate(
+                        wrapCases(caseDraft.replace("E2", "E999")), caseSources, citationSources, () -> {}))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         failure -> assertThat(failure.getDetails())
@@ -86,12 +95,11 @@ class ReviewQuestionDraftsTest {
     @Test
     void rejectsMissingCaseContractAndUnverifiableQuotes() throws Exception {
         var documents = documents();
-        for (String invalid : new String[] {
-            DRAFT.replace("MISUNDERSTANDING", "CASE_BASED"), DRAFT.replace("Pay after proof.", "Pay before proof.")
-        }) {
-            assertThatThrownBy(() -> drafts.validate(wrap(invalid), documents, () -> {}))
-                    .isInstanceOf(BusinessException.class);
-        }
+        assertThatThrownBy(() -> drafts.validate(wrapCases(DRAFT), documents, () -> {}))
+                .isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> drafts.validate(
+                        wrap(DRAFT.replace("Pay after proof.", "Pay before proof.")), documents, () -> {}))
+                .isInstanceOf(BusinessException.class);
     }
 
     @Test

@@ -12,7 +12,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class QuestionDraftOutputTest {
     static final String DRAFT = """
-            {"sourceType":"MISUNDERSTANDING","text":"Can I claim?","generationReason":"Potential confusion",
+            {"text":"Can I claim?","generationReason":"Potential confusion",
              "options":[{"value":"1","correct":true,"critical":false},{"value":"2","correct":false,"critical":true},{"value":"3","correct":false,"critical":false}],"caseEvidence":[],
              "termsEvidence":[{"number":"Article 1","title":"Payment","paragraph":null,"subparagraph":"1.","kind":"MAIN",
              "quote":{"text":"1. Proof required.","startPage":2,"endPage":2}}],
@@ -27,8 +27,7 @@ class QuestionDraftOutputTest {
         String distinct = DRAFT.replace("Can I claim?", "Must I provide proof?");
         assertThat(parse(wrap(DRAFT, distinct), new QuestionLimits(2, 1, 2))).hasSize(1);
         assertThat(parse(wrap(DRAFT, distinct), new QuestionLimits(1, 1, 1))).hasSize(1);
-        assertThatThrownBy(
-                        () -> parse(wrap(DRAFT.replace("MISUNDERSTANDING", "CASE_BASED")), new QuestionLimits(0, 3, 3)))
+        assertThatThrownBy(() -> parse(wrapCases(DRAFT), new QuestionLimits(0, 3, 3)))
                 .isInstanceOf(BusinessException.class);
     }
 
@@ -129,7 +128,15 @@ class QuestionDraftOutputTest {
     }
 
     static String wrap(String... drafts) {
-        return "{\"questions\":[" + String.join(",", drafts) + "]}";
+        return wrapGroups("", String.join(",", drafts));
+    }
+
+    static String wrapCases(String... drafts) {
+        return wrapGroups(String.join(",", drafts), "");
+    }
+
+    static String wrapGroups(String cases, String misunderstandings) {
+        return "{\"caseBasedQuestions\":[" + cases + "],\"misunderstandingQuestions\":[" + misunderstandings + "]}";
     }
 
     private java.util.List<QuestionDraftOutput.Draft> parse(String json, QuestionLimits limits) {

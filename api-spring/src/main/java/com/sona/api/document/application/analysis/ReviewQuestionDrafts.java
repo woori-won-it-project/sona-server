@@ -19,7 +19,7 @@ import java.util.function.UnaryOperator;
 final class ReviewQuestionDrafts {
     private final QuestionDraftOutput output;
     private final QuestionLimits limits;
-    private final String instructions = AnalysisPrompt.read("review_question_drafts_v11.md");
+    private final String instructions = AnalysisPrompt.read("review_question_drafts_v12.md");
 
     ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits) {
         this.output = new QuestionDraftOutput(mapper);
@@ -43,7 +43,7 @@ final class ReviewQuestionDrafts {
                                 analysis.contractConditions(),
                                 analysis.searchTermCandidates());
         String context =
-                "Storage ceilings after verification: CASE_BASED %d, MISUNDERSTANDING %d, total %d. Return up to 12 candidates and up to 9 per type before verification.\nProduct analysis: %s\nRetrieved dispute evidence (may be empty):\n%s"
+                "Storage ceilings after verification: CASE_BASED %d, MISUNDERSTANDING %d, total %d. Generate the caseBasedQuestions and misunderstandingQuestions arrays independently before verification.\nProduct analysis: %s\nRetrieved dispute evidence (may be empty):\n%s"
                         .formatted(
                                 limits.caseBased(),
                                 limits.misunderstanding(),
