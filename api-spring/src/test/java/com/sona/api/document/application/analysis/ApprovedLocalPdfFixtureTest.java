@@ -35,4 +35,28 @@ class ApprovedLocalPdfFixtureTest {
             throw new AssertionError("Could not prepare approved fixture " + name);
         }
     }
+
+    @org.junit.jupiter.api.Test
+    void verifiesWithdrawalSentenceInRealTerms() throws Exception {
+        var path = Path.of(System.getenv("SONA_LOCAL_PDF_FIXTURES")).resolve("terms.pdf");
+        var storage = mock(DocumentStorage.class);
+        when(storage.get("terms.pdf")).thenAnswer(ignored -> Optional.of(Files.newInputStream(path)));
+        try (var pdf = AnalysisPdf.open(storage, "terms.pdf", NO_DEADLINE)) {
+            var verifier = new PolicyEvidenceVerifier(pdf.readPages(NO_DEADLINE));
+            var evidence = new QuestionDraftOutput.TermsEvidence(
+                    "제24조",
+                    "청약의 철회",
+                    "④",
+                    null,
+                    QuestionDraftOutput.Kind.MAIN,
+                    new QuestionDraftOutput.Quote("이 경우 회사는 보험료를 반환한 것으로 봅니다.", 41, 41, null));
+            var verified = verifier.verify(evidence);
+            org.assertj.core.api.Assertions.assertThat(verified.quote().startPage())
+                    .isEqualTo(42);
+            org.assertj.core.api.Assertions.assertThat(verified.title()).isEqualTo("청약의 철회");
+            org.assertj.core.api.Assertions.assertThat(verified.quote().text())
+                    .startsWith("대금청구를 하지 않도록")
+                    .endsWith("보험료를 반환한 것으로 봅니다.");
+        }
+    }
 }

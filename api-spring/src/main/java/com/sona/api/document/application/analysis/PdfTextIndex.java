@@ -53,8 +53,86 @@ final class PdfTextIndex {
         if (match == -1) {
             throw invalid();
         }
-        int end = match + quote.length();
-        return new Match(match, end, original.substring(rawOffsets[match], rawOffsets[end - 1] + 1));
+        return match(match, match + quote.length());
+    }
+
+    Match locate(String text, int firstPage, int lastPage, BiPredicate<Integer, Integer> withinScope) {
+        String quote = compact(text);
+        var range = eligibleRange(quote, withinScope);
+        try {
+            return find(quote, firstPage, lastPage, range);
+        } catch (BusinessException failure) {
+            if (quote.length() < 12) {
+                throw failure;
+            }
+            return findUniqueInDocument(quote, range);
+        }
+    }
+
+    Match locateUnique(String text, BiPredicate<Integer, Integer> withinScope) {
+        String quote = compact(text);
+        if (quote.length() < 12) {
+            throw invalid();
+        }
+        return findUniqueInDocument(quote, eligibleRange(quote, withinScope));
+    }
+
+    private BiPredicate<Integer, Integer> eligibleRange(String quote, BiPredicate<Integer, Integer> withinScope) {
+        return (start, end) -> withinScope.test(start, end)
+                && (coversWholeLines(start, end) || (quote.length() >= 12 && coversWholeTokens(start, end)));
+    }
+
+    private Match findUniqueInDocument(String quote, BiPredicate<Integer, Integer> acceptsRange) {
+        if (quote.isEmpty()) {
+            throw invalid();
+        }
+        int found = -1;
+        for (int start = compact.indexOf(quote); start >= 0; start = compact.indexOf(quote, start + 1)) {
+            if (!acceptsRange.test(start, start + quote.length())) {
+                continue;
+            }
+            if (found >= 0) {
+                throw invalid();
+            }
+            found = start;
+        }
+        if (found < 0) {
+            throw invalid();
+        }
+        return match(found, found + quote.length());
+    }
+
+    private Match match(int start, int end) {
+        return new Match(start, end, original.substring(rawOffsets[start], rawOffsets[end - 1] + 1));
+    }
+
+    int pageAt(int compactOffset) {
+        for (int page = 1; page < pageOffsets.length; page++) {
+            if (compactOffset < pageOffsets[page]) {
+                return page;
+            }
+        }
+        throw invalid();
+    }
+
+    boolean coversWholeTokens(int start, int end) {
+        int first = rawOffsets[start];
+        int last = rawOffsets[end - 1];
+        return (first == 0
+                        || !Character.isLetterOrDigit(original.charAt(first - 1))
+                        || !Character.isLetterOrDigit(original.charAt(first)))
+                && (last == original.length() - 1
+                        || !Character.isLetterOrDigit(original.charAt(last + 1))
+                        || !Character.isLetterOrDigit(original.charAt(last)));
+    }
+
+    Match containingLines(Match excerpt) {
+        int start = original.lastIndexOf('\n', rawOffsets[excerpt.start()] - 1) + 1;
+        int end = original.indexOf('\n', rawOffsets[excerpt.end() - 1] + 1);
+        if (end < 0) {
+            end = original.length();
+        }
+        return match(offsetAt(start), offsetAt(end));
     }
 
     String original() {

@@ -43,16 +43,44 @@ class PolicyEvidenceVerifierTest {
     }
 
     @Test
-    void rejectsTheWrongArticleMarkersOrTruncatedLine() {
-        var quote = new Quote("1. 청구 서류가 필요합니다.", 2, 2, null);
-        assertThatThrownBy(() -> verifier.verify(new TermsEvidence("제2조", "심사", null, null, Kind.MAIN, quote)))
+    void takesClauseAndMarkersFromThePdf() {
+        var quote = new Quote("1. 청구 서류가 필요합니다.", 2, 2, "999");
+        var result = verifier.verify(new TermsEvidence("제2조", "심사", "②", "2.", Kind.MAIN, quote));
+        assertThat(result.number()).isEqualTo("제1조");
+        assertThat(result.title()).isEqualTo("보험금");
+        assertThat(result.paragraph()).isEqualTo("①");
+        assertThat(result.subparagraph()).isEqualTo("1.");
+        assertThat(result.quote().printedPageLabel()).isNull();
+    }
+
+    @Test
+    void rejectsTruncatedOrInventedText() {
+        for (String text : List.of("1. 청구 서류가", "청구할 때에는 서류가 전혀 필요하지 않습니다.")) {
+            var quote = new Quote(text, 2, 2, null);
+            assertThatThrownBy(() -> verifier.verify(new TermsEvidence("제1조", "보험금", null, null, Kind.MAIN, quote)))
+                    .isInstanceOf(BusinessException.class);
+        }
+    }
+
+    @Test
+    void rejectsAmbiguousTextWhenTheReportedClauseDoesNotDisambiguate() {
+        String statement = "계약자가 실제로 납입한 보험료를 모두 돌려드립니다.";
+        var verifier =
+                new PolicyEvidenceVerifier(List.of("제1조 【제1특약】\n" + statement, "제1조 【제2특약】\n" + statement, "표지"));
+        var quote = new Quote(statement, 3, 3, null);
+        assertThatThrownBy(() -> verifier.verify(new TermsEvidence("제1조", null, null, null, Kind.MAIN, quote)))
                 .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> verifier.verify(new TermsEvidence("제1조", "보험금", "②", "1.", Kind.MAIN, quote)))
-                .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> verifier.verify(new TermsEvidence("제1조", "보험금", "①", "2.", Kind.MAIN, quote)))
-                .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> verifier.verify(
-                        new TermsEvidence("제1조", "보험금", null, null, Kind.MAIN, new Quote("1. 청구 서류가", 2, 2, null))))
-                .isInstanceOf(BusinessException.class);
+    }
+
+    @Test
+    void handlesKoreanHeadingAndReferenceWithoutInventingClauseBoundary() {
+        var verifier = new PolicyEvidenceVerifier(List.of("제 24 조 【청약의 철회】\n① 청약을 철회할 수 있습니다.\n"
+                + "제34조(보험료 납입최고(독촉)와 계약 해지)에서 정한 경우는 제외합니다.\n"
+                + "회사는 계약자가 이미 낸 보험료를 관련 법령에 따라 반환합니다."));
+        var quote = new Quote("계약자가 이미 낸 보험료를 관련 법령에 따라 반환합니다.", 1, 1, null);
+        var verified = verifier.verify(new TermsEvidence("제24조", "【청약의 철회】", "①", null, Kind.MAIN, quote));
+        assertThat(verified.quote().text()).startsWith("회사는 계약자가");
+        assertThat(verified.number()).isEqualTo("제24조");
+        assertThat(verified.title()).isEqualTo("청약의 철회");
     }
 }
