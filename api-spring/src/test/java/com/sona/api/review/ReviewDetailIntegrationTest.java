@@ -15,7 +15,7 @@ import com.sona.api.document.application.DocumentStorage.FailureReason;
 import com.sona.api.document.application.DocumentStorage.Metadata;
 import com.sona.api.document.application.DocumentStorage.StorageException;
 import com.sona.api.document.domain.DocumentType;
-import com.sona.api.global.auth.TokenProvider;
+import com.sona.api.global.auth.AuthenticatedMockMvcTest;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.review.application.ReviewDetailSnapshot;
@@ -27,9 +27,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -39,9 +37,8 @@ import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
 @ActiveProfiles("test")
-@AutoConfigureMockMvc
 @Transactional
-class ReviewDetailIntegrationTest {
+class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
 
     @Autowired
     ReviewQueryService reviewQueryService;
@@ -55,9 +52,6 @@ class ReviewDetailIntegrationTest {
     @Autowired
     MockMvc mvc;
 
-    @Autowired
-    TokenProvider tokens;
-
     @MockitoBean
     DocumentStorage storage;
 
@@ -66,9 +60,7 @@ class ReviewDetailIntegrationTest {
 
     @BeforeEach
     void createReview() {
-        memberId = jdbc.queryForObject(
-                "insert into members (employee_number, name, password_hash) values ('review-detail-member', 'test', 'unused') returning id",
-                Long.class);
+        memberId = insertMember("review-detail-member");
         reviewId = jdbc.queryForObject("""
                 insert into reviews (member_id, current_step, created_at, updated_at)
                 values (?, 'ANSWER_APPROVE', timestamp '2026-11-25 10:00:00', timestamp '2026-11-28 10:30:00') returning id
@@ -116,11 +108,7 @@ class ReviewDetailIntegrationTest {
 
     @Test
     void treatsMissingAndOtherMembersReviewsAsNotFound() {
-        Long otherMember = jdbc.queryForObject(
-                "insert into members (employee_number, name, password_hash) values ('review-detail-other', 'test', 'unused') returning id",
-                Long.class);
-
-        assertNotFound(otherMember, reviewId);
+        assertNotFound(insertMember("review-detail-other"), reviewId);
         assertNotFound(memberId, -1L);
     }
 
@@ -145,7 +133,7 @@ class ReviewDetailIntegrationTest {
     @Test
     void rejectsNonOwnersBeforeRequestingStorageMetadata() throws Exception {
         insertDocument("TERMS", 1, "terms.pdf");
-        mvc.perform(authenticatedDetail(memberId + 1000))
+        mvc.perform(authenticatedDetail(insertMember("review-detail-other")))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
         verifyNoInteractions(storage);
@@ -180,8 +168,7 @@ class ReviewDetailIntegrationTest {
     }
 
     private MockHttpServletRequestBuilder authenticatedDetail(Long owner) {
-        return get("/api/v1/reviews/{reviewId}", reviewId)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(owner));
+        return get("/api/v1/reviews/{reviewId}", reviewId).cookie(accessCookie(owner));
     }
 
     private void assertNotFound(Long owner, Long id) {
@@ -189,6 +176,13 @@ class ReviewDetailIntegrationTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         exception -> assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND));
+    }
+
+    private Long insertMember(String employeeNumber) {
+        return jdbc.queryForObject(
+                "insert into members (employee_number, name, password_hash) values (?, 'test', 'unused') returning id",
+                Long.class,
+                employeeNumber);
     }
 
     private Long insertDocument(String type, long version, String filename) {

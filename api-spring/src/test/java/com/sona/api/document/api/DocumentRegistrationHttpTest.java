@@ -13,7 +13,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.sona.api.document.application.DocumentPdfParser;
 import com.sona.api.document.application.DocumentRegistrationService;
 import com.sona.api.document.application.DocumentRegistrationService.Registration;
-import com.sona.api.global.auth.TokenProvider;
+import com.sona.api.global.auth.AuthenticatedMockMvcTest;
 import com.sona.api.review.domain.ReviewStatus;
 import com.sona.api.review.domain.ReviewStep;
 import java.io.ByteArrayOutputStream;
@@ -23,12 +23,10 @@ import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.http.HttpHeaders;
 import org.springframework.mock.web.MockPart;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -36,15 +34,11 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
 @ActiveProfiles("test")
-@AutoConfigureMockMvc
 @Import(DocumentRegistrationHttpTest.ParserConfiguration.class)
-class DocumentRegistrationHttpTest {
+class DocumentRegistrationHttpTest extends AuthenticatedMockMvcTest {
 
     @Autowired
     MockMvc mvc;
-
-    @Autowired
-    TokenProvider tokens;
 
     @MockitoBean
     DocumentRegistrationService registration;
@@ -66,11 +60,11 @@ class DocumentRegistrationHttpTest {
                         15L, "product-guide.pdf", ReviewStatus.IN_PROGRESS, ReviewStep.DOC_UPLOAD, List.of()));
         byte[] pdf = pdf();
 
-        mvc.perform(multipart("/api/v1/reviews")
+        mvc.perform(withCsrf(multipart("/api/v1/reviews")
                         .part(
                                 new MockPart("terms", "terms.pdf", pdf),
                                 new MockPart("productGuide", "product-guide.pdf", pdf))
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(7L)))
+                        .cookie(accessCookie(7L))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.reviewId").value(15))
                 .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"))
@@ -82,11 +76,19 @@ class DocumentRegistrationHttpTest {
         mvc.perform(multipart("/api/v1/reviews"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        mvc.perform(multipart("/api/v1/reviews")
+        mvc.perform(withCsrf(multipart("/api/v1/reviews")
                         .part(new MockPart("terms", "terms.pdf", pdf()))
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokens.issue(7L)))
+                        .cookie(accessCookie(7L))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REQUIRED_DOCUMENT_MISSING"));
+        verifyNoInteractions(registration);
+    }
+
+    @Test
+    void rejectsAuthenticatedUploadWithoutCsrfBeforeRegistration() throws Exception {
+        mvc.perform(multipart("/api/v1/reviews").cookie(accessCookie(7L)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
         verifyNoInteractions(registration);
     }
 
