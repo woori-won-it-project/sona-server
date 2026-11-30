@@ -7,15 +7,15 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import com.sona.api.global.auth.TokenProvider;
+import com.sona.api.global.auth.AuthCookies;
+import com.sona.api.global.auth.AuthenticatedMockMvcTest;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpHeaders;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -23,19 +23,15 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 @SpringBootTest
-@AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-class ReviewListIntegrationTest {
+class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
 
     @Autowired
     MockMvc mockMvc;
 
     @Autowired
     JdbcTemplate jdbc;
-
-    @Autowired
-    TokenProvider tokenProvider;
 
     Long memberId;
 
@@ -139,14 +135,20 @@ class ReviewListIntegrationTest {
         mockMvc.perform(get("/api/v1/reviews"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
-        mockMvc.perform(get("/api/v1/reviews/{reviewId}", -1L)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenProvider.issue(memberId)))
+        mockMvc.perform(get("/api/v1/reviews/{reviewId}", -1L).cookie(accessCookie(memberId)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
+    @Test
+    void rejectsInvalidAccessCookie() throws Exception {
+        mockMvc.perform(get("/api/v1/reviews").cookie(new Cookie(AuthCookies.ACCESS, "invalid-jwt")))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
     private MockHttpServletRequestBuilder authenticatedList() {
-        return get("/api/v1/reviews").header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenProvider.issue(memberId));
+        return get("/api/v1/reviews").cookie(accessCookie(memberId));
     }
 
     private Long insertMember(String employeeNumber) {
