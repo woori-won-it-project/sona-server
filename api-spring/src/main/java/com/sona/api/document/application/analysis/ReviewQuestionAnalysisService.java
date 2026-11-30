@@ -31,6 +31,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -41,6 +42,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 public final class ReviewQuestionAnalysisService {
     private static final Logger log = LoggerFactory.getLogger(ReviewQuestionAnalysisService.class);
     private static final List<String> OPTION_KEYS = List.of("A", "B", "C");
+    private static final Pattern NUMERIC_SEARCH = Pattern.compile("\\d+\\s*(?:영업일|일|년|개월|회|세|퍼센트|%|만원|원)");
     private final ReviewRepository reviews;
     private final DocumentRepository documents;
     private final ReviewProductAnalyzer analyzer;
@@ -102,17 +104,27 @@ public final class ReviewQuestionAnalysisService {
             ProductAnalysis product = analyzer.analyze(keys.terms(), keys.productGuide());
             stage = "DISPUTE_SEARCH";
             List<DisputeHit> hits = search(product, started);
+            log.info("Review dispute search: reviewId={}, selectedCases={}", reviewId, hits.size());
             stage = "DOCUMENT_READ";
             ReviewPdfDocuments pdfs =
                     ReviewPdfDocuments.read(storage, keys.terms(), keys.productGuide(), () -> remaining(started));
+            var sources = drafts.readCitationSources(pdfs, () -> remaining(started));
             stage = "QUESTION_GENERATION";
-            var request = drafts.request(model, remaining(started), pdfs, product, hits);
+            var request = drafts.request(model, remaining(started), pdfs, product, hits, sources);
             var response = client.respond(request);
             if (!(response instanceof Completed completed)) {
-                throw new BusinessException(ErrorCode.AI_CALL_FAILED);
+                Map<String, Object> details = switch (response) {
+                    case ResponsesClient.Failure failureResult -> Map.of("reason", "UPSTREAM_" + failureResult.name());
+                    case ResponsesClient.HttpFailure http ->
+                        Map.of("reason", "UPSTREAM_HTTP_ERROR", "upstreamStatus", http.statusCode());
+                    case ResponsesClient.Incomplete ignored -> Map.of("reason", "UPSTREAM_INCOMPLETE");
+                    case ResponsesClient.Refused ignored -> Map.of("reason", "UPSTREAM_REFUSED");
+                    case Completed ignored -> throw new IllegalStateException("Unexpected completed response");
+                };
+                throw new BusinessException(ErrorCode.AI_CALL_FAILED, details);
             }
             stage = "EVIDENCE_VALIDATION";
-            List<Draft> generated = drafts.validate(completed.json(), pdfs, hits, () -> remaining(started));
+            List<Draft> generated = drafts.validate(completed.json(), hits, sources, () -> remaining(started));
             if (generated.isEmpty()) {
                 throw new BusinessException(
                         ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
@@ -158,21 +170,36 @@ public final class ReviewQuestionAnalysisService {
 
     private List<DisputeHit> search(ProductAnalysis product, long started) {
         Map<Long, DisputeHit> unique = new LinkedHashMap<>();
-        for (String candidate : product.searchTermCandidates().stream().limit(5).toList()) {
+        var byScore =
+                Comparator.comparingDouble(DisputeHit::score).reversed().thenComparingLong(DisputeHit::bestChunkId);
+        var queries = new java.util.LinkedHashSet<String>();
+        product.searchTermCandidates().stream()
+                .filter(query -> NUMERIC_SEARCH.matcher(query).find())
+                .limit(4)
+                .forEach(queries::add);
+        product.searchTermCandidates().stream().limit(5).forEach(queries::add);
+        var results = new ArrayList<List<DisputeHit>>();
+        for (String query : queries.stream().limit(5).toList()) {
             remaining(started);
-            for (DisputeHit hit : disputeSearch.search(candidate)) {
-                unique.putIfAbsent(hit.bestChunkId(), hit);
-                if (unique.size() >= 20) {
+            results.add(disputeSearch.search(query));
+        }
+        // Select across topics before applying the overall limit.
+        int depth = results.stream().mapToInt(List::size).max().orElse(0);
+        for (int rank = 0; rank < depth && unique.size() < 20; rank++) {
+            for (var hits : results) {
+                if (rank < hits.size()) {
+                    DisputeHit hit = hits.get(rank);
+                    unique.merge(
+                            hit.disputeCaseId(),
+                            hit,
+                            (first, second) -> byScore.compare(first, second) <= 0 ? first : second);
+                }
+                if (unique.size() == 20) {
                     break;
                 }
             }
-            if (unique.size() >= 20) {
-                break;
-            }
         }
-        return unique.values().stream()
-                .sorted(Comparator.comparingDouble(DisputeHit::score).reversed())
-                .toList();
+        return unique.values().stream().sorted(byScore).toList();
     }
 
     private DocumentKeys reserve(Long memberId, Long reviewId) {

@@ -88,13 +88,21 @@ final class QuestionDraftOutput {
         var accepted = new ArrayList<Draft>();
         var keys = new HashSet<String>();
         var rejected = new LinkedHashMap<String, Integer>();
+        var candidateTypes = new LinkedHashMap<String, Integer>();
+        var rejectedByType = new LinkedHashMap<String, Map<String, Integer>>();
         int caseCount = 0;
         int misunderstandingCount = 0;
         for (var row : rows) {
-            checkDeadline.run();
+            String source = switch (row.path("sourceType").asText()) {
+                case "CASE_BASED" -> "CASE_BASED";
+                case "MISUNDERSTANDING" -> "MISUNDERSTANDING";
+                default -> "UNKNOWN";
+            };
+            candidateTypes.merge(source, 1, Integer::sum);
             if (accepted.size() == limits.total()) {
-                break;
+                continue;
             }
+            checkDeadline.run();
             try {
                 var draft = parseQuestion(row, termsPageCount, guidePageCount);
                 boolean caseBased = draft.sourceType() == SourceType.CASE_BASED;
@@ -121,19 +129,23 @@ final class QuestionDraftOutput {
                         ? value
                         : "INVALID_QUESTION_FORMAT";
                 rejected.merge(reason, 1, Integer::sum);
+                rejectedByType
+                        .computeIfAbsent(source, ignored -> new LinkedHashMap<>())
+                        .merge(reason, 1, Integer::sum);
             }
         }
         checkDeadline.run();
+        log.info(
+                "Question draft outcome: candidates={}, verified={{CASE_BASED={}, MISUNDERSTANDING={}}}, rejected={}",
+                candidateTypes,
+                caseCount,
+                misunderstandingCount,
+                rejectedByType);
         if (!rows.isEmpty() && accepted.isEmpty()) {
             throw new BusinessException(
                     ErrorCode.AI_CALL_FAILED,
                     Map.of("reason", "NO_VERIFIED_QUESTIONS", "rejected", Map.copyOf(rejected)));
         }
-        log.info(
-                "Question draft outcome: candidates={}, verified={}, rejected={}",
-                rows.size(),
-                accepted.size(),
-                rejected);
         return List.copyOf(accepted);
     }
 

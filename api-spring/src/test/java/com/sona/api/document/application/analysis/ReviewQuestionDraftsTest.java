@@ -6,12 +6,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.dispute.search.DisputeHit;
+import com.sona.api.dispute.search.DocKind;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.openai.ResponsesClient;
 import com.sona.api.global.openai.ResponsesClient.Completed;
 import com.sona.api.global.openai.ResponsesClient.Pdf;
 import com.sona.api.global.openai.ResponsesClient.Text;
 import java.time.Duration;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ReviewQuestionDraftsTest {
@@ -20,13 +23,41 @@ class ReviewQuestionDraftsTest {
     @Test
     void preparesTheSecondOriginalFileRequestAndValidatesTheStubResponse() throws Exception {
         var documents = documents();
-        var request = drafts.request("stub-model", Duration.ofSeconds(2), documents);
+        var hit = new DisputeHit(
+                7,
+                "C7",
+                DocKind.CASE,
+                "Denied claim",
+                null,
+                0.8,
+                8,
+                "Actual case excerpt.",
+                null,
+                "Thought proof was optional.",
+                "Proof requirement",
+                "Proof was required.",
+                null);
+        var request = drafts.request(
+                "stub-model",
+                Duration.ofSeconds(2),
+                documents,
+                null,
+                List.of(hit),
+                drafts.readCitationSources(documents, () -> {}));
         ResponsesClient stub = second -> {
             assertThat(second.schemaName()).isEqualTo("review_question_drafts");
             assertThat(second.content()).hasSize(3);
             assertThat(((Text) second.content().get(0)).text())
-                    .contains("10", "5", "15", "Retrieved dispute evidence")
-                    .doesNotContain("Cases are unavailable");
+                    .contains(
+                            "10",
+                            "5",
+                            "15",
+                            "Retrieved dispute evidence",
+                            "caseKey=C7",
+                            "text=Actual case excerpt.",
+                            "complaint: Thought proof was optional.",
+                            "decisionReason: Proof was required.",
+                            "Exact citation catalog");
             assertThat(((Pdf) second.content().get(1)).bytes())
                     .isEqualTo(documents.terms().bytes());
             assertThat(((Pdf) second.content().get(2)).bytes())
@@ -69,6 +100,20 @@ class ReviewQuestionDraftsTest {
         assertThat(guide.startPage()).isEqualTo(2);
         assertThat(guide.endPage()).isEqualTo(2);
         assertThat(guide.text()).isEqualTo("Coverage: Pay after proof. Read the terms.");
+    }
+
+    @Test
+    void resolvesCitationIdsToOriginalTextAndPhysicalPages() throws Exception {
+        var documents = new ReviewPdfDocuments(
+                new Pdf("terms.pdf", PdfFixture.pdf("Cover", "Article 1 (Payment)\n1. Pay in 30% after proof.")),
+                new Pdf("product-guide.pdf", PdfFixture.pdf("Cover", "Standard refund:\nWithin 30 days.")));
+        var draft = DRAFT.replace("1. Proof required.", "T1").replace("Pay after proof.", "G2");
+        var result = drafts.validate(wrap(draft), documents, () -> {}).getFirst();
+        assertThat(result.termsEvidence().getFirst().quote().text()).isEqualTo("1. Pay in 30% after proof.");
+        assertThat(result.productGuideEvidence().getFirst().text()).isEqualTo("Standard refund:\nWithin 30 days.");
+        assertThat(result.productGuideEvidence().getFirst().startPage()).isEqualTo(2);
+        assertThatThrownBy(() -> drafts.validate(wrap(draft.replace("G2", "G99")), documents, () -> {}))
+                .isInstanceOf(BusinessException.class);
     }
 
     @Test
