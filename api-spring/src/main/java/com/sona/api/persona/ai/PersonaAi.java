@@ -3,7 +3,7 @@ package com.sona.api.persona.ai;
 import java.util.List;
 
 /**
- * 페르소나 실험에서 AI 가 하는 일. 실제 구현은 {@link LlmPersonaAi}(Claude), 개발·테스트용은 {@link MockPersonaAi}.
+ * 페르소나 실험에서 AI 가 하는 일. 실제 구현은 {@link LlmPersonaAi}(OpenAI GPT), 개발·테스트용은 {@link MockPersonaAi}.
  * 채점은 AI 가 하지 않는다 (서버 코드가 보기 정답과 비교).
  */
 public interface PersonaAi {

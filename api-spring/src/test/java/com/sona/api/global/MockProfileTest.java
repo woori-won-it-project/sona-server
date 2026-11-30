@@ -57,7 +57,7 @@ class MockProfileTest {
     void 로그인하면_data_로_감싼_토큰을_준다() throws Exception {
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"employeeNumber\":\"EMP001\",\"password\":\"password123\"}"))
+                        .content("{\"employeeNumber\":\"32202326\",\"password\":\"MockPaJfJ!Kz7pn3\"}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.accessToken").value("mock-1"))
                 .andExpect(jsonPath("$.data.tokenType").value("Bearer"))
@@ -68,7 +68,7 @@ class MockProfileTest {
     void 비밀번호가_틀리면_LOGIN_FAILED() throws Exception {
         mockMvc.perform(post("/api/v1/auth/login")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"employeeNumber\":\"EMP001\",\"password\":\"wrong\"}"))
+                        .content("{\"employeeNumber\":\"32202326\",\"password\":\"wrong\"}"))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("LOGIN_FAILED"));
     }

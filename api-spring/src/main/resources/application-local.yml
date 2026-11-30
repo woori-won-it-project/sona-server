@@ -3,6 +3,8 @@ spring:
     url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:sona}
     username: ${POSTGRES_USER:sona}
     password: ${POSTGRES_PASSWORD:}
+  flyway:
+    locations: classpath:db/migration,classpath:db/seed   # 테스트 계정 시드 포함
   rabbitmq:
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}

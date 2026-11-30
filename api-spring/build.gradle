@@ -39,8 +39,18 @@ dependencies {
     // 비밀번호 해시 비교만 씀 (Spring Security 전체는 아직 넣지 않음)
     implementation 'org.springframework.security:spring-security-crypto'
     implementation 'org.springframework.security:spring-security-oauth2-jose'
-    // 페르소나 실험 LLM 호출 (Claude). 호출은 global/llm/ClaudeLlmClient 한 곳에서만
-    implementation 'com.anthropic:anthropic-java:3.3.0'
+    // 페르소나 실험 LLM 호출 (OpenAI GPT, 이슈 #44). 호출은 global/llm/OpenAiLlmClient 한 곳에서만
+    implementation 'com.openai:openai-java:4.100.0'
+    constraints {
+        // openai-java 가 끌고 오는 swagger-annotations 2.2.31 이 springdoc 의 2.2.55 와 같은 패키지라 Swagger 문서가 500 이 된다.
+        // springdoc 과 같은 버전으로 맞춘다
+        implementation('io.swagger.core.v3:swagger-annotations:2.2.55') {
+            because 'springdoc-openapi 2.10.1 (swagger-core 2.2.55) 과 같은 버전이어야 함'
+        }
+    }
+    // 스키마 마이그레이션 (src/main/resources/db/migration). 앱 시작 때 자동 적용, 버전은 Spring Boot BOM
+    implementation 'org.flywaydb:flyway-core'
+    implementation 'org.flywaydb:flyway-database-postgresql'
     runtimeOnly 'org.postgresql:postgresql'
     // mock 프로필 전용 메모리 DB (로컬에서 DB 없이 실행)
     runtimeOnly 'com.h2database:h2'
