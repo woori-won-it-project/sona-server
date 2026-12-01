@@ -51,13 +51,15 @@ public final class ReviewProductAnalyzer {
             var outcome = respond(documents, remaining(started));
             if (ReviewUpstreamFailures.retryableResponse(outcome)
                     && !Thread.currentThread().isInterrupted()) {
-                var retryBudget = Duration.ofNanos(remainingNanos(started)).minus(DOWNSTREAM_RESERVE);
-                var retryTimeout = limitRequestTimeout(retryBudget);
-                if (retryTimeout.compareTo(MIN_RETRY_TIMEOUT) >= 0) {
+                var retryTimeout = settings.totalTimeout() == null
+                        ? settings.requestTimeout()
+                        : limitRequestTimeout(
+                                Duration.ofNanos(remainingNanos(started)).minus(DOWNSTREAM_RESERVE));
+                if (retryTimeout == null || retryTimeout.compareTo(MIN_RETRY_TIMEOUT) >= 0) {
                     log.warn(
                             "Retrying review product analysis: failure={}, retryTimeoutMs={}",
                             ReviewUpstreamFailures.failedResponse(outcome).getDetails(),
-                            retryTimeout.toMillis());
+                            retryTimeout == null ? "unlimited" : retryTimeout.toMillis());
                     outcome = respond(documents, retryTimeout);
                 }
             }
@@ -90,20 +92,29 @@ public final class ReviewProductAnalyzer {
     }
 
     private Duration remaining(long started) {
+        if (Thread.currentThread().isInterrupted()) {
+            throw AnalysisJson.invalid();
+        }
+        if (settings.totalTimeout() == null) {
+            return settings.requestTimeout();
+        }
         long remaining = remainingNanos(started);
-        if (remaining <= 0 || Thread.currentThread().isInterrupted()) {
+        if (remaining <= 0) {
             throw AnalysisJson.invalid();
         }
         return limitRequestTimeout(Duration.ofNanos(remaining));
     }
 
     private Duration limitRequestTimeout(Duration budget) {
-        return budget.compareTo(settings.requestTimeout()) < 0 ? budget : settings.requestTimeout();
+        var requestTimeout = settings.requestTimeout();
+        return requestTimeout == null || budget.compareTo(requestTimeout) < 0 ? budget : requestTimeout;
     }
 
     public record Settings(String model, Duration requestTimeout, Duration totalTimeout) {
         public Settings {
-            if (model.isBlank() || requestTimeout.toNanos() <= 0 || totalTimeout.toNanos() <= 0) {
+            if (model.isBlank()
+                    || (requestTimeout != null && requestTimeout.toNanos() <= 0)
+                    || (totalTimeout != null && totalTimeout.toNanos() <= 0)) {
                 throw new IllegalArgumentException("Invalid PDF analysis settings");
             }
         }

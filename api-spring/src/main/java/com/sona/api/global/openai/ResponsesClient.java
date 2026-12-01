@@ -9,6 +9,7 @@ import java.util.Objects;
 public interface ResponsesClient {
     Result respond(Request request);
 
+    /** A null timeout leaves the request deadline unset. */
     record Request(
             String model,
             String instructions,
@@ -22,7 +23,7 @@ public interface ResponsesClient {
             }
             content = List.copyOf(content);
             schema = Objects.requireNonNull(schema).deepCopy();
-            if (timeout.isZero() || timeout.isNegative()) {
+            if (timeout != null && (timeout.isZero() || timeout.isNegative())) {
                 throw new IllegalArgumentException("Responses request timeout must be positive");
             }
         }
