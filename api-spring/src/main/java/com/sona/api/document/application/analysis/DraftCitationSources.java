@@ -3,13 +3,17 @@ package com.sona.api.document.application.analysis;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.Kind;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.Quote;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.TermsEvidence;
-import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 import java.util.regex.Pattern;
 
 final class DraftCitationSources {
+    private static final int MAX_CONTEXT_LENGTH = 480;
+    private static final int CATALOG_ENTRY_OVERHEAD = 36;
     private static final Pattern NUMBER_WITH_UNIT = Pattern.compile("\\d+\\s*(?:영업일|일|년|개월|회|세|퍼센트|%|만원|원)");
     private final List<String> termsPages;
     private final List<String> guidePages;
@@ -60,36 +64,62 @@ final class DraftCitationSources {
     }
 
     private Map<String, TermsSource> indexTerms(List<String> pages) {
-        var result = new LinkedHashMap<String, TermsSource>();
-        int size = 0;
+        var candidates = new ArrayList<List<TermsSource>>();
         int offset = 0;
         for (int page = 0; page < pages.size(); page++) {
-            for (String line : pages.get(page).split("\n", -1)) {
-                int rawStart = offset;
-                int rawEnd = offset + line.length();
-                offset = rawEnd + 1;
-                String source = line.strip();
-                if (PdfTextIndex.compact(source).length() < 12
-                        || !NUMBER_WITH_UNIT.matcher(source).find()
-                        || !policy.canCite(rawStart, rawEnd)) {
+            String text = pages.get(page);
+            var lines = text.split("\n", -1);
+            int[] starts = new int[lines.length];
+            for (int i = 1; i < lines.length; i++) {
+                starts[i] = starts[i - 1] + lines[i - 1].length() + 1;
+            }
+            var numeric = new LinkedHashSet<TermsSource>();
+            var supporting = new ArrayList<TermsSource>();
+            for (int i = 0; i < lines.length; i++) {
+                int start = starts[i];
+                int end = start + lines[i].length();
+                if (!policy.canCite(offset + start, offset + end)) {
                     continue;
                 }
-                size += source.length() + 36;
-                if (size > 26_000) {
-                    return result;
+                boolean hasNumber = NUMBER_WITH_UNIT.matcher(lines[i]).find();
+                if (hasNumber
+                        && i > 0
+                        && end - starts[i - 1] <= MAX_CONTEXT_LENGTH
+                        && policy.canPrependContext(offset + starts[i - 1], offset + end)) {
+                    start = starts[i - 1];
                 }
-                var quote = new Quote(source, page + 1, page + 1);
-                result.put("T" + (result.size() + 1), new TermsSource(quote, rawStart, rawEnd));
+                if (hasNumber && i + 1 < lines.length) {
+                    int followingEnd = starts[i + 1] + lines[i + 1].length();
+                    if (followingEnd - start <= MAX_CONTEXT_LENGTH
+                            && policy.canCite(offset + start, offset + followingEnd)) {
+                        end = followingEnd;
+                    }
+                }
+                String source = text.substring(start, end).strip();
+                if (PdfTextIndex.compact(source).length() < 12) {
+                    continue;
+                }
+                var excerpt = new TermsSource(new Quote(source, page + 1, page + 1), offset + start, offset + end);
+                if (hasNumber) {
+                    numeric.add(excerpt);
+                } else {
+                    supporting.add(excerpt);
+                }
             }
+            numeric.addAll(supporting);
+            if (!numeric.isEmpty()) {
+                candidates.add(List.copyOf(numeric));
+            }
+            offset += text.length() + 1;
         }
-        return result;
+        return catalogEntries(candidates, "T", 26_000, TermsSource::quote);
     }
 
     private static Map<String, Quote> indexGuide(List<String> pages) {
-        var result = new LinkedHashMap<String, Quote>();
-        int length = 0;
+        var candidates = new ArrayList<List<Quote>>();
         for (int page = 0; page < pages.size(); page++) {
-            var lines = Arrays.asList(pages.get(page).split("\n", -1));
+            var lines = List.of(pages.get(page).split("\n", -1));
+            var excerpts = new ArrayList<Quote>();
             // Keep neighboring PDFBox lines together so a table label and its number can be cited as one excerpt.
             for (int first = 0; first < lines.size(); first += 2) {
                 if (first > 0 && first == lines.size() - 1) {
@@ -100,14 +130,45 @@ final class DraftCitationSources {
                 if (excerpt.isBlank()) {
                     continue;
                 }
-                length += excerpt.length() + 36;
-                if (length > 24_000) {
-                    return result;
+                excerpts.add(new Quote(excerpt, page + 1, page + 1));
+            }
+            if (!excerpts.isEmpty()) {
+                candidates.add(excerpts);
+            }
+        }
+        return catalogEntries(candidates, "G", 24_000, Function.identity());
+    }
+
+    private static <T> Map<String, T> catalogEntries(
+            List<List<T>> pages, String prefix, int budget, Function<T, Quote> quote) {
+        var result = new LinkedHashMap<String, T>();
+        long firstPass = pages.stream()
+                .mapToLong(page -> entryCost(quote.apply(page.getFirst())))
+                .sum();
+        // If even one excerpt per page cannot fit, sample pages across the document first.
+        int step = Math.clamp(Math.ceilDiv(firstPass, budget), 1, Math.max(1, pages.size()));
+        int depth = pages.stream().mapToInt(List::size).max().orElse(0);
+        for (int row = 0; row < depth && budget > CATALOG_ENTRY_OVERHEAD; row++) {
+            for (int group = 0; group < step; group++) {
+                for (int page = group; page < pages.size(); page += step) {
+                    var entries = pages.get(page);
+                    if (row >= entries.size()) {
+                        continue;
+                    }
+                    var entry = entries.get(row);
+                    int cost = entryCost(quote.apply(entry));
+                    if (cost <= budget) {
+                        result.put(prefix + (result.size() + 1), entry);
+                        budget -= cost;
+                    }
                 }
-                result.put("G" + (result.size() + 1), new Quote(excerpt, page + 1, page + 1));
             }
         }
         return result;
+    }
+
+    private static int entryCost(Quote quote) {
+        return quote.text().length() + CATALOG_ENTRY_OVERHEAD;
     }
 
     private static void append(StringBuilder text, String id, Quote quote) {
