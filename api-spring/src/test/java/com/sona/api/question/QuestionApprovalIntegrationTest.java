@@ -1,0 +1,261 @@
+package com.sona.api.question;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import com.sona.api.global.auth.AuthenticatedMockMvcTest;
+import java.sql.Timestamp;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+@SpringBootTest
+@ActiveProfiles("test")
+class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
+
+    private static final String SELECTION = "/api/v1/reviews/{reviewId}/questions/selection";
+    private static final String APPROVAL = "/api/v1/questions/{questionId}/approve";
+
+    @Autowired
+    MockMvc mvc;
+
+    @Autowired
+    JdbcTemplate jdbc;
+
+    private long owner;
+    private long other;
+    private long review;
+
+    @BeforeEach
+    void seed() {
+        owner = member();
+        other = member();
+        review = review(owner);
+    }
+
+    @AfterEach
+    void clean() {
+        jdbc.update("delete from reviews where member_id in (?, ?)", owner, other);
+        jdbc.update("delete from members where id in (?, ?)", owner, other);
+    }
+
+    @Test
+    void approvesAiAnswerAndLeavesOtherSelectedQuestionPending() throws Exception {
+        long ai = question(review, "CASE_BASED");
+        long manual = question(review, "MANUAL");
+        long omitted = question(review, "MISUNDERSTANDING");
+        select(ai, manual)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentStep").value("ANSWER_APPROVE"))
+                .andExpect(jsonPath("$.data.selectedCount").value(2))
+                .andExpect(jsonPath("$.data.pendingQuestionIds[0]").value(ai))
+                .andExpect(jsonPath("$.data.pendingQuestionIds[1]").value(manual));
+        approve(owner, ai, "A")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"))
+                .andExpect(jsonPath("$.data.correctOptionKey").value("A"))
+                .andExpect(jsonPath("$.data.approvedAt").isString())
+                .andExpect(jsonPath("$.data.pendingQuestionIds[0]").value(manual));
+        assertThat(answers(ai)).containsExactly("A");
+        assertThat(state(ai).get("approved_at")).isInstanceOf(Timestamp.class);
+        assertThat(state(manual)).containsEntry("status", "SELECTED").containsEntry("approved_at", null);
+        assertThat(state(omitted)).containsEntry("status", "DRAFT");
+        approve(owner, omitted, "A").andExpect(status().isConflict());
+        assertThat(step()).isEqualTo("ANSWER_APPROVE");
+    }
+
+    @Test
+    void changesAnswerAndPreservesStoredEvidenceAndOtherOptions() throws Exception {
+        long id = question(review, "MANUAL");
+        jdbc.update(
+                "update questions set reference_answer = 'NO', reference_answer_reason = 'legacy' where id = ?", id);
+        jdbc.update("insert into question_evidences(question_id, source_page, evidence_text) values (?, 4, 'PDF')", id);
+        var evidence = jdbc.queryForList("select * from question_evidences where question_id = ?", id);
+        var texts = jdbc.queryForList(
+                "select option_text from question_options where question_id = ? order by option_key", String.class, id);
+        select(id).andExpect(status().isOk());
+        approve(owner, id, "B")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pendingQuestionIds").isEmpty());
+        assertThat(answers(id)).containsExactly("B");
+        assertThat(jdbc.queryForList(
+                        "select option_key from question_options where question_id = ? and is_critical order by option_key",
+                        String.class,
+                        id))
+                .containsExactly("C");
+        assertThat(jdbc.queryForList(
+                        "select option_text from question_options where question_id = ? order by option_key",
+                        String.class,
+                        id))
+                .isEqualTo(texts);
+        assertThat(jdbc.queryForList("select * from question_evidences where question_id = ?", id))
+                .isEqualTo(evidence);
+        Map<String, Object> saved = state(id);
+        assertThat(saved).containsEntry("reference_answer", "NO").containsEntry("reference_answer_reason", "legacy");
+        approve(owner, id, "C")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_QUESTION_STATUS"));
+        assertThat(state(id)).isEqualTo(saved);
+        assertThat(answers(id)).containsExactly("B");
+    }
+
+    @Test
+    void validatesSelectionBeforeChangingAnyRows() throws Exception {
+        long id = question(review, "CASE_BASED");
+        long missingOption = question(review, "MANUAL");
+        long sameOwnerWrongReview = question(review(owner), "MANUAL");
+        long wrongOwner = question(review(other), "MANUAL");
+        jdbc.update("delete from question_options where question_id = ? and option_key = 'C'", missingOption);
+        select().andExpect(status().isBadRequest());
+        select(id, id).andExpect(status().isBadRequest());
+        mvc.perform(json(owner, put(SELECTION, review), "{\"questionIds\":[null]}"))
+                .andExpect(status().isBadRequest());
+        select(id, sameOwnerWrongReview).andExpect(status().isBadRequest());
+        select(id, wrongOwner).andExpect(status().isNotFound());
+        select(id, Long.MAX_VALUE).andExpect(status().isNotFound());
+        select(id, missingOption)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_QUESTION_STATUS"));
+        assertThat(step()).isEqualTo("QUESTION_SELECT");
+        assertThat(state(id)).containsEntry("status", "DRAFT").containsEntry("approved_at", null);
+        assertThat(answers(id)).containsExactly("A");
+    }
+
+    @Test
+    void preservesExistingApprovalInTheSelectionAndClearsDeselectedStatus() throws Exception {
+        long keep = question(review, "CASE_BASED");
+        long omit = question(review, "MANUAL");
+        long fresh = question(review, "MANUAL");
+        jdbc.update("update questions set status = 'APPROVED', approved_at = now() where id in (?, ?)", keep, omit);
+        Map<String, Object> saved = state(keep);
+        select(keep, fresh)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pendingQuestionIds[0]").value(fresh))
+                .andExpect(jsonPath("$.data.pendingQuestionIds.length()").value(1));
+        assertThat(state(keep)).isEqualTo(saved);
+        assertThat(state(omit)).containsEntry("status", "DRAFT").containsEntry("approved_at", null);
+        assertThat(answers(omit)).containsExactly("A");
+    }
+
+    @Test
+    void rejectsForeignOwnerWrongStageAndInvalidKeyAndKeepsStoredAnswer() throws Exception {
+        long id = question(review, "MANUAL");
+        approve(owner, id, "B")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_REVIEW_STATUS"));
+        mvc.perform(json(other, put(SELECTION, review), "{\"questionIds\":[" + id + "]}"))
+                .andExpect(status().isNotFound());
+        select(id).andExpect(status().isOk());
+        approve(other, id, "B").andExpect(status().isNotFound());
+        approve(owner, id, "D").andExpect(status().isBadRequest());
+        mvc.perform(json(owner, post(APPROVAL, id), "{}")).andExpect(status().isBadRequest());
+        assertThat(state(id)).containsEntry("status", "SELECTED").containsEntry("approved_at", null);
+        assertThat(answers(id)).containsExactly("A");
+        jdbc.update("delete from question_options where question_id = ? and option_key = 'C'", id);
+        approve(owner, id, "C").andExpect(status().isConflict());
+        assertThat(state(id)).containsEntry("status", "SELECTED").containsEntry("approved_at", null);
+        assertThat(answers(id)).containsExactly("A");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RUNNING", "COMPLETED"})
+    void blocksSelectionAndApprovalAfterExperimentStarts(String experimentStatus) throws Exception {
+        long id = question(review, "CASE_BASED");
+        jdbc.update("insert into experiments(review_id, status) values (?, ?)", review, experimentStatus);
+        String code = experimentStatus.equals("RUNNING") ? "REVIEW_PROCESSING" : "REVIEW_LOCKED";
+        select(id).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value(code));
+        jdbc.update("update reviews set current_step = 'ANSWER_APPROVE' where id = ?", review);
+        jdbc.update("update questions set status = 'SELECTED' where id = ?", id);
+        approve(owner, id, "B")
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value(code));
+        assertThat(state(id)).containsEntry("status", "SELECTED").containsEntry("approved_at", null);
+        assertThat(answers(id)).containsExactly("A");
+    }
+
+    @Test
+    void documentsBothAuthenticatedEndpointsInSwagger() throws Exception {
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.paths['" + SELECTION + "'].put").exists())
+                .andExpect(jsonPath("$.paths['" + APPROVAL + "'].post").exists())
+                .andExpect(jsonPath("$.components.schemas.SelectionRequest.properties.questionIds")
+                        .exists())
+                .andExpect(jsonPath("$.components.schemas.ApprovalRequest.properties.correctOptionKey")
+                        .exists());
+    }
+
+    private ResultActions select(long... ids) throws Exception {
+        return mvc.perform(json(owner, put(SELECTION, review), "{\"questionIds\":" + Arrays.toString(ids) + "}"));
+    }
+
+    private ResultActions approve(long member, long id, String key) throws Exception {
+        return mvc.perform(json(member, post(APPROVAL, id), "{\"correctOptionKey\":\"" + key + "\"}"));
+    }
+
+    private MockHttpServletRequestBuilder json(long member, MockHttpServletRequestBuilder builder, String body) {
+        return withCsrf(builder.cookie(accessCookie(member))
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(body));
+    }
+
+    private long member() {
+        return jdbc.queryForObject(
+                "insert into members(employee_number, name, password_hash) values (?, 'test', 'unused') returning id",
+                Long.class,
+                UUID.randomUUID().toString().substring(0, 16));
+    }
+
+    private long review(long member) {
+        return jdbc.queryForObject(
+                "insert into reviews(member_id, current_step) values (?, 'QUESTION_SELECT') returning id",
+                Long.class,
+                member);
+    }
+
+    private long question(long reviewId, String source) {
+        long id = jdbc.queryForObject(
+                "insert into questions(review_id, source_type, question_text) values (?, ?, '금액은 얼마인가?') returning id",
+                Long.class,
+                reviewId,
+                source);
+        jdbc.update("""
+                insert into question_options(question_id, option_key, option_text, is_correct, is_critical)
+                values (?, 'A', '100', true, false), (?, 'B', '200', false, true), (?, 'C', '300', false, true)
+                """, id, id, id);
+        return id;
+    }
+
+    private List<String> answers(long id) {
+        return jdbc.queryForList(
+                "select option_key from question_options where question_id = ? and is_correct", String.class, id);
+    }
+
+    private Map<String, Object> state(long id) {
+        return jdbc.queryForMap(
+                "select status, approved_at, reference_answer, reference_answer_reason from questions where id = ?",
+                id);
+    }
+
+    private String step() {
+        return jdbc.queryForObject("select current_step from reviews where id = ?", String.class, review);
+    }
+}
