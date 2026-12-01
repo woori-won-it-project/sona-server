@@ -1,0 +1,120 @@
+// Grafana Alloy 설정 (운영 서버). infra/prod/docker-compose.yml 의 alloy 서비스가 읽는다.
+// 보내는 것: 앱 메트릭(/actuator/prometheus), 서버 메트릭(CPU·메모리·디스크·네트워크), 이 compose 프로젝트 컨테이너 로그
+// 접속 정보는 환경변수(deploy.sh 가 Parameter Store /sona/prd/monitoring.* 에서 읽음). 이 파일에 값을 쓰지 않는다.
+// 모든 데이터에 env="prd", app="sona" 라벨을 붙인다. 회원·검수·실험 ID 같은 값은 라벨로 만들지 않는다 (시계열 폭증 방지)
+
+logging {
+	level  = "info"
+	format = "logfmt"
+}
+
+// ---------- 메트릭 ----------
+
+// 앱 메트릭. alloy 는 호스트 네트워크라 compose 이름(api-spring) 대신 호스트에 열린 8080 으로 수집한다
+prometheus.scrape "app" {
+	targets = [{
+		__address__ = coalesce(sys.env("APP_METRICS_TARGET"), "localhost:8080"),
+	}]
+	job_name        = "sona-api"
+	metrics_path    = "/actuator/prometheus"
+	scrape_interval = "30s"
+	forward_to      = [prometheus.remote_write.grafana.receiver]
+}
+
+// 서버 메트릭 (node exporter 와 같은 수집기). 호스트의 /proc /sys / 를 읽기 전용으로 마운트해 읽는다
+prometheus.exporter.unix "host" {
+	procfs_path = "/host/proc"
+	sysfs_path  = "/host/sys"
+	rootfs_path = "/host/root"
+}
+
+prometheus.scrape "host" {
+	// job 라벨은 exporter 가 붙이는 integrations/unix (Grafana Cloud Linux 대시보드 기준)
+	targets         = prometheus.exporter.unix.host.targets
+	scrape_interval = "30s"
+	forward_to      = [prometheus.remote_write.grafana.receiver]
+}
+
+prometheus.remote_write "grafana" {
+	endpoint {
+		url = sys.env("MONITORING_PROMETHEUS_URL")
+
+		basic_auth {
+			username = sys.env("MONITORING_PROMETHEUS_USER")
+			password = sys.env("MONITORING_TOKEN")
+		}
+	}
+
+	external_labels = {
+		env = "prd",
+		app = "sona",
+	}
+}
+
+// ---------- 로그 ----------
+
+// 이 compose 프로젝트(sona-prd) 컨테이너만
+discovery.docker "containers" {
+	host = "unix:///var/run/docker.sock"
+
+	filter {
+		name   = "label"
+		values = ["com.docker.compose.project=sona-prd"]
+	}
+}
+
+// 라벨은 container(컨테이너 이름), service(compose 서비스 이름) 두 개만 남긴다
+discovery.relabel "containers" {
+	targets = discovery.docker.containers.targets
+
+	rule {
+		source_labels = ["__meta_docker_container_name"]
+		regex         = "/(.*)"
+		target_label  = "container"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		target_label  = "service"
+	}
+}
+
+loki.source.docker "containers" {
+	host       = "unix:///var/run/docker.sock"
+	targets    = discovery.relabel.containers.output
+	forward_to = [loki.process.levels.receiver]
+}
+
+// 앱 로그는 JSON(ECS) 한 줄 형식이고 level 이 {"log":{"level":"INFO"}} 에 있다. level 만 라벨로 꺼낸다
+// requestId·memberId 는 라벨로 만들지 않고 로그 본문에만 둔다
+loki.process "levels" {
+	stage.match {
+		selector = "{service=\"api-spring\"}"
+
+		stage.json {
+			expressions = {level = "log.level"}
+		}
+
+		stage.labels {
+			values = {level = ""}
+		}
+	}
+
+	forward_to = [loki.write.grafana.receiver]
+}
+
+loki.write "grafana" {
+	endpoint {
+		url = sys.env("MONITORING_LOKI_URL") + "/loki/api/v1/push"
+
+		basic_auth {
+			username = sys.env("MONITORING_LOKI_USER")
+			password = sys.env("MONITORING_TOKEN")
+		}
+	}
+
+	external_labels = {
+		env = "prd",
+		app = "sona",
+	}
+}

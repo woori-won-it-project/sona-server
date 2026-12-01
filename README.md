@@ -186,6 +186,26 @@ Parameter Store 키 (값은 AWS에만 저장, 커밋 금지):
 | `/sona/prd/OPENAI_API_KEY` | SecureString (문서 분석·직접 작성 문항 보기 생성용 OpenAI 키. 없으면 두 기능만 꺼지고 앱은 정상 시작) |
 | `/sona/prd/sona.cors.allowed-origins` | String (콤마로 여러 개. 배포 프론트 `https://dxzuxt288lrcx.cloudfront.net` + 배포 프론트 도메인 `https://www.woorisona.site` + 공용 서버에 붙는 로컬 프론트 `http://localhost:5173`. 없으면 브라우저 요청이 `Invalid CORS request` 403) |
 
+### 모니터링 구성
+
+운영 compose 의 `alloy`(Grafana Alloy, 설정 `infra/prod/alloy/config.alloy`)가 수집해 Grafana Cloud 로 보냅니다. 모든 데이터에 `env="prd"`, `app="sona"` 라벨이 붙습니다.
+
+- 메트릭 (Prometheus, 30초마다): 앱 `localhost:8080/actuator/prometheus`(`job="sona-api"`, `sona_*` 커스텀 메트릭 포함) + 서버 CPU·메모리·디스크·네트워크(`job="integrations/unix"`)
+- 로그 (Loki): 이 compose 프로젝트 컨테이너의 도커 로그. 라벨은 `container`·`service`, 앱(JSON 로그)은 `level` 도. requestId·memberId 는 라벨이 아니라 본문에 있습니다
+- 접속 정보는 `deploy.sh` 가 Parameter Store 에서 읽어 환경변수로 넘깁니다. 없어도 앱 배포는 계속됩니다 (alloy 만 전송 실패)
+
+| 키 (`/sona/prd/` 아래) | 유형 |
+|---|---|
+| `monitoring.prometheus-url` | String (`.../api/prom/push` 까지) |
+| `monitoring.prometheus-user` | String (숫자) |
+| `monitoring.loki-url` | String (`https://logs-prod-...grafana.net`, 경로 없이) |
+| `monitoring.loki-user` | String (숫자) |
+| `monitoring.token` | SecureString (Grafana Cloud 토큰, 두 곳 공용) |
+
+- 외부에는 `/actuator/health` 만 열려 있습니다 (CloudFront). `/actuator/prometheus` 는 서버 안에서만 읽습니다
+- 모든 서비스의 도커 로그는 컨테이너당 10MB × 3개까지만 남깁니다
+- 확인: 서버에서 `docker compose -f infra/prod/docker-compose.yml logs --tail 50 alloy`
+
 ## 주의사항
 
 - `.env`, 원본 데이터(`data/raw/`, hwp 등), dump 파일은 **절대 커밋하지 않습니다.** 이 레포는 public입니다.
