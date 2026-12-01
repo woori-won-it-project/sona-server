@@ -22,6 +22,7 @@ public class QuestionApprovalService {
     private final QuestionReviewEditing editing;
     private final QuestionRepository questions;
     private final QuestionOptionRepository options;
+    private final QuestionApprovalChecker approvalChecker;
 
     @Transactional
     public ApprovalResult approve(Long memberId, Long questionId, String correctOptionKey) {
@@ -52,6 +53,16 @@ public class QuestionApprovalService {
         return new ApprovalResult(
                 questionId, answer.getOptionKey(), question.getStatus(), approvedAt, editing.pendingQuestionIds(rows));
     }
+
+    @Transactional
+    public CompletionResult complete(Long memberId, Long reviewId) {
+        var review = editing.lock(memberId, reviewId, ReviewStep.ANSWER_APPROVE);
+        int approvedCount = approvalChecker.requireApproved(reviewId).size();
+        review.moveTo(ReviewStep.PERSONA_SELECT);
+        return new CompletionResult(reviewId, review.getCurrentStep(), approvedCount);
+    }
+
+    public record CompletionResult(Long reviewId, ReviewStep currentStep, int approvedCount) {}
 
     public record ApprovalResult(
             Long questionId,

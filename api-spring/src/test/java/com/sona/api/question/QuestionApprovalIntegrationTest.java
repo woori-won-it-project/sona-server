@@ -44,6 +44,7 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
 
     private static final String SELECTION = "/api/v1/reviews/{reviewId}/questions/selection";
     private static final String APPROVAL = "/api/v1/questions/{questionId}/approve";
+    private static final String COMPLETION = "/api/v1/reviews/{reviewId}/questions/approval";
 
     @Autowired
     MockMvc mvc;
@@ -249,11 +250,76 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
     }
 
     @Test
-    void documentsBothAuthenticatedEndpointsInSwagger() throws Exception {
+    void completesOnlyWhenAllSelectedQuestionsHaveBeenApproved() throws Exception {
+        long first = question(review, "CASE_BASED");
+        long last = question(review, "MANUAL");
+        long draft = question(review, "MANUAL");
+        select(first, last).andExpect(status().isOk());
+        approve(owner, first, "A").andExpect(status().isOk());
+        complete(owner)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("QUESTION_NOT_APPROVED"))
+                .andExpect(jsonPath("$.details.questionIds[0]").value(last));
+        assertThat(step()).isEqualTo("ANSWER_APPROVE");
+
+        approve(owner, last, "B")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pendingQuestionIds").isEmpty());
+        assertThat(step()).isEqualTo("ANSWER_APPROVE");
+        complete(owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewId").value(review))
+                .andExpect(jsonPath("$.data.currentStep").value("PERSONA_SELECT"))
+                .andExpect(jsonPath("$.data.approvedCount").value(2));
+        assertThat(step()).isEqualTo("PERSONA_SELECT");
+        assertThat(state(draft)).containsEntry("status", "DRAFT");
+        complete(owner)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_REVIEW_STATUS"));
+    }
+
+    @Test
+    void rejectsCompletionWithNoApprovalOrMissingAccess() throws Exception {
+        complete(owner)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_REVIEW_STATUS"));
+        jdbc.update("update reviews set current_step = 'ANSWER_APPROVE' where id = ?", review);
+        complete(other).andExpect(status().isNotFound());
+        mvc.perform(post(COMPLETION, review).cookie(accessCookie(owner)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("INVALID_CSRF_TOKEN"));
+        complete(owner)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("QUESTION_NOT_APPROVED"))
+                .andExpect(jsonPath("$.details.questionIds").isEmpty());
+        assertThat(step()).isEqualTo("ANSWER_APPROVE");
+    }
+
+    @Test
+    void completionWaitsForLastApprovalToCommit() throws Exception {
+        long id = question(review, "MANUAL");
+        select(id).andExpect(status().isOk());
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<QuestionApprovalService.CompletionResult> pending = transaction.execute(ignored -> {
+                approval.approve(owner, id, "B");
+                Integer lockOwner = jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+                var future = executor.submit(() -> approval.complete(owner, review));
+                assertThat(awaitBlockedBy(lockOwner)).isTrue();
+                assertThat(future.isDone()).isFalse();
+                return future;
+            });
+            assertThat(pending.get(5, TimeUnit.SECONDS).approvedCount()).isEqualTo(1);
+        }
+        assertThat(step()).isEqualTo("PERSONA_SELECT");
+    }
+
+    @Test
+    void documentsQuestionEndpointsInSwagger() throws Exception {
         mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.paths['" + SELECTION + "'].put").exists())
                 .andExpect(jsonPath("$.paths['" + APPROVAL + "'].post").exists())
+                .andExpect(jsonPath("$.paths['" + COMPLETION + "'].post").exists())
                 .andExpect(jsonPath("$.components.schemas.SelectionRequest.properties.questionIds")
                         .exists())
                 .andExpect(jsonPath("$.components.schemas.ApprovalRequest.properties.correctOptionKey")
@@ -281,6 +347,10 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
 
     private ResultActions approve(long member, long id, String key) throws Exception {
         return mvc.perform(json(member, post(APPROVAL, id), "{\"correctOptionKey\":\"" + key + "\"}"));
+    }
+
+    private ResultActions complete(long member) throws Exception {
+        return mvc.perform(withCsrf(post(COMPLETION, review).cookie(accessCookie(member))));
     }
 
     private MockHttpServletRequestBuilder json(long member, MockHttpServletRequestBuilder builder, String body) {

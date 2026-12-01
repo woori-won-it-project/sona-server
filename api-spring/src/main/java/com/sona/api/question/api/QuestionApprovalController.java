@@ -30,6 +30,13 @@ public class QuestionApprovalController {
         return ApiResponse.of(approval.approve(memberId, questionId, request.correctOptionKey()));
     }
 
+    @Operation(summary = "전체 문항 승인 확인 및 페르소나 선택 단계 이동 (17)")
+    @PostMapping("/api/v1/reviews/{reviewId}/questions/approval")
+    public ApiResponse<QuestionApprovalService.CompletionResult> complete(
+            @Parameter(hidden = true) @LoginMember Long memberId, @PathVariable Long reviewId) {
+        return ApiResponse.of(approval.complete(memberId, reviewId));
+    }
+
     public record ApprovalRequest(
             @Schema(allowableValues = {"A", "B", "C"}) @NotNull @Pattern(regexp = "[ABC]")
             String correctOptionKey) {}
