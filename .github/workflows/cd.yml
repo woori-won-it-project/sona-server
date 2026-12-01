@@ -48,7 +48,8 @@ jobs:
         env:
           IMAGE: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ github.sha }}
         run: |
-          docker build -t "$IMAGE" api-spring
+          # provenance 를 끄면 이미지 인덱스가 아닌 단일 이미지로 올라가 ECR push 시 스캔이 동작한다
+          docker build --provenance=false -t "$IMAGE" api-spring
           docker push "$IMAGE"
 
       - name: 서버에 배포 (SSM)
