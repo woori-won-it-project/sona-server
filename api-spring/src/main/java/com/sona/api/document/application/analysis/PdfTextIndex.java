@@ -126,6 +126,15 @@ final class PdfTextIndex {
                         || !Character.isLetterOrDigit(original.charAt(last)));
     }
 
+    Match sourceLines(int rawStart, int rawEnd) {
+        int start = offsetAt(rawStart);
+        int end = offsetAt(rawEnd);
+        if (start >= end || !coversWholeLines(start, end)) {
+            throw invalid();
+        }
+        return match(start, end);
+    }
+
     Match containingLines(Match excerpt) {
         int start = original.lastIndexOf('\n', rawOffsets[excerpt.start()] - 1) + 1;
         int end = original.indexOf('\n', rawOffsets[excerpt.end() - 1] + 1);

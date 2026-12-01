@@ -51,9 +51,25 @@ final class PolicyEvidenceVerifier {
     }
 
     TermsEvidence verify(TermsEvidence evidence) {
-        Match match = findInSource(evidence);
-        Match original = index.containingLines(match);
-        if (!withinArticle(evidence.kind(), original.start(), original.end())) {
+        return verifyRange(evidence.kind(), index.containingLines(findInSource(evidence)));
+    }
+
+    boolean canCite(int rawStart, int rawEnd) {
+        int start = index.offsetAt(rawStart);
+        int end = index.offsetAt(rawEnd);
+        return start < end && (withinArticle(Kind.MAIN, start, end) || withinArticle(Kind.APPENDIX, start, end));
+    }
+
+    boolean canPrependContext(int rawStart, int rawEnd) {
+        return !headings.containsKey(index.offsetAt(rawStart)) && canCite(rawStart, rawEnd);
+    }
+
+    TermsEvidence verifyCitation(Kind kind, int rawStart, int rawEnd) {
+        return verifyRange(kind, index.sourceLines(rawStart, rawEnd));
+    }
+
+    private TermsEvidence verifyRange(Kind kind, Match original) {
+        if (!withinArticle(kind, original.start(), original.end())) {
             throw rejected("TERMS_EXCERPT_CROSSES_CLAUSE");
         }
         var article = headings.floorEntry(original.start());
@@ -69,7 +85,7 @@ final class PolicyEvidenceVerifier {
                 heading.title().isBlank() ? null : heading.title(),
                 paragraph,
                 subparagraph,
-                evidence.kind(),
+                kind,
                 verifiedSourceQuote(index, original));
     }
 
