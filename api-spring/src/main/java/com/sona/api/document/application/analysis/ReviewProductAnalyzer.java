@@ -10,8 +10,14 @@ import com.sona.api.global.openai.ResponsesClient.Request;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.function.LongSupplier;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 public final class ReviewProductAnalyzer {
+    private static final Logger log = LoggerFactory.getLogger(ReviewProductAnalyzer.class);
+    private static final Duration DOWNSTREAM_RESERVE = Duration.ofSeconds(65);
+    private static final Duration MIN_RETRY_TIMEOUT = Duration.ofSeconds(20);
+
     private final DocumentStorage storage;
     private final ResponsesClient client;
     private final ProductAnalysisOutput output;
@@ -42,15 +48,21 @@ public final class ReviewProductAnalyzer {
         long started = nanoTime.getAsLong();
         try {
             var documents = ReviewPdfDocuments.read(storage, termsKey, productGuideKey, () -> remaining(started));
-            var outcome = client.respond(new Request(
-                    settings.model(),
-                    instructions,
-                    documents.originals(),
-                    "review_product_analysis",
-                    output.schema(),
-                    remaining(started)));
+            var outcome = respond(documents, remaining(started));
+            if (ReviewUpstreamFailures.retryableResponse(outcome)
+                    && !Thread.currentThread().isInterrupted()) {
+                var retryBudget = Duration.ofNanos(remainingNanos(started)).minus(DOWNSTREAM_RESERVE);
+                var retryTimeout = limitRequestTimeout(retryBudget);
+                if (retryTimeout.compareTo(MIN_RETRY_TIMEOUT) >= 0) {
+                    log.warn(
+                            "Retrying review product analysis: failure={}, retryTimeoutMs={}",
+                            ReviewUpstreamFailures.failedResponse(outcome).getDetails(),
+                            retryTimeout.toMillis());
+                    outcome = respond(documents, retryTimeout);
+                }
+            }
             if (!(outcome instanceof Completed completed)) {
-                throw AnalysisJson.invalid();
+                throw ReviewUpstreamFailures.failedResponse(outcome);
             }
             remaining(started);
             var analysis = output.parse(completed.json());
@@ -63,12 +75,30 @@ public final class ReviewProductAnalyzer {
         }
     }
 
+    private ResponsesClient.Result respond(ReviewPdfDocuments documents, Duration timeout) {
+        return client.respond(new Request(
+                settings.model(),
+                instructions,
+                documents.originals(),
+                "review_product_analysis",
+                output.schema(),
+                timeout));
+    }
+
+    private long remainingNanos(long started) {
+        return settings.totalTimeout().toNanos() - (nanoTime.getAsLong() - started);
+    }
+
     private Duration remaining(long started) {
-        long remaining = settings.totalTimeout().toNanos() - (nanoTime.getAsLong() - started);
+        long remaining = remainingNanos(started);
         if (remaining <= 0 || Thread.currentThread().isInterrupted()) {
             throw AnalysisJson.invalid();
         }
-        return Duration.ofNanos(Math.min(remaining, settings.requestTimeout().toNanos()));
+        return limitRequestTimeout(Duration.ofNanos(remaining));
+    }
+
+    private Duration limitRequestTimeout(Duration budget) {
+        return budget.compareTo(settings.requestTimeout()) < 0 ? budget : settings.requestTimeout();
     }
 
     public record Settings(String model, Duration requestTimeout, Duration totalTimeout) {

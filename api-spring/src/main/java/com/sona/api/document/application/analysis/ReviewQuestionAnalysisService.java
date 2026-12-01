@@ -41,6 +41,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 public final class ReviewQuestionAnalysisService {
     private static final Logger log = LoggerFactory.getLogger(ReviewQuestionAnalysisService.class);
+    private static final Duration SEARCH_RETRY_MIN_REMAINING = Duration.ofSeconds(85);
     private static final List<String> OPTION_KEYS = List.of("A", "B", "C");
     private static final Pattern NUMERIC_SEARCH = Pattern.compile("\\d+\\s*(?:영업일|일|년|개월|회|세|퍼센트|%|만원|원)");
     private final ReviewRepository reviews;
@@ -107,7 +108,7 @@ public final class ReviewQuestionAnalysisService {
             ProductAnalysis product = analyzer.analyze(keys.terms(), keys.productGuide());
             stageStarted = finishStage(timings, stage, stageStarted);
             stage = "DISPUTE_SEARCH";
-            List<DisputeHit> hits = search(product, started);
+            List<DisputeHit> hits = search(product, started, reviewId);
             log.info("Review dispute search: reviewId={}, selectedCases={}", reviewId, hits.size());
             var caseSources = new DisputeCitationSources(hits);
             stageStarted = finishStage(timings, stage, stageStarted);
@@ -138,15 +139,7 @@ public final class ReviewQuestionAnalysisService {
             stageStarted = finishStage(timings, "QUESTION_INPUT", stageStarted);
             var response = client.respond(request);
             if (!(response instanceof Completed completed)) {
-                Map<String, Object> details = switch (response) {
-                    case ResponsesClient.Failure failureResult -> Map.of("reason", "UPSTREAM_" + failureResult.name());
-                    case ResponsesClient.HttpFailure http ->
-                        Map.of("reason", "UPSTREAM_HTTP_ERROR", "upstreamStatus", http.statusCode());
-                    case ResponsesClient.Incomplete ignored -> Map.of("reason", "UPSTREAM_INCOMPLETE");
-                    case ResponsesClient.Refused ignored -> Map.of("reason", "UPSTREAM_REFUSED");
-                    case Completed ignored -> throw new IllegalStateException("Unexpected completed response");
-                };
-                throw new BusinessException(ErrorCode.AI_CALL_FAILED, details);
+                throw ReviewUpstreamFailures.failedResponse(response);
             }
             stageStarted = finishStage(timings, stage, stageStarted);
             stage = "EVIDENCE_VALIDATION";
@@ -170,10 +163,11 @@ public final class ReviewQuestionAnalysisService {
                 }
                 details.put("stage", stage);
                 log.warn(
-                        "Review analysis rejected: reviewId={}, stage={}, reason={}, rejected={}",
+                        "Review analysis rejected: reviewId={}, stage={}, reason={}, upstreamStatus={}, rejected={}",
                         reviewId,
                         stage,
                         details.get("reason"),
+                        details.get("upstreamStatus"),
                         details.get("rejected"));
                 var diagnosed = new BusinessException(ErrorCode.AI_CALL_FAILED, Map.copyOf(details));
                 diagnosed.initCause(exception);
@@ -216,7 +210,7 @@ public final class ReviewQuestionAnalysisService {
         return Duration.ofNanos(end - start).toMillis();
     }
 
-    private List<DisputeHit> search(ProductAnalysis product, long started) {
+    private List<DisputeHit> search(ProductAnalysis product, long started, long reviewId) {
         Map<Long, DisputeHit> unique = new LinkedHashMap<>();
         var byScore =
                 Comparator.comparingDouble(DisputeHit::score).reversed().thenComparingLong(DisputeHit::bestChunkId);
@@ -226,11 +220,8 @@ public final class ReviewQuestionAnalysisService {
                 .limit(4)
                 .forEach(queries::add);
         product.searchTermCandidates().stream().limit(5).forEach(queries::add);
-        var results = new ArrayList<List<DisputeHit>>();
-        for (String query : queries.stream().limit(5).toList()) {
-            remaining(started);
-            results.add(disputeSearch.search(query));
-        }
+        var selectedQueries = queries.stream().limit(5).toList();
+        var results = searchQueries(selectedQueries, started, reviewId);
         // Select across topics before applying the overall limit.
         int depth = results.stream().mapToInt(List::size).max().orElse(0);
         for (int rank = 0; rank < depth && unique.size() < 20; rank++) {
@@ -248,6 +239,55 @@ public final class ReviewQuestionAnalysisService {
             }
         }
         return unique.values().stream().sorted(byScore).toList();
+    }
+
+    private List<List<DisputeHit>> searchQueries(List<String> queries, long started, long reviewId) {
+        var results = new ArrayList<List<DisputeHit>>();
+        BusinessException firstFailure = null;
+        int firstFailedIndex = -1;
+        int failedQueries = 0;
+        for (String query : queries) {
+            remaining(started);
+            try {
+                results.add(disputeSearch.search(query));
+            } catch (BusinessException failure) {
+                if (!ReviewUpstreamFailures.retryableSearchFailure(failure)) {
+                    throw failure;
+                }
+                if (firstFailure == null) {
+                    firstFailure = failure;
+                    firstFailedIndex = results.size();
+                }
+                failedQueries++;
+                results.add(List.of());
+            }
+        }
+        if (firstFailure == null) {
+            return results;
+        }
+        boolean canRetry = !Thread.currentThread().isInterrupted()
+                && totalTimeout.toNanos() - (System.nanoTime() - started) >= SEARCH_RETRY_MIN_REMAINING.toNanos();
+        if (canRetry) {
+            try {
+                results.set(firstFailedIndex, disputeSearch.search(queries.get(firstFailedIndex)));
+                failedQueries--;
+            } catch (BusinessException failure) {
+                if (!ReviewUpstreamFailures.retryableSearchFailure(failure)) {
+                    throw failure;
+                }
+            }
+        }
+        log.warn(
+                "Review dispute search recovery: reviewId={}, firstFailure={}, retried={}, failedQueries={}, queries={}",
+                reviewId,
+                firstFailure.getDetails(),
+                canRetry,
+                failedQueries,
+                queries.size());
+        if (failedQueries > 0 && results.stream().allMatch(List::isEmpty)) {
+            throw firstFailure;
+        }
+        return results;
     }
 
     private DocumentKeys reserve(Long memberId, Long reviewId) {

@@ -181,6 +181,7 @@ class ReviewAnalysisServiceTest {
             return Optional.of(new ByteArrayInputStream(key.equals("TERMS") ? termsPdf : guidePdf));
         });
         var calls = new AtomicInteger();
+        var searchCalls = new AtomicInteger();
         ResponsesClient fake = request -> {
             calls.incrementAndGet();
             return request.schemaName().equals("review_product_analysis")
@@ -194,7 +195,13 @@ class ReviewAnalysisServiceTest {
                 new ReviewProductAnalyzer(storage, fake, mapper, settings),
                 storage,
                 fake,
-                (DisputeSearchService) query -> java.util.List.of(),
+                (DisputeSearchService) query -> {
+                    if (searchCalls.incrementAndGet() == 1) {
+                        throw new BusinessException(
+                                ErrorCode.AI_CALL_FAILED, java.util.Map.of("reason", "EMBEDDING_TIMEOUT"));
+                    }
+                    return java.util.List.of();
+                },
                 questions,
                 evidences,
                 options,
@@ -202,7 +209,7 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 Duration.ofSeconds(2),
-                Duration.ofSeconds(15),
+                Duration.ofSeconds(120),
                 false);
 
         var result = workflow.analyze(1L, id);
@@ -220,6 +227,7 @@ class ReviewAnalysisServiceTest {
         assertThat(evidences.findByQuestionIdIn(java.util.List.of(savedQuestion.getId())))
                 .hasSize(2);
         assertThat(calls).hasValue(2);
+        assertThat(searchCalls).hasValue(3);
     }
 
     @ParameterizedTest

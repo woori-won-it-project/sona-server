@@ -3,10 +3,14 @@ package com.sona.api.dispute.search;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import java.net.SocketTimeoutException;
+import java.net.http.HttpTimeoutException;
 import java.util.Map;
 import org.springframework.http.MediaType;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 final class OpenAiDisputeEmbeddings {
     private final RestClient client;
@@ -26,7 +30,7 @@ final class OpenAiDisputeEmbeddings {
 
     float[] embed(String queryText) {
         if (apiKey.isBlank()) {
-            throw failure();
+            throw failure("EMBEDDING_KEY_MISSING");
         }
         JsonNode response;
         try {
@@ -38,8 +42,20 @@ final class OpenAiDisputeEmbeddings {
                             "model", model, "input", queryText, "dimensions", dimensions, "encoding_format", "float"))
                     .retrieve()
                     .body(JsonNode.class);
+        } catch (RestClientResponseException failure) {
+            throw new BusinessException(
+                    ErrorCode.AI_CALL_FAILED,
+                    Map.of(
+                            "reason",
+                            "EMBEDDING_HTTP_ERROR",
+                            "upstreamStatus",
+                            failure.getStatusCode().value()));
+        } catch (ResourceAccessException failure) {
+            boolean timeout =
+                    failure.contains(HttpTimeoutException.class) || failure.contains(SocketTimeoutException.class);
+            throw failure(timeout ? "EMBEDDING_TIMEOUT" : "EMBEDDING_TRANSPORT");
         } catch (RestClientException failure) {
-            throw failure();
+            throw failure("EMBEDDING_INVALID_RESPONSE");
         }
         return vector(response);
     }
@@ -76,6 +92,10 @@ final class OpenAiDisputeEmbeddings {
     }
 
     private BusinessException failure() {
-        return new BusinessException(ErrorCode.AI_CALL_FAILED);
+        return failure("EMBEDDING_INVALID_RESPONSE");
+    }
+
+    private BusinessException failure(String reason) {
+        return new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", reason));
     }
 }

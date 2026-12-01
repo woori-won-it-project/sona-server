@@ -96,6 +96,31 @@ class ReviewProductAnalyzerTest {
                         failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.AI_CALL_FAILED));
     }
 
+    @Test
+    void retriesOnlyOnceWithTheRemainingBudgetAfterTimeout() throws Exception {
+        stub("terms", PdfFixture.pdf("Terms"));
+        stub("guide", PdfFixture.pdf("Guide"));
+        var now = new java.util.concurrent.atomic.AtomicLong();
+        var requests = new ArrayList<Request>();
+        var analyzer = new ReviewProductAnalyzer(
+                storage,
+                request -> {
+                    requests.add(request);
+                    now.set(Duration.ofSeconds(90).toNanos());
+                    return ResponsesClient.Failure.TIMEOUT;
+                },
+                new ObjectMapper(),
+                new ReviewProductAnalyzer.Settings("test-model", Duration.ofSeconds(90), Duration.ofSeconds(200)),
+                now::get);
+        assertThatThrownBy(() -> analyzer.analyze("terms", "guide"))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails()).containsEntry("reason", "UPSTREAM_TIMEOUT"));
+        assertThat(requests)
+                .extracting(Request::timeout)
+                .containsExactly(Duration.ofSeconds(90), Duration.ofSeconds(45));
+    }
+
     private ReviewProductAnalyzer extractor(ResponsesClient client) {
         return new ReviewProductAnalyzer(
                 storage,

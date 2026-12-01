@@ -11,6 +11,7 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import java.net.http.HttpTimeoutException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -66,9 +67,26 @@ class OpenAiDisputeEmbeddingsTest {
     @Test
     void reportsHttpFailureAndMissingKeyWithoutAnotherHttpCall() {
         http.expect(requestTo(ENDPOINT)).andRespond(withServerError());
-        assertAiFailure(client);
+        assertThatThrownBy(() -> client.embed("fixture"))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails())
+                                .containsEntry("reason", "EMBEDDING_HTTP_ERROR")
+                                .containsEntry("upstreamStatus", 500));
         http.verify();
         assertAiFailure(new OpenAiDisputeEmbeddings(builder.build(), MODEL, DIMENSIONS, ""));
+    }
+
+    @Test
+    void preservesTheReadTimeoutCauseAsASafeReason() {
+        http.expect(requestTo(ENDPOINT)).andRespond(request -> {
+            throw new HttpTimeoutException("fixture timed out");
+        });
+        assertThatThrownBy(() -> client.embed("fixture"))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails()).containsEntry("reason", "EMBEDDING_TIMEOUT"));
+        http.verify();
     }
 
     private void respondAndReject(String response) {
