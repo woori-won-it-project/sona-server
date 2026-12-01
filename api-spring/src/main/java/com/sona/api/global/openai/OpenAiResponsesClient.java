@@ -37,15 +37,17 @@ public final class OpenAiResponsesClient implements ResponsesClient {
 
     @Override
     public Result respond(Request request) {
-        var httpRequest = HttpRequest.newBuilder(ENDPOINT)
+        var builder = HttpRequest.newBuilder(ENDPOINT)
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json")
-                .timeout(request.timeout())
-                .POST(HttpRequest.BodyPublishers.ofString(encode(request).toString()))
-                .build();
-        var pending = transport.sendAsync(httpRequest, HttpResponse.BodyHandlers.ofString());
+                .POST(HttpRequest.BodyPublishers.ofString(encode(request).toString()));
+        var timeout = request.timeout();
+        if (timeout != null) {
+            builder.timeout(timeout);
+        }
+        var pending = transport.sendAsync(builder.build(), HttpResponse.BodyHandlers.ofString());
         try {
-            var response = pending.get(request.timeout().toNanos(), TimeUnit.NANOSECONDS);
+            var response = timeout == null ? pending.get() : pending.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 return new HttpFailure(response.statusCode());
             }

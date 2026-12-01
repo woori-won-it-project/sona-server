@@ -87,6 +87,25 @@ class OpenAiResponsesClientTest {
     }
 
     @Test
+    void leavesTheHttpRequestWithoutADeadlineWhenNoTimeoutIsSpecified() {
+        response(200, """
+                {"status":"completed","output":[{"type":"message","role":"assistant","status":"completed",
+                "content":[{"type":"output_text","text":"{}"}]}]}
+                """);
+        var unlimited = new Request(
+                request.model(),
+                request.instructions(),
+                request.content(),
+                request.schemaName(),
+                request.schema(),
+                null);
+        assertThat(client.respond(unlimited)).isEqualTo(new Completed("{}"));
+        var sent = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(transport).<String>sendAsync(sent.capture(), any());
+        assertThat(sent.getValue().timeout()).isEmpty();
+    }
+
+    @Test
     void cancelsTransportWhenTheRequestDeadlineExpires() {
         var pending = new CompletableFuture<HttpResponse<String>>();
         when(transport.<String>sendAsync(any(), any())).thenReturn(pending);
