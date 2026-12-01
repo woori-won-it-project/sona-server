@@ -174,8 +174,8 @@ class ReviewAnalysisServiceTest {
         saveDocument(review, DocumentType.TERMS);
         saveDocument(review, DocumentType.PRODUCT_GUIDE);
         long id = review.getId();
-        byte[] termsPdf = PdfFixture.pdf("Cover", "Article 1 (Payment)\n1. Proof required.");
-        byte[] guidePdf = PdfFixture.pdf("Cover", "Pay after proof.\n- 7 -");
+        byte[] termsPdf = PdfFixture.pdf("Cover", "Article 1 (Payment)\n1. Pay in 30% after proof.");
+        byte[] guidePdf = PdfFixture.pdf("Cover", "Pay after proof.");
         when(storage.get(anyString())).thenAnswer(invocation -> {
             String key = invocation.getArgument(0);
             return Optional.of(new ByteArrayInputStream(key.equals("TERMS") ? termsPdf : guidePdf));

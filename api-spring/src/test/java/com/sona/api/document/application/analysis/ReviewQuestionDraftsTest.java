@@ -87,7 +87,7 @@ class ReviewQuestionDraftsTest {
                                 .containsEntry("rejected", java.util.Map.of("DISPUTE_EXCERPT_ID_UNKNOWN", 1)));
 
         assertThat(result.getFirst().generationReason()).isEqualTo("Potential confusion");
-        assertThat(result.getFirst().termsEvidence().getFirst().quote().text()).isEqualTo("1. Proof required.");
+        assertThat(result.getFirst().termsEvidence().getFirst().quote().text()).isEqualTo("1. Pay in 30% after proof.");
         var guide = result.getFirst().productGuideEvidence().getFirst();
         assertThat(guide.text()).isEqualTo("Pay after proof.");
         assertThat(guide.startPage()).isEqualTo(2);
@@ -123,27 +123,26 @@ class ReviewQuestionDraftsTest {
         var documents = documents();
         assertThatThrownBy(() -> drafts.validate(wrapCases(DRAFT), documents, () -> {}))
                 .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> drafts.validate(
-                        wrap(DRAFT.replace("Pay after proof.", "Pay before proof.")), documents, () -> {}))
+        assertThatThrownBy(() -> drafts.validate(wrap(DRAFT.replace("G2", "Pay after proof.")), documents, () -> {}))
                 .isInstanceOf(BusinessException.class);
     }
 
     @Test
-    void findsExactGuideExcerptOnItsPhysicalPage() throws Exception {
-        var original = documents();
-        var withGuide = new ReviewPdfDocuments(
-                original.terms(),
-                new Pdf("product-guide.pdf", PdfFixture.pdf("Cover", "Coverage: Pay after proof. Read the terms.")));
-        var reported = DRAFT.replace(
-                "\"text\":\"Pay after proof.\",\"startPage\":2,\"endPage\":2",
-                "\"text\":\"Pay after proof.\",\"startPage\":1,\"endPage\":1");
-        var guide = drafts.validate(wrap(reported), withGuide, () -> {})
+    void resolvesTheSelectedOccurrenceOfDuplicateTermsOnTheSamePage() throws Exception {
+        var documents = new ReviewPdfDocuments(
+                new Pdf("terms.pdf", PdfFixture.pdf("Cover", """
+                        Article 1 (First)
+                        1. Pay in 30% after proof.
+                        Article 2 (Second)
+                        1. Pay in 30% after proof.
+                        """)), documents().productGuide());
+        var evidence = drafts.validate(wrap(DRAFT.replace("T1", "T2")), documents, () -> {})
                 .getFirst()
-                .productGuideEvidence()
+                .termsEvidence()
                 .getFirst();
-        assertThat(guide.startPage()).isEqualTo(2);
-        assertThat(guide.endPage()).isEqualTo(2);
-        assertThat(guide.text()).isEqualTo("Coverage: Pay after proof. Read the terms.");
+        assertThat(evidence.number()).isEqualTo("Article2");
+        assertThat(evidence.title()).isEqualTo("Second");
+        assertThat(evidence.quote().startPage()).isEqualTo(2);
     }
 
     @Test
@@ -151,7 +150,7 @@ class ReviewQuestionDraftsTest {
         var documents = new ReviewPdfDocuments(
                 new Pdf("terms.pdf", PdfFixture.pdf("Cover", "Article 1 (Payment)\n1. Pay in 30% after proof.")),
                 new Pdf("product-guide.pdf", PdfFixture.pdf("Cover", "Standard refund:\nWithin 30 days.")));
-        var draft = DRAFT.replace("1. Proof required.", "T1").replace("Pay after proof.", "G2");
+        var draft = DRAFT;
         var result = drafts.validate(wrap(draft), documents, () -> {}).getFirst();
         assertThat(result.termsEvidence().getFirst().quote().text()).isEqualTo("1. Pay in 30% after proof.");
         assertThat(result.productGuideEvidence().getFirst().text()).isEqualTo("Standard refund:\nWithin 30 days.");
@@ -162,8 +161,7 @@ class ReviewQuestionDraftsTest {
 
     @Test
     void keepsOnlyQuestionsWithVerifiedEvidence() throws Exception {
-        var invalid =
-                DRAFT.replace("Can I claim?", "Is proof needed?").replace("Pay after proof.", "Pay before proof.");
+        var invalid = DRAFT.replace("Can I claim?", "Is proof needed?").replace("G2", "G99");
         var result = drafts.validate(wrap(invalid, DRAFT), documents(), () -> {});
         assertThat(result).extracting(QuestionDraftOutput.Draft::text).containsExactly("Can I claim?");
     }
@@ -180,7 +178,7 @@ class ReviewQuestionDraftsTest {
 
     private ReviewPdfDocuments documents() throws Exception {
         return new ReviewPdfDocuments(
-                new Pdf("terms.pdf", PdfFixture.pdf("Cover", "Article 1 (Payment)\n1. Proof required.")),
-                new Pdf("product-guide.pdf", PdfFixture.pdf("Cover", "Pay after proof.\n- 7 -")));
+                new Pdf("terms.pdf", PdfFixture.pdf("Cover", "Article 1 (Payment)\n1. Pay in 30% after proof.")),
+                new Pdf("product-guide.pdf", PdfFixture.pdf("Cover", "Pay after proof.")));
     }
 }

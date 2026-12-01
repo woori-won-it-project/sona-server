@@ -14,9 +14,8 @@ class QuestionDraftOutputTest {
     static final String DRAFT = """
             {"text":"Can I claim?","generationReason":"Potential confusion",
              "options":[{"value":"1","correct":true,"critical":false},{"value":"2","correct":false,"critical":true},{"value":"3","correct":false,"critical":false}],"caseEvidence":[],
-             "termsEvidence":[{"number":"Article 1","title":"Payment","paragraph":null,"subparagraph":"1.","kind":"MAIN",
-             "quote":{"text":"1. Proof required.","startPage":2,"endPage":2}}],
-             "productGuideEvidence":[{"text":"Pay after proof.","startPage":2,"endPage":2}]}
+             "termsEvidence":[{"excerptId":"T1","kind":"MAIN"}],
+             "productGuideEvidence":[{"excerptId":"G2"}]}
             """;
     private final QuestionDraftOutput output = new QuestionDraftOutput(new ObjectMapper());
 
@@ -66,15 +65,15 @@ class QuestionDraftOutputTest {
     }
 
     @Test
-    void keepsValidSiblingAfterInvalidPageAndReportsReasonWhenNoneRemain() {
-        var outOfRange = DRAFT.replace("\"startPage\":2", "\"startPage\":3");
+    void keepsValidSiblingAfterInvalidIdAndReportsReasonWhenNoneRemain() {
+        var outOfRange = DRAFT.replace("T1", "T99");
         assertThat(parse(wrap(outOfRange, DRAFT), QuestionLimits.DEFAULT)).hasSize(1);
         assertThatThrownBy(() -> parse(wrap(outOfRange), QuestionLimits.DEFAULT))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         failure -> assertThat(failure.getDetails())
                                 .containsEntry("reason", "NO_VERIFIED_QUESTIONS")
-                                .containsEntry("rejected", java.util.Map.of("INVALID_PDF_PAGE", 1)));
+                                .containsEntry("rejected", java.util.Map.of("TERMS_QUOTE_MISMATCH", 1)));
     }
 
     @ParameterizedTest
@@ -85,9 +84,8 @@ class QuestionDraftOutputTest {
     }
 
     @Test
-    void normalizesOptionalLabelsAndHarmlessNumericFormatting() {
-        String draft = DRAFT.replace("\"subparagraph\":\"1.\"", "\"subparagraph\":\"   \"")
-                .replace("\"value\":\"1\"", "\"value\":\" １,０００.０ \"")
+    void normalizesHarmlessNumericFormattingAndUsesSourceLabels() {
+        String draft = DRAFT.replace("\"value\":\"1\"", "\"value\":\" １,０００.０ \"")
                 .replace("\"critical\":true", "\"critical\":false")
                 .replace("Can I claim?", "최대 며칠 동안 지급되나요");
         var result = parse(wrap(draft), QuestionLimits.DEFAULT).getFirst();
@@ -96,7 +94,7 @@ class QuestionDraftOutputTest {
                 .extracting(QuestionDraftOutput.Option::value)
                 .containsExactly("1000", "2", "3");
         assertThat(result.options()).noneMatch(QuestionDraftOutput.Option::critical);
-        assertThat(result.termsEvidence().getFirst().subparagraph()).isNull();
+        assertThat(result.termsEvidence().getFirst().subparagraph()).isEqualTo("1.");
     }
 
     @Test
@@ -113,13 +111,15 @@ class QuestionDraftOutputTest {
     }
 
     @Test
-    void rejectsMissingEvidenceAndWrongPageTypesOrRanges() {
+    void rejectsMissingEvidenceWrongDocumentIdsAndModelSuppliedQuotesOrPages() {
         for (String invalid : new String[] {
             DRAFT.replace("\"kind\":\"MAIN\"", "\"kind\":\"EXCEPTION\""),
-            DRAFT.replace("\"startPage\":2", "\"startPage\":1.5"),
-            DRAFT.replace("\"startPage\":2", "\"startPage\":0"),
-            DRAFT.replace("\"startPage\":2", "\"startPage\":3"),
-            DRAFT.replace("\"endPage\":2", "\"endPage\":1"),
+            DRAFT.replace("T1", "G2"),
+            DRAFT.replace("G2", "T1"),
+            DRAFT.replace("T1", "1. Pay in 30% after proof."),
+            DRAFT.replace("G2", "Pay after proof."),
+            DRAFT.replace("\"excerptId\":\"G2\"", "\"excerptId\":\"G2\",\"startPage\":2"),
+            DRAFT.replace("\"excerptId\":\"T1\"", "\"excerptId\":\"T1\",\"number\":\"Article 1\""),
             DRAFT.replaceFirst(",\\s*\"productGuideEvidence\".*?]\\s*}", "}")
         }) {
             assertThatThrownBy(() -> parse(wrap(invalid), QuestionLimits.DEFAULT))
@@ -143,10 +143,10 @@ class QuestionDraftOutputTest {
         return output.parse(
                 json,
                 limits,
-                2,
-                2,
+                new DraftCitationSources(
+                        java.util.List.of("Cover", "Article 1 (Payment)\n1. Pay in 30% after proof."),
+                        java.util.List.of("Cover", "Pay after proof.")),
                 new DisputeCitationSources(java.util.List.of()),
-                () -> {},
-                java.util.function.UnaryOperator.identity());
+                () -> {});
     }
 }

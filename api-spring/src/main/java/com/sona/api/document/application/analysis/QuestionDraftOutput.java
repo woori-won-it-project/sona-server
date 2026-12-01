@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -30,19 +29,10 @@ final class QuestionDraftOutput {
     }
 
     ObjectNode schema() {
-        var quote = json.fields();
-        quote.set("text", json.type("string"));
-        quote.set("startPage", json.type("integer"));
-        quote.set("endPage", json.type("integer"));
-        var quoteSchema = json.object(quote);
-
-        var terms = json.fields();
-        terms.set("number", json.type("string"));
-        terms.set("title", json.nullableString());
-        terms.set("paragraph", json.nullableString());
-        terms.set("subparagraph", json.nullableString());
+        var excerpt = json.fields();
+        excerpt.set("excerptId", json.type("string"));
+        var terms = excerpt.deepCopy();
         terms.set("kind", enumSchema(Kind.values()));
-        terms.set("quote", quoteSchema);
 
         var question = json.fields();
         question.set("text", json.type("string"));
@@ -52,11 +42,9 @@ final class QuestionDraftOutput {
         option.set("correct", json.type("boolean"));
         option.set("critical", json.type("boolean"));
         question.set("options", json.array(json.object(option)));
-        var caseEvidence = json.fields();
-        caseEvidence.set("excerptId", json.type("string"));
-        question.set("caseEvidence", json.array(json.object(caseEvidence)));
+        question.set("caseEvidence", json.array(json.object(excerpt)));
         question.set("termsEvidence", json.array(json.object(terms)));
-        question.set("productGuideEvidence", json.array(quoteSchema));
+        question.set("productGuideEvidence", json.array(json.object(excerpt)));
 
         var root = json.fields();
         var draftSchema = json.object(question);
@@ -68,11 +56,9 @@ final class QuestionDraftOutput {
     List<Draft> parse(
             String payload,
             QuestionLimits limits,
-            int termsPageCount,
-            int guidePageCount,
+            DraftCitationSources sources,
             DisputeCitationSources caseSources,
-            Runnable checkDeadline,
-            UnaryOperator<Draft> verify) {
+            Runnable checkDeadline) {
         JsonNode caseRows;
         JsonNode misunderstandingRows;
         try {
@@ -106,7 +92,7 @@ final class QuestionDraftOutput {
             }
             checkDeadline.run();
             try {
-                var draft = parseQuestion(row, source, termsPageCount, guidePageCount, caseSources);
+                var draft = parseQuestion(row, source, sources, caseSources);
                 if (caseBased ? caseCount >= limits.caseBased() : misunderstandingCount >= limits.misunderstanding()) {
                     continue;
                 }
@@ -114,7 +100,7 @@ final class QuestionDraftOutput {
                 if (keys.contains(key)) {
                     continue;
                 }
-                accepted.add(verify.apply(draft));
+                accepted.add(draft);
                 keys.add(key);
                 if (caseBased) {
                     caseCount++;
@@ -151,7 +137,7 @@ final class QuestionDraftOutput {
     }
 
     private Draft parseQuestion(
-            JsonNode row, SourceType sourceType, int termsPages, int guidePages, DisputeCitationSources caseSources) {
+            JsonNode row, SourceType sourceType, DraftCitationSources sources, DisputeCitationSources caseSources) {
         parseField("INVALID_QUESTION_FIELDS", () -> {
             requireFields(
                     row,
@@ -166,18 +152,33 @@ final class QuestionDraftOutput {
         String text = parseField("INVALID_QUESTION_TEXT", () -> parseQuestionText(row.path("text")));
         var options = parseField("INVALID_OPTIONS", () -> parseOptions(row.path("options")));
         var terms = parseField(
-                "INVALID_TERMS_EVIDENCE",
-                () -> AnalysisJson.list(row.path("termsEvidence"), value -> parseTerms(value, termsPages)));
+                        "INVALID_TERMS_EVIDENCE",
+                        () -> AnalysisJson.list(row.path("termsEvidence"), value -> {
+                            requireFields(value, "excerptId", "kind");
+                            String id = excerptId(value);
+                            var kind = enumValue(value.path("kind"), Kind.class);
+                            return parseField("TERMS_QUOTE_MISMATCH", () -> sources.termsEvidence(id, kind));
+                        }))
+                .stream()
+                .distinct()
+                .toList();
         var cases = parseField(
                 "INVALID_DISPUTE_EVIDENCE",
                 () -> AnalysisJson.list(row.path("caseEvidence"), value -> {
                     requireFields(value, "excerptId");
-                    return caseSources.resolve(AnalysisJson.string(value.path("excerptId"), 32));
+                    return caseSources.resolve(excerptId(value));
                 }));
         cases = cases.stream().distinct().toList();
         var guide = parseField(
-                "INVALID_PRODUCT_GUIDE_EVIDENCE",
-                () -> AnalysisJson.list(row.path("productGuideEvidence"), value -> parseQuote(value, guidePages)));
+                        "INVALID_PRODUCT_GUIDE_EVIDENCE",
+                        () -> AnalysisJson.list(row.path("productGuideEvidence"), value -> {
+                            requireFields(value, "excerptId");
+                            String id = excerptId(value);
+                            return parseField("PRODUCT_GUIDE_QUOTE_MISMATCH", () -> sources.guideQuote(id));
+                        }))
+                .stream()
+                .distinct()
+                .toList();
         var generationReason = parseField(
                 "INVALID_GENERATION_REASON",
                 () -> AnalysisJson.string(row.path("generationReason"), Integer.MAX_VALUE));
@@ -262,38 +263,8 @@ final class QuestionDraftOutput {
                 numeric, node.path("correct").asBoolean(), node.path("critical").asBoolean());
     }
 
-    private String optionalEvidenceLabel(JsonNode value, int maxLength) {
-        if (value.isNull() || (value.isTextual() && value.textValue().isBlank())) {
-            return null;
-        }
-        return AnalysisJson.string(value, maxLength).strip();
-    }
-
-    private TermsEvidence parseTerms(JsonNode node, int pageCount) {
-        requireFields(node, "number", "title", "paragraph", "subparagraph", "kind", "quote");
-        return new TermsEvidence(
-                AnalysisJson.string(node.path("number"), 50),
-                optionalEvidenceLabel(node.path("title"), 255),
-                optionalEvidenceLabel(node.path("paragraph"), Integer.MAX_VALUE),
-                optionalEvidenceLabel(node.path("subparagraph"), Integer.MAX_VALUE),
-                enumValue(node.path("kind"), Kind.class),
-                parseQuote(node.path("quote"), pageCount));
-    }
-
-    private Quote parseQuote(JsonNode node, int pageCount) {
-        requireFields(node, "text", "startPage", "endPage");
-        int start;
-        int end;
-        try {
-            start = AnalysisJson.page(node.path("startPage"), pageCount);
-            end = AnalysisJson.page(node.path("endPage"), pageCount);
-            if (end < start) {
-                throw invalid();
-            }
-        } catch (BusinessException failure) {
-            throw new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", "INVALID_PDF_PAGE"));
-        }
-        return new Quote(AnalysisJson.string(node.path("text"), Integer.MAX_VALUE), start, end);
+    private String excerptId(JsonNode value) {
+        return AnalysisJson.string(value.path("excerptId"), 32);
     }
 
     private ObjectNode enumSchema(Enum<?>[] values) {

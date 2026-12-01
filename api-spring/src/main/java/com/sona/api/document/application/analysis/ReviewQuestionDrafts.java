@@ -2,9 +2,6 @@ package com.sona.api.document.application.analysis;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.Draft;
-import com.sona.api.document.application.analysis.QuestionDraftOutput.Quote;
-import com.sona.api.global.error.BusinessException;
-import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.openai.ResponsesClient.Content;
 import com.sona.api.global.openai.ResponsesClient.Pdf;
 import com.sona.api.global.openai.ResponsesClient.Request;
@@ -12,15 +9,12 @@ import com.sona.api.global.openai.ResponsesClient.Text;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
-import java.util.Map;
-import java.util.function.Supplier;
-import java.util.function.UnaryOperator;
 
 final class ReviewQuestionDrafts {
     private final QuestionDraftOutput output;
     private final QuestionLimits limits;
     private final boolean compactInput;
-    private final String instructions = AnalysisPrompt.read("review_question_drafts_v12.md");
+    private final String instructions = AnalysisPrompt.read("review_question_drafts_v13.md");
     private final String compactInstructions;
 
     ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits, boolean compactInput) {
@@ -88,55 +82,7 @@ final class ReviewQuestionDrafts {
 
     List<Draft> validate(
             String payload, DisputeCitationSources caseSources, DraftCitationSources sources, Runnable checkDeadline) {
-        List<String> termsPages = sources.termsPages();
-        List<String> guidePages = sources.guidePages();
-
-        checkDeadline.run();
-        var policy = new PolicyEvidenceVerifier(termsPages);
-        var guide = new PdfTextIndex(guidePages);
-        UnaryOperator<Quote> verifyGuide = quote -> {
-            var source = sources.guideQuote(quote);
-            if (source != quote) {
-                return source;
-            }
-            var excerpt = guide.locate(quote.text(), quote.startPage(), quote.endPage(), (start, end) -> true);
-            return PolicyEvidenceVerifier.verifiedSourceQuote(guide, guide.containingLines(excerpt));
-        };
-        return output.parse(
-                payload, limits, termsPages.size(), guidePages.size(), caseSources, checkDeadline, draft -> {
-                    var terms = verifyEvidence(
-                            "TERMS_QUOTE_MISMATCH",
-                            () -> draft.termsEvidence().stream()
-                                    .map(sources::termsEvidence)
-                                    .map(policy::verify)
-                                    .distinct()
-                                    .toList());
-                    var guideQuotes = verifyEvidence(
-                            "PRODUCT_GUIDE_QUOTE_MISMATCH",
-                            () -> draft.productGuideEvidence().stream()
-                                    .map(verifyGuide)
-                                    .distinct()
-                                    .toList());
-                    return new Draft(
-                            draft.sourceType(),
-                            draft.text(),
-                            draft.generationReason(),
-                            draft.options(),
-                            draft.caseEvidence(),
-                            terms,
-                            guideQuotes);
-                });
-    }
-
-    private <T> T verifyEvidence(String reason, Supplier<T> verify) {
-        try {
-            return verify.get();
-        } catch (BusinessException failure) {
-            if (failure.getErrorCode() != ErrorCode.AI_CALL_FAILED || failure.getDetails() != null) {
-                throw failure;
-            }
-            throw new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", reason));
-        }
+        return output.parse(payload, limits, sources, caseSources, checkDeadline);
     }
 
     private List<String> pages(Pdf original, Runnable checkDeadline) throws IOException {

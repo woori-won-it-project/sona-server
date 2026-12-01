@@ -1,5 +1,6 @@
 package com.sona.api.document.application.analysis;
 
+import com.sona.api.document.application.analysis.QuestionDraftOutput.Kind;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.Quote;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.TermsEvidence;
 import java.util.Arrays;
@@ -10,16 +11,17 @@ import java.util.regex.Pattern;
 
 final class DraftCitationSources {
     private static final Pattern NUMBER_WITH_UNIT = Pattern.compile("\\d+\\s*(?:영업일|일|년|개월|회|세|퍼센트|%|만원|원)");
-    private static final Pattern CITATION_ID = Pattern.compile("[TG]\\d+");
     private final List<String> termsPages;
     private final List<String> guidePages;
-    private final Map<String, Quote> terms;
+    private final PolicyEvidenceVerifier policy;
+    private final Map<String, TermsSource> terms;
     private final Map<String, Quote> guide;
 
     DraftCitationSources(List<String> termsPages, List<String> guidePages) {
         this.termsPages = termsPages;
         this.guidePages = guidePages;
-        terms = index(this.termsPages, "T", 26_000);
+        policy = new PolicyEvidenceVerifier(termsPages);
+        terms = indexTerms(termsPages);
         guide = indexGuide(this.guidePages);
     }
 
@@ -33,52 +35,51 @@ final class DraftCitationSources {
 
     String catalog() {
         var text = new StringBuilder("\n\nExact citation catalog (physical PDF pages):\n");
-        append(text, "TERMS", terms);
-        append(text, "PRODUCT_GUIDE", guide);
+        text.append("TERMS\n");
+        terms.forEach((id, source) -> append(text, id, source.quote()));
+        text.append("PRODUCT_GUIDE\n");
+        guide.forEach((id, quote) -> append(text, id, quote));
         return text.toString();
     }
 
-    Quote guideQuote(Quote quote) {
-        return resolve(quote, guide);
+    Quote guideQuote(String id) {
+        return resolve(id, guide);
     }
 
-    TermsEvidence termsEvidence(TermsEvidence evidence) {
-        var quote = resolve(evidence.quote(), terms);
-        return new TermsEvidence(
-                evidence.number(),
-                evidence.title(),
-                evidence.paragraph(),
-                evidence.subparagraph(),
-                evidence.kind(),
-                quote);
+    TermsEvidence termsEvidence(String id, Kind kind) {
+        var source = resolve(id, terms);
+        return policy.verifyCitation(kind, source.rawStart(), source.rawEnd());
     }
 
-    private static Quote resolve(Quote quote, Map<String, Quote> catalog) {
-        if (!CITATION_ID.matcher(quote.text()).matches()) {
-            return quote;
-        }
-        var stored = catalog.get(quote.text());
+    private static <T> T resolve(String id, Map<String, T> catalog) {
+        var stored = catalog.get(id);
         if (stored == null) {
             throw AnalysisJson.invalid();
         }
         return stored;
     }
 
-    private static Map<String, Quote> index(List<String> pages, String prefix, int limit) {
-        var result = new LinkedHashMap<String, Quote>();
+    private Map<String, TermsSource> indexTerms(List<String> pages) {
+        var result = new LinkedHashMap<String, TermsSource>();
         int size = 0;
+        int offset = 0;
         for (int page = 0; page < pages.size(); page++) {
-            for (String line : pages.get(page).split("\\R")) {
+            for (String line : pages.get(page).split("\n", -1)) {
+                int rawStart = offset;
+                int rawEnd = offset + line.length();
+                offset = rawEnd + 1;
                 String source = line.strip();
                 if (PdfTextIndex.compact(source).length() < 12
-                        || !NUMBER_WITH_UNIT.matcher(source).find()) {
+                        || !NUMBER_WITH_UNIT.matcher(source).find()
+                        || !policy.canCite(rawStart, rawEnd)) {
                     continue;
                 }
                 size += source.length() + 36;
-                if (size > limit) {
+                if (size > 26_000) {
                     return result;
                 }
-                result.put(prefix + (result.size() + 1), new Quote(source, page + 1, page + 1));
+                var quote = new Quote(source, page + 1, page + 1);
+                result.put("T" + (result.size() + 1), new TermsSource(quote, rawStart, rawEnd));
             }
         }
         return result;
@@ -109,13 +110,14 @@ final class DraftCitationSources {
         return result;
     }
 
-    private static void append(StringBuilder text, String title, Map<String, Quote> catalog) {
-        text.append(title).append('\n');
-        catalog.forEach((id, quote) -> text.append(id)
+    private static void append(StringBuilder text, String id, Quote quote) {
+        text.append(id)
                 .append(" [PDF page ")
                 .append(quote.startPage())
                 .append("] ")
                 .append(quote.text())
-                .append('\n'));
+                .append('\n');
     }
+
+    private record TermsSource(Quote quote, int rawStart, int rawEnd) {}
 }
