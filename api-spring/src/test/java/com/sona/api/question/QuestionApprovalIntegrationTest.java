@@ -1,6 +1,7 @@
 package com.sona.api.question;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -8,11 +9,20 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sona.api.global.auth.AuthenticatedMockMvcTest;
+import com.sona.api.question.application.QuestionApprovalService;
+import com.sona.api.question.application.QuestionSelectionService;
+import com.sona.api.question.domain.QuestionRepository;
+import com.sona.api.question.domain.QuestionStatus;
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +36,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -39,6 +50,18 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    QuestionRepository questions;
+
+    @Autowired
+    QuestionSelectionService selection;
+
+    @Autowired
+    QuestionApprovalService approval;
+
+    @Autowired
+    TransactionTemplate transaction;
 
     private long owner;
     private long other;
@@ -192,6 +215,40 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
     }
 
     @Test
+    void rollsBackFlushedAnswerAndApprovalTogether() throws Exception {
+        long id = question(review, "MANUAL");
+        select(id).andExpect(status().isOk());
+        assertThatThrownBy(() -> transaction.executeWithoutResult(ignored -> {
+                    approval.approve(owner, id, "B");
+                    questions.flush();
+                    assertThat(answers(id)).containsExactly("B");
+                    assertThat(state(id)).containsEntry("status", "APPROVED");
+                    assertThat(state(id).get("approved_at")).isInstanceOf(Timestamp.class);
+                    throw new IllegalStateException("force transaction rollback");
+                }))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(state(id)).containsEntry("status", "SELECTED").containsEntry("approved_at", null);
+        assertThat(answers(id)).containsExactly("A");
+    }
+
+    @Test
+    void concurrentApprovalWaitsForSelectionCommitAndUsesCommittedState() throws Exception {
+        long id = question(review, "MANUAL");
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<QuestionApprovalService.ApprovalResult> pending = transaction.execute(ignored -> {
+                selection.select(owner, review, List.of(id));
+                Integer lockOwner = jdbc.queryForObject("select pg_backend_pid()", Integer.class);
+                var future = executor.submit(() -> approval.approve(owner, id, "B"));
+                assertThat(awaitBlockedBy(lockOwner)).isTrue();
+                assertThat(future.isDone()).isFalse();
+                return future;
+            });
+            assertThat(pending.get(5, TimeUnit.SECONDS).status()).isEqualTo(QuestionStatus.APPROVED);
+        }
+        assertThat(answers(id)).containsExactly("B");
+    }
+
+    @Test
     void documentsBothAuthenticatedEndpointsInSwagger() throws Exception {
         mvc.perform(get("/v3/api-docs"))
                 .andExpect(status().isOk())
@@ -201,6 +258,21 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
                         .exists())
                 .andExpect(jsonPath("$.components.schemas.ApprovalRequest.properties.correctOptionKey")
                         .exists());
+    }
+
+    private boolean awaitBlockedBy(int backendPid) {
+        long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        do {
+            jdbc.execute("select pg_stat_clear_snapshot()");
+            if (Boolean.TRUE.equals(jdbc.queryForObject(
+                    "select exists (select 1 from pg_stat_activity where ? = any(pg_blocking_pids(pid)))",
+                    Boolean.class,
+                    backendPid))) {
+                return true;
+            }
+            LockSupport.parkNanos(Duration.ofMillis(20).toNanos());
+        } while (System.nanoTime() < deadline);
+        return false;
     }
 
     private ResultActions select(long... ids) throws Exception {
