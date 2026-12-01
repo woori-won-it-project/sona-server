@@ -75,3 +75,10 @@ management:
   metrics:
     tags:
       application: sona-api   # 모든 메트릭 공통 태그
+    # 응답시간 p95 계산용 _bucket. 기본 히스토그램(계열당 56~59개)은 Grafana Cloud 무료 시계열 한도를 많이 써서
+    # 경계를 고정한 SLO 버킷(10~11개)만 낸다 (이슈 #76). 대시보드는 histogram_quantile(0.95, ..._bucket) 로 근사
+    distribution:
+      slo:
+        "[http.server.requests]": 25ms,50ms,100ms,250ms,500ms,1s,2s,5s,10s,30s
+        "[sona.llm.calls]": 1s,2s,5s,10s,20s,30s,60s,120s,300s
+        "[sona.experiment.runs]": 10s,30s,60s,120s,300s,600s,1200s,1800s,3600s,7200s
