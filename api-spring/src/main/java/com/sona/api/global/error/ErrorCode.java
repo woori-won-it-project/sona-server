@@ -35,6 +35,11 @@ public enum ErrorCode {
 
     // 질문 · 기준답안
     INVALID_QUESTION_STATUS(HttpStatus.CONFLICT, "선택된 질문만 기준답안을 수정할 수 있습니다."),
+    QUESTION_VALIDATION_FAILED(HttpStatus.UNPROCESSABLE_ENTITY, "약관을 근거로 하나의 숫자로 답할 수 있도록 단위와 기준이 명확한 질문을 입력해 주세요."),
+    QUESTION_VALIDATION_WARNING(HttpStatus.CONFLICT, "유사하거나 모호한 문항이 있습니다. 경고를 확인하고 다시 요청해 주세요."),
+    QUESTION_CORRECTION_CONFIRMATION_REQUIRED(HttpStatus.CONFLICT, "교정 제안을 확인한 뒤 저장해 주세요."),
+    QUESTION_VALIDATION_CONTEXT_UNAVAILABLE(HttpStatus.CONFLICT, "검증에 필요한 약관 자료를 확인할 수 없습니다."),
+    QUESTION_VALIDATION_CONFLICT(HttpStatus.CONFLICT, "검수, 질문 또는 약관이 변경되었습니다. 최신 내용을 확인해 주세요."),
     REFERENCE_ANSWER_EMPTY(HttpStatus.CONFLICT, "답안을 선택한 뒤 승인해 주세요."),
     QUESTION_NOT_APPROVED(HttpStatus.CONFLICT, "아직 승인하지 않은 질문이 있어요."),
 

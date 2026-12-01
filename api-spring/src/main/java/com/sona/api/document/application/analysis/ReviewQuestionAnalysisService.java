@@ -1,0 +1,443 @@
+package com.sona.api.document.application.analysis;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.dispute.search.DisputeHit;
+import com.sona.api.dispute.search.DisputeSearchService;
+import com.sona.api.document.application.DocumentStorage;
+import com.sona.api.document.application.analysis.QuestionDraftOutput.CaseEvidence;
+import com.sona.api.document.application.analysis.QuestionDraftOutput.Draft;
+import com.sona.api.document.application.analysis.QuestionDraftOutput.Option;
+import com.sona.api.document.domain.DocumentRepository;
+import com.sona.api.document.domain.DocumentType;
+import com.sona.api.global.error.BusinessException;
+import com.sona.api.global.error.ErrorCode;
+import com.sona.api.global.openai.ResponsesClient;
+import com.sona.api.global.openai.ResponsesClient.Completed;
+import com.sona.api.question.domain.Question;
+import com.sona.api.question.domain.QuestionEvidence;
+import com.sona.api.question.domain.QuestionEvidenceRepository;
+import com.sona.api.question.domain.QuestionOption;
+import com.sona.api.question.domain.QuestionOptionRepository;
+import com.sona.api.question.domain.QuestionRepository;
+import com.sona.api.question.domain.QuestionSourceType;
+import com.sona.api.review.domain.Review;
+import com.sona.api.review.domain.ReviewRepository;
+import com.sona.api.review.domain.ReviewStatus;
+import com.sona.api.review.domain.ReviewStep;
+import java.io.IOException;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+public final class ReviewQuestionAnalysisService {
+    private static final Logger log = LoggerFactory.getLogger(ReviewQuestionAnalysisService.class);
+    private static final Duration SEARCH_RETRY_MIN_REMAINING = Duration.ofSeconds(85);
+    private static final List<String> OPTION_KEYS = List.of("A", "B", "C");
+    private static final Pattern NUMERIC_SEARCH = Pattern.compile("\\d+\\s*(?:영업일|일|년|개월|회|세|퍼센트|%|만원|원)");
+    private final ReviewRepository reviews;
+    private final DocumentRepository documents;
+    private final ReviewProductAnalyzer analyzer;
+    private final DocumentStorage storage;
+    private final ResponsesClient client;
+    private final DisputeSearchService disputeSearch;
+    private final ReviewQuestionDrafts drafts;
+    private final QuestionRepository questions;
+    private final QuestionEvidenceRepository evidences;
+    private final QuestionOptionRepository options;
+    private final TransactionTemplate transaction;
+    private final String model;
+    private final Duration requestTimeout;
+    private final Duration totalTimeout;
+
+    public ReviewQuestionAnalysisService(
+            ReviewRepository reviews,
+            DocumentRepository documents,
+            ReviewProductAnalyzer analyzer,
+            DocumentStorage storage,
+            ResponsesClient client,
+            DisputeSearchService disputeSearch,
+            QuestionRepository questions,
+            QuestionEvidenceRepository evidences,
+            QuestionOptionRepository options,
+            PlatformTransactionManager transactionManager,
+            ObjectMapper mapper,
+            String model,
+            Duration requestTimeout,
+            Duration totalTimeout,
+            boolean compactInput) {
+        this.reviews = reviews;
+        this.documents = documents;
+        this.analyzer = analyzer;
+        this.storage = storage;
+        this.client = client;
+        this.disputeSearch = disputeSearch;
+        this.drafts = new ReviewQuestionDrafts(mapper, QuestionLimits.DEFAULT, compactInput);
+        this.questions = questions;
+        this.evidences = evidences;
+        this.options = options;
+        this.model = model;
+        this.requestTimeout = requestTimeout;
+        this.totalTimeout = totalTimeout;
+        this.transaction = new TransactionTemplate(transactionManager);
+        transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    }
+
+    public Result analyze(Long memberId, Long reviewId) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            throw new IllegalStateException("Review analysis must run outside a transaction");
+        }
+        long started = System.nanoTime();
+        DocumentKeys keys = transaction.execute(status -> reserve(memberId, reviewId));
+        Map<String, Long> timings = new LinkedHashMap<>();
+        long stageStarted = finishStage(timings, "RESERVATION", started);
+        boolean persisted = false;
+        Throwable failure = null;
+        String stage = "PRODUCT_ANALYSIS";
+        try {
+            ProductAnalysis product = analyzer.analyze(keys.terms(), keys.productGuide());
+            stageStarted = finishStage(timings, stage, stageStarted);
+            stage = "DISPUTE_SEARCH";
+            List<DisputeHit> hits = search(product, started, reviewId);
+            log.info("Review dispute search: reviewId={}, selectedCases={}", reviewId, hits.size());
+            var caseSources = new DisputeCitationSources(hits);
+            stageStarted = finishStage(timings, stage, stageStarted);
+            stage = "DOCUMENT_READ";
+            ReviewPdfDocuments pdfs =
+                    ReviewPdfDocuments.read(storage, keys.terms(), keys.productGuide(), () -> remaining(started));
+            var sources = drafts.readCitationSources(pdfs, () -> remaining(started));
+            stageStarted = finishStage(timings, stage, stageStarted);
+            stage = "QUESTION_GENERATION";
+            var request = drafts.request(model, remaining(started), pdfs, product, caseSources, sources);
+            var pdfsInRequest = request.content().stream()
+                    .filter(ResponsesClient.Pdf.class::isInstance)
+                    .map(ResponsesClient.Pdf.class::cast)
+                    .toList();
+            long pdfBytes =
+                    pdfsInRequest.stream().mapToLong(pdf -> pdf.bytes().length).sum();
+            long textChars = request.content().stream()
+                    .filter(ResponsesClient.Text.class::isInstance)
+                    .map(ResponsesClient.Text.class::cast)
+                    .mapToLong(text -> text.text().length())
+                    .sum();
+            log.info(
+                    "Review analysis generation input: reviewId={}, mode={}, pdfBytes={}, textChars={}",
+                    reviewId,
+                    pdfsInRequest.size() == 1 ? "COMPACT" : "FULL",
+                    pdfBytes,
+                    textChars);
+            stageStarted = finishStage(timings, "QUESTION_INPUT", stageStarted);
+            var response = client.respond(request);
+            if (!(response instanceof Completed completed)) {
+                throw ReviewUpstreamFailures.failedResponse(response);
+            }
+            stageStarted = finishStage(timings, stage, stageStarted);
+            stage = "EVIDENCE_VALIDATION";
+            List<Draft> generated = drafts.validate(completed.json(), caseSources, sources, () -> remaining(started));
+            if (generated.isEmpty()) {
+                throw new BusinessException(
+                        ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
+            }
+            stageStarted = finishStage(timings, stage, stageStarted);
+            stage = "QUESTION_SAVE";
+            List<CreatedQuestion> saved = transaction.execute(status -> persist(memberId, reviewId, generated));
+            persisted = true;
+            log.info("Review analysis saved: reviewId={}, questions={}", reviewId, saved.size());
+            return new Result(product, saved);
+        } catch (BusinessException exception) {
+            failure = exception;
+            if (exception.getErrorCode() == ErrorCode.AI_CALL_FAILED) {
+                var details = new LinkedHashMap<String, Object>();
+                if (exception.getDetails() != null) {
+                    details.putAll(exception.getDetails());
+                }
+                details.put("stage", stage);
+                log.warn(
+                        "Review analysis rejected: reviewId={}, stage={}, reason={}, upstreamStatus={}, rejected={}",
+                        reviewId,
+                        stage,
+                        details.get("reason"),
+                        details.get("upstreamStatus"),
+                        details.get("rejected"));
+                var diagnosed = new BusinessException(ErrorCode.AI_CALL_FAILED, Map.copyOf(details));
+                diagnosed.initCause(exception);
+                throw diagnosed;
+            }
+            throw exception;
+        } catch (RuntimeException | Error exception) {
+            failure = exception;
+            throw exception;
+        } catch (IOException exception) {
+            failure = exception;
+            var diagnosed = new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("stage", stage));
+            diagnosed.initCause(exception);
+            throw diagnosed;
+        } finally {
+            long completed = finishStage(timings, stage, stageStarted);
+            try {
+                if (!persisted) {
+                    release(memberId, reviewId, failure);
+                    finishStage(timings, "RECOVERY", completed);
+                }
+            } finally {
+                log.info(
+                        "Review analysis timing: reviewId={}, saved={}, totalMs={}, stagesMs={}",
+                        reviewId,
+                        persisted,
+                        elapsedMillis(started, System.nanoTime()),
+                        timings);
+            }
+        }
+    }
+
+    private long finishStage(Map<String, Long> timings, String stage, long before) {
+        long now = System.nanoTime();
+        timings.put(stage, elapsedMillis(before, now));
+        return now;
+    }
+
+    private long elapsedMillis(long start, long end) {
+        return Duration.ofNanos(end - start).toMillis();
+    }
+
+    private List<DisputeHit> search(ProductAnalysis product, long started, long reviewId) {
+        Map<Long, DisputeHit> unique = new LinkedHashMap<>();
+        var byScore =
+                Comparator.comparingDouble(DisputeHit::score).reversed().thenComparingLong(DisputeHit::bestChunkId);
+        var queries = new java.util.LinkedHashSet<String>();
+        product.searchTermCandidates().stream()
+                .filter(query -> NUMERIC_SEARCH.matcher(query).find())
+                .limit(4)
+                .forEach(queries::add);
+        product.searchTermCandidates().stream().limit(5).forEach(queries::add);
+        var selectedQueries = queries.stream().limit(5).toList();
+        var results = searchQueries(selectedQueries, started, reviewId);
+        // Select across topics before applying the overall limit.
+        int depth = results.stream().mapToInt(List::size).max().orElse(0);
+        for (int rank = 0; rank < depth && unique.size() < 20; rank++) {
+            for (var hits : results) {
+                if (rank < hits.size()) {
+                    DisputeHit hit = hits.get(rank);
+                    unique.merge(
+                            hit.disputeCaseId(),
+                            hit,
+                            (first, second) -> byScore.compare(first, second) <= 0 ? first : second);
+                }
+                if (unique.size() == 20) {
+                    break;
+                }
+            }
+        }
+        return unique.values().stream().sorted(byScore).toList();
+    }
+
+    private List<List<DisputeHit>> searchQueries(List<String> queries, long started, long reviewId) {
+        var results = new ArrayList<List<DisputeHit>>();
+        BusinessException firstFailure = null;
+        int firstFailedIndex = -1;
+        int failedQueries = 0;
+        for (String query : queries) {
+            remaining(started);
+            try {
+                results.add(disputeSearch.search(query));
+            } catch (BusinessException failure) {
+                if (!ReviewUpstreamFailures.retryableSearchFailure(failure)) {
+                    throw failure;
+                }
+                if (firstFailure == null) {
+                    firstFailure = failure;
+                    firstFailedIndex = results.size();
+                }
+                failedQueries++;
+                results.add(List.of());
+            }
+        }
+        if (firstFailure == null) {
+            return results;
+        }
+        boolean canRetry = !Thread.currentThread().isInterrupted()
+                && totalTimeout.toNanos() - (System.nanoTime() - started) >= SEARCH_RETRY_MIN_REMAINING.toNanos();
+        if (canRetry) {
+            try {
+                results.set(firstFailedIndex, disputeSearch.search(queries.get(firstFailedIndex)));
+                failedQueries--;
+            } catch (BusinessException failure) {
+                if (!ReviewUpstreamFailures.retryableSearchFailure(failure)) {
+                    throw failure;
+                }
+            }
+        }
+        log.warn(
+                "Review dispute search recovery: reviewId={}, firstFailure={}, retried={}, failedQueries={}, queries={}",
+                reviewId,
+                firstFailure.getDetails(),
+                canRetry,
+                failedQueries,
+                queries.size());
+        if (failedQueries > 0 && results.stream().allMatch(List::isEmpty)) {
+            throw firstFailure;
+        }
+        return results;
+    }
+
+    private DocumentKeys reserve(Long memberId, Long reviewId) {
+        Review review = lock(memberId, reviewId);
+        if (review.isAnalyzing()) {
+            throw new BusinessException(ErrorCode.REVIEW_PROCESSING);
+        }
+        if (review.getStatus() != ReviewStatus.IN_PROGRESS || review.getCurrentStep() != ReviewStep.DOC_UPLOAD) {
+            throw new BusinessException(ErrorCode.INVALID_REVIEW_STATUS);
+        }
+        var keys = new DocumentKeys(key(reviewId, DocumentType.TERMS), key(reviewId, DocumentType.PRODUCT_GUIDE));
+        review.moveTo(ReviewStep.ANALYZING);
+        return keys;
+    }
+
+    private List<CreatedQuestion> persist(Long memberId, Long reviewId, List<Draft> generated) {
+        Review review = lock(memberId, reviewId);
+        if (!review.isAnalyzing()) {
+            throw new BusinessException(ErrorCode.REVIEW_PROCESSING);
+        }
+        var result = new ArrayList<CreatedQuestion>();
+        for (Draft draft : generated) {
+            Question question = questions.save(Question.builder()
+                    .review(review)
+                    .sourceType(QuestionSourceType.valueOf(draft.sourceType().name()))
+                    .questionText(draft.text())
+                    .generationReason(draft.generationReason())
+                    .build());
+            if (!draft.productGuideEvidence().isEmpty()) {
+                question.assignKeyPhrases(String.join(
+                        "\n",
+                        draft.productGuideEvidence().stream()
+                                .map(QuestionDraftOutput.Quote::text)
+                                .toList()));
+            }
+            for (var evidence : draft.termsEvidence()) {
+                evidences.save(QuestionEvidence.builder()
+                        .question(question)
+                        .sourcePage(evidence.quote().startPage())
+                        .evidenceText(formatTermsEvidence(evidence))
+                        .build());
+            }
+            for (var evidence : draft.productGuideEvidence()) {
+                evidences.save(QuestionEvidence.builder()
+                        .question(question)
+                        .sourcePage(evidence.startPage())
+                        .evidenceText("[상품설명서 근거]\n" + evidence.text())
+                        .build());
+            }
+            for (CaseEvidence evidence : draft.caseEvidence()) {
+                if (evidence.chunkId() == null) {
+                    throw new BusinessException(ErrorCode.AI_CALL_FAILED);
+                }
+                evidences.save(QuestionEvidence.builder()
+                        .question(question)
+                        .caseChunkId(evidence.chunkId())
+                        .evidenceText(evidence.quote())
+                        .build());
+            }
+            var ordered = new ArrayList<>(draft.options());
+            java.util.Collections.shuffle(ordered, new java.util.Random(question.getId()));
+            var savedOptions = new ArrayList<CreatedOption>();
+            for (int index = 0; index < ordered.size(); index++) {
+                Option option = ordered.get(index);
+                String optionKey = OPTION_KEYS.get(index);
+                options.save(QuestionOption.builder()
+                        .question(question)
+                        .optionKey(optionKey)
+                        .optionText(option.value())
+                        .correct(option.correct())
+                        .critical(option.critical())
+                        .build());
+                savedOptions.add(new CreatedOption(optionKey, option.value(), option.correct(), option.critical()));
+            }
+            result.add(new CreatedQuestion(
+                    question.getId(), question.getQuestionText(), question.getSourceType(), savedOptions));
+        }
+        review.moveTo(ReviewStep.QUESTION_SELECT);
+        return List.copyOf(result);
+    }
+
+    private String formatTermsEvidence(QuestionDraftOutput.TermsEvidence evidence) {
+        var reference = new StringBuilder("[약관 근거] ").append(evidence.number());
+        if (evidence.title() != null && !evidence.title().isBlank()) {
+            reference.append(" ").append(evidence.title());
+        }
+        if (evidence.paragraph() != null && !evidence.paragraph().isBlank()) {
+            reference.append(" ").append(evidence.paragraph());
+        }
+        if (evidence.subparagraph() != null && !evidence.subparagraph().isBlank()) {
+            reference.append(" ").append(evidence.subparagraph());
+        }
+        return reference.append("\n").append(evidence.quote().text()).toString();
+    }
+
+    private void release(Long memberId, Long reviewId, Throwable failure) {
+        boolean interrupted = Thread.interrupted();
+        try {
+            transaction.executeWithoutResult(status -> {
+                Review review = lock(memberId, reviewId);
+                if (review.isAnalyzing()) {
+                    review.moveTo(ReviewStep.DOC_UPLOAD);
+                }
+            });
+        } catch (RuntimeException recoveryFailure) {
+            if (failure != null) {
+                recoveryFailure.addSuppressed(failure);
+            }
+            throw recoveryFailure;
+        } finally {
+            if (interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private Review lock(Long memberId, Long reviewId) {
+        return reviews.lockOwnedForAnalysis(reviewId, memberId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
+    private String key(Long reviewId, DocumentType type) {
+        return documents
+                .findTopByReviewIdAndDocumentTypeOrderByVersionDesc(reviewId, type)
+                .orElseThrow(() -> new BusinessException(ErrorCode.REQUIRED_DOCUMENT_MISSING))
+                .getS3Path();
+    }
+
+    private Duration remaining(long started) {
+        long nanos = totalTimeout.toNanos() - (System.nanoTime() - started);
+        if (nanos <= 0 || Thread.currentThread().isInterrupted()) {
+            throw new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", "ANALYSIS_DEADLINE_EXCEEDED"));
+        }
+        return Duration.ofNanos(Math.min(nanos, requestTimeout.toNanos()));
+    }
+
+    public record Result(ProductAnalysis productAnalysis, List<CreatedQuestion> questions) {
+        public Result {
+            questions = List.copyOf(questions);
+        }
+    }
+
+    public record CreatedQuestion(
+            Long questionId, String questionText, QuestionSourceType sourceType, List<CreatedOption> options) {
+        public CreatedQuestion {
+            options = List.copyOf(options);
+        }
+    }
+
+    public record CreatedOption(String optionKey, String optionText, boolean correct, boolean critical) {}
+
+    private record DocumentKeys(String terms, String productGuide) {}
+}

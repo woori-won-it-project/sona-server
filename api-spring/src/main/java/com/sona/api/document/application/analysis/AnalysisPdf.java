@@ -1,0 +1,115 @@
+package com.sona.api.document.application.analysis;
+
+import com.sona.api.document.application.DocumentStorage;
+import com.sona.api.document.application.DocumentUploadValidator;
+import com.sona.api.global.error.BusinessException;
+import com.sona.api.global.error.ErrorCode;
+import com.sona.api.global.openai.ResponsesClient.Pdf;
+import java.io.IOException;
+import java.io.StringWriter;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.io.IOUtils;
+import org.apache.pdfbox.io.RandomAccessReadBuffer;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.PDPage;
+import org.apache.pdfbox.text.PDFTextStripper;
+
+final class AnalysisPdf implements AutoCloseable {
+    private final PDDocument source;
+    private final byte[] bytes;
+
+    private AnalysisPdf(PDDocument source, byte[] bytes) {
+        this.source = source;
+        this.bytes = bytes;
+    }
+
+    static AnalysisPdf open(DocumentStorage storage, String key, Runnable checkDeadline) throws IOException {
+        checkDeadline.run();
+        byte[] bytes;
+        try (var input = storage.get(key).orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR))) {
+            checkDeadline.run();
+            bytes = input.readNBytes(DocumentUploadValidator.MAX_FILE_SIZE + 1);
+        }
+        checkDeadline.run();
+        if (bytes.length > DocumentUploadValidator.MAX_FILE_SIZE) {
+            throw unsupportedTextPdf();
+        }
+        return load(bytes);
+    }
+
+    static AnalysisPdf open(Pdf original) {
+        return load(original.bytes());
+    }
+
+    private static AnalysisPdf load(byte[] bytes) {
+        try {
+            var document = Loader.loadPDF(new RandomAccessReadBuffer(bytes), IOUtils.createTempFileOnlyStreamCache());
+            if (document.getNumberOfPages() == 0) {
+                document.close();
+                throw unsupportedTextPdf();
+            }
+            return new AnalysisPdf(document, bytes);
+        } catch (IOException failure) {
+            throw unsupportedTextPdf();
+        }
+    }
+
+    Pdf original(String filename) {
+        return new Pdf(filename, bytes);
+    }
+
+    List<String> readPages(Runnable checkDeadline) throws IOException {
+        checkDeadline.run();
+        if (!source.getCurrentAccessPermission().canExtractContent()) {
+            throw unsupportedTextPdf();
+        }
+        var stripper = new PageTextStripper(source.getNumberOfPages(), checkDeadline);
+        stripper.writeText(source, stripper.buffer);
+        if (stripper.pages.stream().noneMatch(page -> page.codePoints().anyMatch(Character::isLetterOrDigit))) {
+            throw unsupportedTextPdf();
+        }
+        return List.copyOf(stripper.pages);
+    }
+
+    @Override
+    public void close() throws IOException {
+        source.close();
+    }
+
+    private static BusinessException unsupportedTextPdf() {
+        return new BusinessException(
+                ErrorCode.INTERNAL_ERROR,
+                Map.of("reason", "TEXT_PDF_REQUIRED", "message", "텍스트를 추출할 수 있는 PDF 문서를 등록해 주세요."));
+    }
+
+    private static final class PageTextStripper extends PDFTextStripper {
+        private final List<String> pages;
+        private final StringWriter buffer = new StringWriter();
+        private final Runnable checkDeadline;
+
+        private PageTextStripper(int pageCount, Runnable checkDeadline) {
+            pages = new ArrayList<>(Collections.nCopies(pageCount, ""));
+            this.checkDeadline = checkDeadline;
+            setLineSeparator("\n");
+            setSortByPosition(true);
+            setShouldSeparateByBeads(false);
+        }
+
+        @Override
+        public void processPage(PDPage page) throws IOException {
+            checkDeadline.run();
+            super.processPage(page);
+        }
+
+        @Override
+        protected void writePage() throws IOException {
+            super.writePage();
+            pages.set(getCurrentPageNo() - 1, buffer.toString().strip());
+            buffer.getBuffer().setLength(0);
+        }
+    }
+}

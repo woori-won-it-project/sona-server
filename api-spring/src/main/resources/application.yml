@@ -50,6 +50,14 @@ sona:
     dimensions: 1536        # db/migration/V1__init.sql 의 vector(1536)과 맞출 것
     api-key: ${OPENAI_API_KEY:}
 
+  dispute-search:
+    base-candidate-chunks: 50
+    decision-candidate-chunks: 50
+    vector-weight: 0.7
+    keyword-weight: 0.3
+    base-limit: 14
+    decision-limit: 6
+
 management:
   endpoints:
     web:

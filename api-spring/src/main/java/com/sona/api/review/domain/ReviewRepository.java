@@ -1,16 +1,21 @@
 package com.sona.api.review.domain;
 
 import com.sona.api.document.domain.DocumentType;
+import jakarta.persistence.LockModeType;
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 public interface ReviewRepository extends JpaRepository<Review, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select r from Review r where r.id = :reviewId and r.member.id = :memberId")
+    Optional<Review> lockOwnedForAnalysis(@Param("reviewId") Long reviewId, @Param("memberId") Long memberId);
 
     @Query("""
             select r.id as reviewId, guide.originalFilename as filename, r.status as status,
