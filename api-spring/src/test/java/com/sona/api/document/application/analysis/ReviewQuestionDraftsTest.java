@@ -20,7 +20,8 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ReviewQuestionDraftsTest {
-    private final ReviewQuestionDrafts drafts = new ReviewQuestionDrafts(new ObjectMapper(), QuestionLimits.DEFAULT);
+    private final ReviewQuestionDrafts drafts =
+            new ReviewQuestionDrafts(new ObjectMapper(), QuestionLimits.DEFAULT, false);
 
     @Test
     void preparesTheSecondOriginalFileRequestAndValidatesTheStubResponse() throws Exception {
@@ -90,6 +91,31 @@ class ReviewQuestionDraftsTest {
         var guide = result.getFirst().productGuideEvidence().getFirst();
         assertThat(guide.text()).isEqualTo("Pay after proof.");
         assertThat(guide.startPage()).isEqualTo(2);
+    }
+
+    @Test
+    void usesTextWithOriginalPageNumbersForCompactGeneration() throws Exception {
+        var compact = new ReviewQuestionDrafts(new ObjectMapper(), QuestionLimits.DEFAULT, true);
+        var documents = documents();
+        var sources = new DraftCitationSources(
+                List.of("Terms introduction.", "Claim requires proof.", "Exceptions apply.", "Unrelated appendix."),
+                List.of("Pay after proof."));
+        var request = compact.request(
+                "stub-model", Duration.ofSeconds(2), documents, null, new DisputeCitationSources(List.of()), sources);
+
+        assertThat(request.content()).hasSize(2);
+        assertThat(((Text) request.content().getFirst()).text())
+                .contains(
+                        "[TERMS PDF physical page 2]\nClaim requires proof.",
+                        "[TERMS PDF physical page 3]\nExceptions apply.")
+                .doesNotContain("Unrelated appendix.");
+        assertThat(((Pdf) request.content().getLast()).bytes())
+                .isEqualTo(documents.productGuide().bytes());
+        assertThat(request.instructions()).contains("1-based");
+        var unrelated = new DraftCitationSources(List.of("Cover", "Claims"), List.of("Nothing in common."));
+        var fallback = compact.request(
+                "stub-model", Duration.ofSeconds(2), documents, null, new DisputeCitationSources(List.of()), unrelated);
+        assertThat(fallback.content()).hasSize(3);
     }
 
     @Test

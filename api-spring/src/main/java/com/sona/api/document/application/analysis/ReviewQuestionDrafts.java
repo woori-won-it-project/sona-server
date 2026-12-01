@@ -19,11 +19,15 @@ import java.util.function.UnaryOperator;
 final class ReviewQuestionDrafts {
     private final QuestionDraftOutput output;
     private final QuestionLimits limits;
+    private final boolean compactInput;
     private final String instructions = AnalysisPrompt.read("review_question_drafts_v12.md");
+    private final String compactInstructions;
 
-    ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits) {
+    ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits, boolean compactInput) {
         this.output = new QuestionDraftOutput(mapper);
         this.limits = limits;
+        this.compactInput = compactInput;
+        this.compactInstructions = compactInput ? AnalysisPrompt.read("review_question_terms_context_v1.md") : "";
     }
 
     Request request(
@@ -50,10 +54,20 @@ final class ReviewQuestionDrafts {
                                 limits.total(),
                                 product,
                                 caseSources.catalog());
+        String text = context + sources.catalog();
+        String selectedTerms = compactInput
+                ? QuestionTermsContext.select(
+                        sources.termsPages(),
+                        sources.guidePages(),
+                        analysis == null ? List.of() : analysis.searchTermCandidates())
+                : "";
+        var content = selectedTerms.isEmpty()
+                ? List.<Content>of(new Text(text), documents.terms(), documents.productGuide())
+                : List.<Content>of(new Text(text + selectedTerms), documents.productGuide());
         return new Request(
                 model,
-                instructions,
-                List.<Content>of(new Text(context + sources.catalog()), documents.terms(), documents.productGuide()),
+                selectedTerms.isEmpty() ? instructions : instructions + "\n\n" + compactInstructions,
+                content,
                 "review_question_drafts",
                 output.schema(),
                 timeout);

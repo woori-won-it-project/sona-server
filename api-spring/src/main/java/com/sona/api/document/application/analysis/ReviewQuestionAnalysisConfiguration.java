@@ -41,6 +41,8 @@ class ReviewQuestionAnalysisConfiguration {
                 environment.getProperty("sona.question.analysis.request-timeout-seconds", Integer.class, 90));
         var totalTimeout = Duration.ofSeconds(
                 environment.getProperty("sona.question.analysis.total-timeout-seconds", Integer.class, 240));
+        boolean compactInput =
+                environment.getProperty("sona.question.analysis.compact-generation-input", Boolean.class, false);
         var analyzer = new ReviewProductAnalyzer(
                 storage, client, mapper, new ReviewProductAnalyzer.Settings(model, timeout, totalTimeout));
         return new ReviewQuestionAnalysisService(
@@ -57,6 +59,7 @@ class ReviewQuestionAnalysisConfiguration {
                 mapper,
                 model,
                 timeout,
-                totalTimeout);
+                totalTimeout,
+                compactInput);
     }
 }

@@ -72,14 +72,15 @@ public final class ReviewQuestionAnalysisService {
             ObjectMapper mapper,
             String model,
             Duration requestTimeout,
-            Duration totalTimeout) {
+            Duration totalTimeout,
+            boolean compactInput) {
         this.reviews = reviews;
         this.documents = documents;
         this.analyzer = analyzer;
         this.storage = storage;
         this.client = client;
         this.disputeSearch = disputeSearch;
-        this.drafts = new ReviewQuestionDrafts(mapper, QuestionLimits.DEFAULT);
+        this.drafts = new ReviewQuestionDrafts(mapper, QuestionLimits.DEFAULT, compactInput);
         this.questions = questions;
         this.evidences = evidences;
         this.options = options;
@@ -97,21 +98,44 @@ public final class ReviewQuestionAnalysisService {
         }
         long started = System.nanoTime();
         DocumentKeys keys = transaction.execute(status -> reserve(memberId, reviewId));
+        Map<String, Long> timings = new LinkedHashMap<>();
+        long stageStarted = finishStage(timings, "RESERVATION", started);
         boolean persisted = false;
         Throwable failure = null;
         String stage = "PRODUCT_ANALYSIS";
         try {
             ProductAnalysis product = analyzer.analyze(keys.terms(), keys.productGuide());
+            stageStarted = finishStage(timings, stage, stageStarted);
             stage = "DISPUTE_SEARCH";
             List<DisputeHit> hits = search(product, started);
             log.info("Review dispute search: reviewId={}, selectedCases={}", reviewId, hits.size());
             var caseSources = new DisputeCitationSources(hits);
+            stageStarted = finishStage(timings, stage, stageStarted);
             stage = "DOCUMENT_READ";
             ReviewPdfDocuments pdfs =
                     ReviewPdfDocuments.read(storage, keys.terms(), keys.productGuide(), () -> remaining(started));
             var sources = drafts.readCitationSources(pdfs, () -> remaining(started));
+            stageStarted = finishStage(timings, stage, stageStarted);
             stage = "QUESTION_GENERATION";
             var request = drafts.request(model, remaining(started), pdfs, product, caseSources, sources);
+            var pdfsInRequest = request.content().stream()
+                    .filter(ResponsesClient.Pdf.class::isInstance)
+                    .map(ResponsesClient.Pdf.class::cast)
+                    .toList();
+            long pdfBytes =
+                    pdfsInRequest.stream().mapToLong(pdf -> pdf.bytes().length).sum();
+            long textChars = request.content().stream()
+                    .filter(ResponsesClient.Text.class::isInstance)
+                    .map(ResponsesClient.Text.class::cast)
+                    .mapToLong(text -> text.text().length())
+                    .sum();
+            log.info(
+                    "Review analysis generation input: reviewId={}, mode={}, pdfBytes={}, textChars={}",
+                    reviewId,
+                    pdfsInRequest.size() == 1 ? "COMPACT" : "FULL",
+                    pdfBytes,
+                    textChars);
+            stageStarted = finishStage(timings, "QUESTION_INPUT", stageStarted);
             var response = client.respond(request);
             if (!(response instanceof Completed completed)) {
                 Map<String, Object> details = switch (response) {
@@ -124,12 +148,14 @@ public final class ReviewQuestionAnalysisService {
                 };
                 throw new BusinessException(ErrorCode.AI_CALL_FAILED, details);
             }
+            stageStarted = finishStage(timings, stage, stageStarted);
             stage = "EVIDENCE_VALIDATION";
             List<Draft> generated = drafts.validate(completed.json(), caseSources, sources, () -> remaining(started));
             if (generated.isEmpty()) {
                 throw new BusinessException(
                         ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
             }
+            stageStarted = finishStage(timings, stage, stageStarted);
             stage = "QUESTION_SAVE";
             List<CreatedQuestion> saved = transaction.execute(status -> persist(memberId, reviewId, generated));
             persisted = true;
@@ -163,10 +189,31 @@ public final class ReviewQuestionAnalysisService {
             diagnosed.initCause(exception);
             throw diagnosed;
         } finally {
-            if (!persisted) {
-                release(memberId, reviewId, failure);
+            long completed = finishStage(timings, stage, stageStarted);
+            try {
+                if (!persisted) {
+                    release(memberId, reviewId, failure);
+                    finishStage(timings, "RECOVERY", completed);
+                }
+            } finally {
+                log.info(
+                        "Review analysis timing: reviewId={}, saved={}, totalMs={}, stagesMs={}",
+                        reviewId,
+                        persisted,
+                        elapsedMillis(started, System.nanoTime()),
+                        timings);
             }
         }
+    }
+
+    private long finishStage(Map<String, Long> timings, String stage, long before) {
+        long now = System.nanoTime();
+        timings.put(stage, elapsedMillis(before, now));
+        return now;
+    }
+
+    private long elapsedMillis(long start, long end) {
+        return Duration.ofNanos(end - start).toMillis();
     }
 
     private List<DisputeHit> search(ProductAnalysis product, long started) {

@@ -202,7 +202,8 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 Duration.ofSeconds(2),
-                Duration.ofSeconds(15));
+                Duration.ofSeconds(15),
+                false);
 
         var result = workflow.analyze(1L, id);
 
