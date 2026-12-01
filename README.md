@@ -147,6 +147,7 @@ dump 만들기(데이터 담당자 전용): `db-dump.ps1` / `db-dump.sh`. 지식
 스키마는 `api-spring/src/main/resources/db/migration` 의 SQL 파일이 기준입니다. 앱이 시작될 때 아직 적용되지 않은 파일만 순서대로 적용하고, 적용 이력은 DB 의 `flyway_schema_history` 테이블에 남습니다. `git pull` 후 앱을 실행하기만 하면 되고, DB 를 다시 만들 필요가 없습니다.
 
 - 새 파일 이름: `V{yyyyMMddHHmm}__설명.sql` (예: `V202612011430__add_reviews_memo.sql`). 시각을 버전으로 써서 여러 명이 동시에 만들어도 겹치지 않게 합니다.
+- 머지 순서가 버전 순서와 달라도 됩니다. 이미 적용된 것보다 낮은 버전 파일은 다음 시작 때 이어서 적용됩니다 (`out-of-order`).
 - **머지된 파일은 수정하지 않습니다.** 고칠 것이 있으면 새 파일을 추가합니다. (이미 적용된 파일이 바뀌면 앱이 시작되지 않습니다)
 - 서비스 테이블을 바꾸면 mock 프로필용 `mock/schema.sql` 도 같이 바꿉니다.
 - `V1__init.sql`, `V2__personas_panel.sql` 은 Flyway 도입 전 구조와 페르소나 81명입니다. 공용 DB(개발·운영)는 이미 이 상태라 버전 2 로 baseline 만 찍히고 그 뒤 파일부터 적용됩니다.
