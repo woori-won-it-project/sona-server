@@ -5,6 +5,7 @@ import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.domain.DocumentType;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import com.sona.api.global.llm.LlmMetrics;
 import com.sona.api.global.openai.OpenAiResponsesClient;
 import com.sona.api.global.openai.ResponsesClient;
 import java.io.IOException;
@@ -27,6 +28,7 @@ class ManualQuestionValidationConfiguration {
             Environment environment,
             ObjectProvider<DocumentStorage> storageProvider,
             ObjectProvider<ResponsesClient> clientProvider,
+            ObjectProvider<LlmMetrics> metrics,
             ObjectMapper mapper)
             throws IOException {
         if (environment.matchesProfiles("mock | test")) {
@@ -50,7 +52,8 @@ class ManualQuestionValidationConfiguration {
                         ErrorCode.AI_CALL_FAILED, java.util.Map.of("reason", "MANUAL_QUESTION_AI_UNAVAILABLE"));
             };
         }
-        var client = clientProvider.getIfAvailable(() -> new OpenAiResponsesClient(mapper, environment));
+        var client = clientProvider.getIfAvailable(
+                () -> new OpenAiResponsesClient(mapper, environment, metrics.getIfAvailable()));
         return new PdfManualQuestionOptionGenerator(
                 storage, client, mapper, model, requestTimeout(environment, "options"));
     }

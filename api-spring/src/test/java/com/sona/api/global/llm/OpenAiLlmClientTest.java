@@ -66,7 +66,7 @@ class OpenAiLlmClientTest {
 
     @Test
     void 키가_없으면_시작하지_않는다() {
-        assertThatThrownBy(() -> new OpenAiLlmClient("", "gpt-6-luna"))
+        assertThatThrownBy(() -> new OpenAiLlmClient("", "gpt-6-luna", null))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("OPENAI_API_KEY");
     }

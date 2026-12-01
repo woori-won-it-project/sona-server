@@ -2,6 +2,7 @@ package com.sona.api.global.config;
 
 import com.sona.api.global.auth.CsrfTokenService;
 import com.sona.api.global.auth.LoginMemberArgumentResolver;
+import com.sona.api.global.logging.RequestIdFilter;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
@@ -49,6 +50,8 @@ public class WebConfig implements WebMvcConfigurer {
         config.setAllowCredentials(!mock);
         config.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(mock ? List.of("*") : List.of(HttpHeaders.CONTENT_TYPE, CsrfTokenService.HEADER));
+        // 프론트가 오류를 알릴 때 요청 ID 를 읽을 수 있게
+        config.setExposedHeaders(List.of(RequestIdFilter.HEADER));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
         var registration = new FilterRegistrationBean<>(new CorsFilter(source));

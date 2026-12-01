@@ -7,6 +7,8 @@ import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
 import com.openai.models.chat.completions.StructuredChatCompletion;
 import com.openai.models.chat.completions.StructuredChatCompletionCreateParams;
+import com.openai.models.completions.CompletionUsage;
+import java.time.Duration;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -32,13 +34,18 @@ public class OpenAiLlmClient implements LlmClient {
 
     private final OpenAIClient client;
     private final String model;
+    private final LlmMetrics metrics;
 
-    public OpenAiLlmClient(@Value("${sona.llm.api-key:}") String apiKey, @Value("${sona.llm.model}") String model) {
+    public OpenAiLlmClient(
+            @Value("${sona.llm.api-key:}") String apiKey,
+            @Value("${sona.llm.model}") String model,
+            LlmMetrics metrics) {
         if (apiKey == null || apiKey.isBlank()) {
             throw new IllegalStateException("sona.llm.provider=openai 인데 OPENAI_API_KEY 가 비어 있습니다.");
         }
         this.client = OpenAIOkHttpClient.builder().apiKey(apiKey).maxRetries(3).build();
         this.model = model;
+        this.metrics = metrics;
     }
 
     @Override
@@ -46,8 +53,12 @@ public class OpenAiLlmClient implements LlmClient {
         StructuredChatCompletionCreateParams<T> params = params(model, prompt, outputType, deepThinking, maxTokens);
 
         long started = System.currentTimeMillis();
+        String outcome = LlmMetrics.FAILURE;
+        CompletionUsage usage = null;
         try {
-            StructuredChatCompletion.Choice<T> choice = client.chat().completions().create(params).choices().stream()
+            StructuredChatCompletion<T> completion = client.chat().completions().create(params);
+            usage = completion.usage().orElse(null); // 응답이 잘리거나 거절돼도 쓴 토큰은 비용에 넣는다
+            StructuredChatCompletion.Choice<T> choice = completion.choices().stream()
                     .findFirst()
                     .orElseThrow(() -> new LlmCallException(purpose + ": 응답이 없습니다."));
             if (choice.message().refusal().isPresent()) {
@@ -58,11 +69,21 @@ public class OpenAiLlmClient implements LlmClient {
             }
             T result = choice.message().content().orElseThrow(() -> new LlmCallException(purpose + ": 응답에 글이 없습니다."));
             log.info("LLM 호출 완료 purpose={} model={} {}ms", purpose, model, System.currentTimeMillis() - started);
+            outcome = LlmMetrics.SUCCESS;
             return result;
         } catch (LlmCallException e) {
             throw e;
         } catch (RuntimeException e) {
             throw new LlmCallException(purpose + ": LLM 호출 실패", e);
+        } finally {
+            metrics.record(
+                    "openai",
+                    model,
+                    purpose,
+                    outcome,
+                    Duration.ofMillis(System.currentTimeMillis() - started),
+                    usage == null ? 0 : usage.promptTokens(),
+                    usage == null ? 0 : usage.completionTokens());
         }
     }
 

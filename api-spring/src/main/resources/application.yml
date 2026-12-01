@@ -45,6 +45,9 @@ sona:
     provider: ${LLM_PROVIDER:mock}
     model: ${LLM_MODEL:gpt-6-luna}
     api-key: ${OPENAI_API_KEY:}
+    # 모델별 단가 (USD / 100만 토큰) → sona.llm.cost.usd 메트릭. 설정 없는 모델은 0 으로 계산
+    # 예) gpt-6-luna: { input: <입력 단가>, output: <출력 단가> }  (OpenAI 가격표 값을 넣는다)
+    pricing: {}
   # 문서 분석·검증 문항 AI (OpenAI Responses API, 키는 OPENAI_API_KEY). 모델이나 키가 비면 앱은 뜨고 해당 기능 요청만 AI_CALL_FAILED
   question:
     analysis:
@@ -68,4 +71,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,prometheus   # 운영 외부 노출은 CloudFront 에서 /actuator/health 만 허용
+  metrics:
+    tags:
+      application: sona-api   # 모든 메트릭 공통 태그

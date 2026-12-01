@@ -6,6 +6,7 @@ import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.domain.DocumentRepository;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import com.sona.api.global.llm.LlmMetrics;
 import com.sona.api.global.openai.OpenAiResponsesClient;
 import com.sona.api.question.domain.QuestionEvidenceRepository;
 import com.sona.api.question.domain.QuestionOptionRepository;
@@ -14,6 +15,7 @@ import com.sona.api.review.domain.ReviewRepository;
 import java.time.Duration;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
@@ -41,7 +43,8 @@ class ReviewQuestionAnalysisConfiguration {
             QuestionOptionRepository options,
             ObjectMapper mapper,
             Environment environment,
-            PlatformTransactionManager transactions) {
+            PlatformTransactionManager transactions,
+            ObjectProvider<LlmMetrics> metrics) {
         // application.yml 에 빈 기본값이 있어 getProperty(이름, 기본값) 의 기본값이 쓰이지 않으므로 빈 값을 직접 건너뛴다
         var model = firstNonBlank(
                 environment.getProperty("sona.question.analysis.model", ""),
@@ -54,7 +57,7 @@ class ReviewQuestionAnalysisConfiguration {
                 throw new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", UNAVAILABLE_REASON));
             };
         }
-        var client = new OpenAiResponsesClient(mapper, environment);
+        var client = new OpenAiResponsesClient(mapper, environment, metrics.getIfAvailable());
         var timeout = configuredTimeout(environment, "sona.question.analysis.request-timeout-seconds");
         var totalTimeout = configuredTimeout(environment, "sona.question.analysis.total-timeout-seconds");
         boolean compactInput =

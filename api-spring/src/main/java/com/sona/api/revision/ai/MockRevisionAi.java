@@ -1,5 +1,6 @@
 package com.sona.api.revision.ai;
 
+import com.sona.api.global.llm.LlmMetrics;
 import com.sona.api.revision.domain.ChangeType;
 import java.util.ArrayList;
 import java.util.List;
@@ -14,8 +15,15 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "sona.llm.provider", havingValue = "mock", matchIfMissing = true)
 public class MockRevisionAi implements RevisionAi {
 
+    private final LlmMetrics metrics;
+
+    public MockRevisionAi(LlmMetrics metrics) {
+        this.metrics = metrics;
+    }
+
     @Override
     public Draft suggest(RevisionInput in, List<String> problems) {
+        metrics.recordMock("revision_suggest");
         String text = in.original();
         List<String> changes = new ArrayList<>();
         ChangeType type = ChangeType.REWORD;

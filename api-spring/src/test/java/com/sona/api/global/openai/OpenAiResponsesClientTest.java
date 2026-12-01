@@ -7,7 +7,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.global.llm.LlmMetrics;
 import com.sona.api.global.openai.ResponsesClient.*;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.io.ByteArrayOutputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -20,6 +22,7 @@ import java.util.concurrent.Flow;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.mock.env.MockEnvironment;
 
 class OpenAiResponsesClientTest {
     private final ObjectMapper mapper = new ObjectMapper();
@@ -121,6 +124,36 @@ class OpenAiResponsesClientTest {
     }
 
     @SuppressWarnings("unchecked")
+    @Test
+    void recordsCallAndTokenMetricsWithSchemaNameAsPrompt() {
+        var registry = new SimpleMeterRegistry();
+        var metered = new OpenAiResponsesClient(
+                mapper, transport, "test-key", new LlmMetrics(registry, new MockEnvironment()));
+        response(200, """
+                {"status":"completed","usage":{"input_tokens":120,"output_tokens":30},
+                 "output":[{"type":"message","role":"assistant","status":"completed",
+                   "content":[{"type":"output_text","text":"{}"}]}]}
+                """);
+
+        assertThat(metered.respond(request)).isEqualTo(new Completed("{}"));
+
+        assertThat(registry.get("sona.llm.calls")
+                        .tags("provider", "openai", "model", "test-model", "prompt", "clauses", "outcome", "success")
+                        .timer()
+                        .count())
+                .isEqualTo(1);
+        assertThat(registry.get("sona.llm.tokens")
+                        .tags("type", "input")
+                        .counter()
+                        .count())
+                .isEqualTo(120);
+        assertThat(registry.get("sona.llm.tokens")
+                        .tags("type", "output")
+                        .counter()
+                        .count())
+                .isEqualTo(30);
+    }
+
     private void response(int statusCode, String body) {
         HttpResponse<String> response = mock(HttpResponse.class);
         when(response.statusCode()).thenReturn(statusCode);
