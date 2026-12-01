@@ -276,6 +276,7 @@ LIMIT 50;
 | 2026-12-01 | Flyway `out-of-order: true` (이슈 #60) | 타임스탬프 버전이라 먼저 만든 파일이 늦게 머지되면 "적용된 것보다 낮은 버전"이 되어 공용 서버에서 앱이 시작되지 않음 |
 | 2026-12-01 | 모니터링: actuator 는 8080 에 health·prometheus 만 노출, 외부는 CloudFront 에서 /actuator/health 만 통과. 운영 로그는 JSON(ECS), 요청마다 X-Request-Id. 메트릭 태그에 ID 값 금지 (이슈 #72) | 관리 포트를 나누면 ALB 헬스체크·deploy.sh 가 깨짐. Grafana Cloud(Prometheus·Loki) 수집 준비. ID 태그는 시계열 폭증 |
 | 2026-12-01 | 운영 수집기 Grafana Alloy(v1.22.0, 호스트 네트워크): 앱 메트릭 localhost:8080/actuator/prometheus·서버 메트릭·sona-prd 컨테이너 로그를 Grafana Cloud 로. 라벨은 env·app·container·service·level 만. 접속 정보는 Parameter Store monitoring.*, 없어도 앱 배포는 계속. 모든 컨테이너 로그 10MB×3 (이슈 #74) | 서버 네트워크 수치를 정확히 보려면 호스트 네트워크 필요. 모니터링 장애가 배포를 막지 않게. 로그로 디스크가 차지 않게 |
+| 2026-12-01 | 응답시간 p95 는 고정 SLO 버킷(http 25ms~30s 10개, LLM 1s~300s 9개, 실험 10s~2h 10개)으로 근사. Micrometer 기본 히스토그램은 켜지 않음 (이슈 #76) | 기본 히스토그램은 예상 시계열이 Grafana Cloud 무료 한도의 42~94%, 고정 버킷은 14~22% |
 
 ## 10. 아직 정하지 않은 것
 
