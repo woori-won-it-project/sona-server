@@ -1,0 +1,61 @@
+package com.sona.api.revision.api;
+
+import com.sona.api.experiment.api.ExperimentReportResponse.Causes;
+import com.sona.api.experiment.application.ReportCalculator.Level;
+import com.sona.api.revision.domain.ChangeType;
+import java.time.LocalDateTime;
+import java.util.List;
+
+/**
+ * 문항 하나의 수정 제안 (이슈 #56). 바꾸기 전/후 비교 표시는 프론트가 source.text 와 suggestion.text 로 계산한다.
+ *
+ * @param source 고칠 근거 문장. 설명서에서 찾지 못하면 null
+ * @param suggestion 저장된 제안. 아직 만들지 않았으면 null
+ */
+public record RevisionDetailResponse(
+        Long experimentId,
+        Long questionId,
+        int number,
+        String title,
+        String questionText,
+        String correctAnswer,
+        Level level,
+        double accuracy,
+        Causes causes,
+        int personaCount,
+        boolean warningAllowed,
+        Source source,
+        Suggestion suggestion) {
+
+    /**
+     * @param page 근거 문장이 있는 설명서 쪽. 찾지 못하면 null
+     * @param readCount 근거 문장을 읽은 사람 수. 기록이 없는 예전 실험이면 null
+     * @param before 바로 앞 문장 (참고용, 없으면 빈 글)
+     * @param after 바로 뒤 문장 (참고용, 없으면 빈 글)
+     */
+    public record Source(
+            Long documentId,
+            String filename,
+            Long version,
+            Integer page,
+            String text,
+            boolean aside,
+            Integer readCount,
+            String before,
+            String after) {}
+
+    /**
+     * @param originalText 제안을 만들 때의 원문
+     * @param text 고친 문장
+     * @param changeType 주된 수정 종류. 예전 제안이면 null
+     * @param changes 바꾼 점 한 줄씩
+     */
+    public record Suggestion(
+            Long suggestionId,
+            String originalText,
+            String text,
+            String reason,
+            ChangeType changeType,
+            List<String> changes,
+            LocalDateTime createdAt) {}
+}

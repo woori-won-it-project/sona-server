@@ -47,6 +47,8 @@ public enum ErrorCode {
     // 리포트 · 수정 제안 · 비교
     REPORT_NOT_READY(HttpStatus.CONFLICT, "실험이 끝나야 리포트를 볼 수 있어요."),
     SUGGESTION_ALREADY_EXISTS(HttpStatus.CONFLICT, "이 질문의 수정 제안이 이미 있습니다."),
+    REVISION_SOURCE_UNAVAILABLE(HttpStatus.CONFLICT, "설명서에서 이 문항의 근거 문장을 찾지 못해 수정 제안을 만들 수 없어요."),
+    REVISION_GENERATION_FAILED(HttpStatus.BAD_GATEWAY, "수정 제안을 만들지 못했어요. 잠시 뒤 다시 시도해 주세요."),
     COMPARISON_NOT_AVAILABLE(HttpStatus.CONFLICT, "재실험 결과가 있어야 비교할 수 있습니다.");
 
     private final HttpStatus status;
