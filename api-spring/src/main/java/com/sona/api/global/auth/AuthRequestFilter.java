@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.Set;
+import org.slf4j.MDC;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.server.PathContainer;
@@ -22,6 +23,7 @@ import org.springframework.web.util.pattern.PathPatternParser;
 final class AuthRequestFilter extends OncePerRequestFilter {
 
     static final String MEMBER_ID = AuthRequestFilter.class.getName() + ".memberId";
+    static final String MDC_MEMBER_ID = "memberId";
 
     private static final PathPattern API = path("/api/v1/**");
     private static final PathPattern CSRF = path("/api/v1/auth/csrf");
@@ -56,7 +58,16 @@ final class AuthRequestFilter extends OncePerRequestFilter {
             }
             return;
         }
-        chain.doFilter(request, response);
+        // 로그에는 인증된 회원의 내부 PK 만 남긴다 (사번·이름·토큰은 넣지 않는다)
+        Object memberId = request.getAttribute(MEMBER_ID);
+        if (memberId != null) {
+            MDC.put(MDC_MEMBER_ID, memberId.toString());
+        }
+        try {
+            chain.doFilter(request, response);
+        } finally {
+            MDC.remove(MDC_MEMBER_ID);
+        }
     }
 
     private void authenticate(HttpServletRequest request, HttpServletResponse response) {

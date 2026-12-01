@@ -4,11 +4,13 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.global.llm.LlmMetrics;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
@@ -21,22 +23,50 @@ public final class OpenAiResponsesClient implements ResponsesClient {
     private final ObjectMapper mapper;
     private final HttpClient transport;
     private final String apiKey;
+    private final LlmMetrics metrics; // 없으면(null) 메트릭을 남기지 않는다
 
     public OpenAiResponsesClient(ObjectMapper mapper, Environment environment) {
-        this(mapper, HttpClient.newHttpClient(), environment.getRequiredProperty("OPENAI_API_KEY"));
+        this(mapper, environment, null);
+    }
+
+    public OpenAiResponsesClient(ObjectMapper mapper, Environment environment, LlmMetrics metrics) {
+        this(mapper, HttpClient.newHttpClient(), environment.getRequiredProperty("OPENAI_API_KEY"), metrics);
     }
 
     OpenAiResponsesClient(ObjectMapper mapper, HttpClient transport, String apiKey) {
+        this(mapper, transport, apiKey, null);
+    }
+
+    OpenAiResponsesClient(ObjectMapper mapper, HttpClient transport, String apiKey, LlmMetrics metrics) {
         if (apiKey.isBlank()) {
             throw new IllegalArgumentException("OPENAI_API_KEY is empty");
         }
         this.mapper = mapper;
         this.transport = transport;
         this.apiKey = apiKey;
+        this.metrics = metrics;
     }
 
+    /** sona.llm.calls·tokens·cost.usd 를 남긴다. prompt 태그는 고정 상수인 schemaName (예: review_product_analysis) */
     @Override
     public Result respond(Request request) {
+        long started = System.nanoTime();
+        long[] tokens = new long[2]; // [input, output]
+        Result result = send(request, tokens);
+        if (metrics != null) {
+            metrics.record(
+                    "openai",
+                    request.model(),
+                    request.schemaName(),
+                    result instanceof Completed ? LlmMetrics.SUCCESS : LlmMetrics.FAILURE,
+                    Duration.ofNanos(System.nanoTime() - started),
+                    tokens[0],
+                    tokens[1]);
+        }
+        return result;
+    }
+
+    private Result send(Request request, long[] tokens) {
         var builder = HttpRequest.newBuilder(ENDPOINT)
                 .header("Authorization", "Bearer " + apiKey)
                 .header("Content-Type", "application/json")
@@ -51,6 +81,7 @@ public final class OpenAiResponsesClient implements ResponsesClient {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 return new HttpFailure(response.statusCode());
             }
+            readUsage(response.body(), tokens);
             return decode(response.body());
         } catch (TimeoutException failure) {
             pending.cancel(true);
@@ -92,6 +123,17 @@ public final class OpenAiResponsesClient implements ResponsesClient {
                 .put("strict", true)
                 .set("schema", request.schema());
         return body;
+    }
+
+    /** 응답의 usage.input_tokens·output_tokens. 응답이 잘리거나(incomplete) 거절돼도 쓴 토큰은 비용에 넣는다 */
+    private void readUsage(String body, long[] tokens) {
+        try {
+            JsonNode usage = mapper.readTree(body).path("usage");
+            tokens[0] = usage.path("input_tokens").asLong(0);
+            tokens[1] = usage.path("output_tokens").asLong(0);
+        } catch (JsonProcessingException ignored) {
+            // 응답 해석 실패는 decode 가 INVALID_RESPONSE 로 알린다
+        }
     }
 
     private Result decode(String body) {

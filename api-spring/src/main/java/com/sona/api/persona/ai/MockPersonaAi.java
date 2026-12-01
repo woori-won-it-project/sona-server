@@ -1,5 +1,6 @@
 package com.sona.api.persona.ai;
 
+import com.sona.api.global.llm.LlmMetrics;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -14,10 +15,17 @@ import org.springframework.stereotype.Component;
 @ConditionalOnProperty(name = "sona.llm.provider", havingValue = "mock", matchIfMissing = true)
 public class MockPersonaAi implements PersonaAi {
 
+    private final LlmMetrics metrics;
+
+    public MockPersonaAi(LlmMetrics metrics) {
+        this.metrics = metrics;
+    }
+
     private static final List<String> SAMPLE_TERMS = List.of("암 주요치료", "호르몬 관련 치료제", "보험요율", "해약환급금", "갱신형");
 
     @Override
     public List<GeneratedOptions> generateOptions(String guideText, List<QuestionBrief> questions) {
+        metrics.recordMock("question_options");
         List<GeneratedOptions> out = new ArrayList<>();
         for (QuestionBrief q : questions) {
             List<String> phrases = Arrays.stream(q.questionText().split("\\s+"))
@@ -36,23 +44,27 @@ public class MockPersonaAi implements PersonaAi {
 
     @Override
     public List<String> extractHardTerms(String guideText) {
+        metrics.recordMock("guide_hard_terms");
         return SAMPLE_TERMS.stream().filter(guideText::contains).toList();
     }
 
     @Override
     public String agentTalk(String guideText) {
+        metrics.recordMock("persona_agent_talk");
         String first = guideText.lines().findFirst().orElse("");
         return first + " 자세한 조건은 약관에 있어요.";
     }
 
     @Override
     public Memo writeMemo(String personaCard, String pathName, String seenText, int memoBudget) {
+        metrics.recordMock("persona_read");
         List<String> lines = seenText.lines().filter(l -> !l.isBlank()).limit(5).toList();
         return new Memo("(모의 응답) " + pathName, lines);
     }
 
     @Override
     public List<PersonaAnswer> answer(String personaCard, String memo, List<QuestionWithOptions> questions) {
+        metrics.recordMock("persona_answer");
         return questions.stream()
                 .map(q -> {
                     int pick = (int)

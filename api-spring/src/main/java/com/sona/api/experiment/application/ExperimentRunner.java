@@ -15,6 +15,10 @@ import com.sona.api.persona.domain.InfoPath;
 import com.sona.api.persona.engine.ContentUnit;
 import com.sona.api.persona.engine.PersonaReader;
 import com.sona.api.persona.engine.ReadResult;
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -46,12 +50,31 @@ public class ExperimentRunner {
     private final ExperimentSteps steps;
     private final PersonaAi ai;
     private final Executor personaExecutor;
+    // 메트릭: 태그에 실험 ID 를 넣지 않는다 (시계열 폭증 방지). 시작 전부터 0 으로 보이게 미리 등록
+    private final Counter started;
+    private final Timer succeeded;
+    private final Timer failed;
 
     public ExperimentRunner(
-            ExperimentSteps steps, PersonaAi ai, @Qualifier("personaExecutor") Executor personaExecutor) {
+            ExperimentSteps steps,
+            PersonaAi ai,
+            @Qualifier("personaExecutor") Executor personaExecutor,
+            MeterRegistry registry) {
         this.steps = steps;
         this.ai = ai;
         this.personaExecutor = personaExecutor;
+        this.started = Counter.builder("sona.experiment.started")
+                .description("시작한 실험 수")
+                .register(registry);
+        this.succeeded = runs(registry, "success");
+        this.failed = runs(registry, "failure");
+    }
+
+    private static Timer runs(MeterRegistry registry, String outcome) {
+        return Timer.builder("sona.experiment.runs")
+                .description("실험 실행 시간과 결과")
+                .tag("outcome", outcome)
+                .register(registry);
     }
 
     @Async("experimentExecutor")
@@ -61,6 +84,8 @@ public class ExperimentRunner {
     }
 
     public void run(long experimentId) {
+        started.increment();
+        long startedAt = System.nanoTime();
         try {
             RunPlan plan = steps.prepare(experimentId);
             List<Long> questionIds =
@@ -92,12 +117,14 @@ public class ExperimentRunner {
             CompletableFuture.allOf(jobs.toArray(new CompletableFuture[0])).join();
 
             steps.complete(experimentId);
+            succeeded.record(Duration.ofNanos(System.nanoTime() - startedAt));
             log.info(
                     "실험 완료 experimentId={} personas={} questions={}",
                     experimentId,
                     plan.personas().size(),
                     questionIds.size());
         } catch (RuntimeException e) {
+            failed.record(Duration.ofNanos(System.nanoTime() - startedAt));
             log.error("실험 실패 experimentId={}", experimentId, e);
             steps.fail(experimentId);
         }
