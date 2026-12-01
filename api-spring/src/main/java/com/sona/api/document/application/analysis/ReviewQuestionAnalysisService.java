@@ -39,7 +39,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
-public final class ReviewQuestionAnalysisService {
+public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalysis {
     private static final Logger log = LoggerFactory.getLogger(ReviewQuestionAnalysisService.class);
     private static final Duration SEARCH_RETRY_MIN_REMAINING = Duration.ofSeconds(85);
     private static final List<String> OPTION_KEYS = List.of("A", "B", "C");
@@ -93,6 +93,7 @@ public final class ReviewQuestionAnalysisService {
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
+    @Override
     public Result analyze(Long memberId, Long reviewId) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Review analysis must run outside a transaction");
