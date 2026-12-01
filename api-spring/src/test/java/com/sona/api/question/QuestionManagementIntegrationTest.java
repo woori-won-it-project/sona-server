@@ -2,6 +2,7 @@ package com.sona.api.question;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.aMapWithSize;
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -471,6 +472,20 @@ class QuestionManagementIntegrationTest {
         assertThat(jdbc.queryForObject("select question_text from questions where review_id = ?", String.class, review))
                 .isEqualTo(TYPED);
         verify(validator).validate(TYPED, "fixture-only-v1");
+    }
+
+    @Test
+    void documentsManualQuestionWritesWithoutQueryParameters() throws Exception {
+        String createParameters = "$.paths['" + LIST + "'].post.parameters";
+        String updateParameters = "$.paths['" + ITEM + "'].patch.parameters";
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(
+                        jsonPath(createParameters + "[?(@.in == 'path')].name").value(contains("reviewId")))
+                .andExpect(
+                        jsonPath(updateParameters + "[?(@.in == 'path')].name").value(contains("questionId")))
+                .andExpect(jsonPath(createParameters + "[?(@.in == 'query')]").isEmpty())
+                .andExpect(jsonPath(updateParameters + "[?(@.in == 'query')]").isEmpty());
     }
 
     @Test
