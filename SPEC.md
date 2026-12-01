@@ -275,6 +275,7 @@ LIMIT 50;
 | 2026-12-01 | 운영 배포는 health 실패 시 직전 이미지로 자동 롤백, CD는 실패로 표시. 성공 시 서버의 `sona-api` 이미지는 현재 + 직전 2개만 남김 (이슈 #61) | 실패한 배포가 서버를 내려 둔 채로 남지 않게, 실패 사실은 CD 결과로 드러나게. 태그 붙은 옛 이미지가 배포마다 디스크에 쌓이지 않게 |
 | 2026-12-01 | Flyway `out-of-order: true` (이슈 #60) | 타임스탬프 버전이라 먼저 만든 파일이 늦게 머지되면 "적용된 것보다 낮은 버전"이 되어 공용 서버에서 앱이 시작되지 않음 |
 | 2026-12-01 | 모니터링: actuator 는 8080 에 health·prometheus 만 노출, 외부는 CloudFront 에서 /actuator/health 만 통과. 운영 로그는 JSON(ECS), 요청마다 X-Request-Id. 메트릭 태그에 ID 값 금지 (이슈 #72) | 관리 포트를 나누면 ALB 헬스체크·deploy.sh 가 깨짐. Grafana Cloud(Prometheus·Loki) 수집 준비. ID 태그는 시계열 폭증 |
+| 2026-12-01 | 운영 수집기 Grafana Alloy(v1.22.0, 호스트 네트워크): 앱 메트릭 localhost:8080/actuator/prometheus·서버 메트릭·sona-prd 컨테이너 로그를 Grafana Cloud 로. 라벨은 env·app·container·service·level 만. 접속 정보는 Parameter Store monitoring.*, 없어도 앱 배포는 계속. 모든 컨테이너 로그 10MB×3 (이슈 #74) | 서버 네트워크 수치를 정확히 보려면 호스트 네트워크 필요. 모니터링 장애가 배포를 막지 않게. 로그로 디스크가 차지 않게 |
 
 ## 10. 아직 정하지 않은 것
 
