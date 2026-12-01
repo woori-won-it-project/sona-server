@@ -179,6 +179,8 @@ CREATE TABLE revision_suggestions (
     original_text    TEXT         NOT NULL,
     suggested_text   TEXT         NOT NULL,
     revision_reason  TEXT         NOT NULL,
+    change_type      VARCHAR(30)  CHECK (change_type IN ('WARNING_FIRST','UNHIDE','SPLIT','PLAIN_TERM','REWORD')),
+    change_notes     TEXT,
     created_at       TIMESTAMP    NOT NULL DEFAULT now(),
     UNIQUE (experiment_id, question_id)
 );

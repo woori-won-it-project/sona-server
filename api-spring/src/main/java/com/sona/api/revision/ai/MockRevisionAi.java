@@ -1,0 +1,40 @@
+package com.sona.api.revision.ai;
+
+import com.sona.api.revision.domain.ChangeType;
+import java.util.ArrayList;
+import java.util.List;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.stereotype.Component;
+
+/**
+ * AI 를 부르지 않는 가짜 구현 (기본값, mock 프로필·테스트용). 숫자와 핵심 문구는 건드리지 않고 정해진 방식으로만 고친다.
+ * 결과는 화면·흐름 확인용일 뿐 수정 품질과는 상관없다.
+ */
+@Component
+@ConditionalOnProperty(name = "sona.llm.provider", havingValue = "mock", matchIfMissing = true)
+public class MockRevisionAi implements RevisionAi {
+
+    @Override
+    public Draft suggest(RevisionInput in, List<String> problems) {
+        String text = in.original();
+        List<String> changes = new ArrayList<>();
+        ChangeType type = ChangeType.REWORD;
+        if (text.contains("(") && text.contains(")")) {
+            text = text.replace("(", ". ")
+                    .replace(")", " ")
+                    .replaceAll("\\s+", " ")
+                    .strip();
+            changes.add("괄호 속 내용을 본문 문장으로 꺼냄");
+            type = ChangeType.UNHIDE;
+        }
+        if (text.contains("되는 바,")) {
+            text = text.replace("되는 바,", "됩니다. 따라서");
+            changes.add("'~되는 바' 법률 말투를 두 문장으로 나눔");
+            type = type == ChangeType.REWORD ? ChangeType.SPLIT : type;
+        }
+        if (changes.isEmpty()) {
+            changes.add("원문을 그대로 둠 (모의 제안)");
+        }
+        return new Draft(text, type, "(모의 제안) 실제 AI 를 부르지 않고 정해진 방식으로 고쳤습니다.", changes);
+    }
+}

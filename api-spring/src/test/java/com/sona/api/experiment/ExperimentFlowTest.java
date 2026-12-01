@@ -132,6 +132,8 @@ class ExperimentFlowTest {
             }
         }
 
+        revisionSuggestions(experimentId);
+
         // 실험 목록에 오해율이 나온다
         mockMvc.perform(get("/api/v1/reviews/3/experiments"))
                 .andExpect(status().isOk())
@@ -153,6 +155,71 @@ class ExperimentFlowTest {
     @Test
     void 없는_실험의_리포트는_404() throws Exception {
         mockMvc.perform(get("/api/v1/experiments/999/report"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mockMvc.perform(get("/api/v1/experiments/999/revisions"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    /** 09 수정 제안 (이슈 #56): 목록 → 만들기 → 조회 → 다시 만들기. mock 이라 AI 는 MockRevisionAi */
+    private void revisionSuggestions(long experimentId) throws Exception {
+        String base = "/api/v1/experiments/" + experimentId;
+        JsonNode list = objectMapper
+                .readTree(mockMvc.perform(get(base + "/revisions"))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("data");
+        assertThat(list.get("personaCount").asInt()).isEqualTo(4);
+        assertThat(list.get("questions")).hasSize(3);
+
+        int made = 0;
+        for (JsonNode q : list.get("questions")) {
+            assertThat(q.get("suggested").asBoolean()).isFalse();
+            String path = base + "/questions/" + q.get("questionId").asLong() + "/revision";
+            if (!q.get("sourceAvailable").asBoolean()) {
+                mockMvc.perform(post(path))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("REVISION_SOURCE_UNAVAILABLE"));
+                continue;
+            }
+            // 만들기 전: 근거 문장은 있고 제안은 없다
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.source.text").isNotEmpty())
+                    .andExpect(jsonPath("$.data.suggestion").doesNotExist());
+
+            JsonNode made1 = objectMapper
+                    .readTree(mockMvc.perform(post(path))
+                            .andExpect(status().isOk())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString())
+                    .at("/data/suggestion");
+            assertThat(made1.get("text").asText()).isNotBlank();
+            assertThat(made1.get("originalText").asText()).isNotBlank();
+            assertThat(made1.get("changeType").asText()).isIn("UNHIDE", "SPLIT", "REWORD");
+            assertThat(made1.get("changes")).isNotEmpty();
+
+            // 조회하면 같은 제안, 다시 만들면 같은 행을 바꾼다 (실험 x 질문에 하나)
+            mockMvc.perform(get(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.suggestion.suggestionId")
+                            .value(made1.get("suggestionId").asLong()));
+            mockMvc.perform(post(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.suggestion.suggestionId")
+                            .value(made1.get("suggestionId").asLong()));
+            made++;
+        }
+        assertThat(made).as("근거 문장이 있는 문항이 하나는 있어야 한다").isPositive();
+
+        mockMvc.perform(get(base + "/revisions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questions[?(@.suggested == true)]").isNotEmpty());
+        mockMvc.perform(get(base + "/questions/999/revision"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
