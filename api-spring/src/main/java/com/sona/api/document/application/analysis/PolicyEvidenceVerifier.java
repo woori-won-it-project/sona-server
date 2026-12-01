@@ -51,13 +51,13 @@ final class PolicyEvidenceVerifier {
     }
 
     TermsEvidence verify(TermsEvidence evidence) {
-        return verifyRange(evidence.kind(), index.containingLines(findInSource(evidence)));
+        return verifyRange(evidence.kind(), index.containingLines(findInSource(evidence)), false);
     }
 
     boolean canCite(int rawStart, int rawEnd) {
         int start = index.offsetAt(rawStart);
         int end = index.offsetAt(rawEnd);
-        return start < end && (withinArticle(Kind.MAIN, start, end) || withinArticle(Kind.APPENDIX, start, end));
+        return start < end && withinArticle(start, end);
     }
 
     boolean canPrependContext(int rawStart, int rawEnd) {
@@ -65,11 +65,14 @@ final class PolicyEvidenceVerifier {
     }
 
     TermsEvidence verifyCitation(Kind kind, int rawStart, int rawEnd) {
-        return verifyRange(kind, index.sourceLines(rawStart, rawEnd));
+        return verifyRange(kind, index.sourceLines(rawStart, rawEnd), true);
     }
 
-    private TermsEvidence verifyRange(Kind kind, Match original) {
-        if (!withinArticle(kind, original.start(), original.end())) {
+    private TermsEvidence verifyRange(Kind kind, Match original, boolean appendixMayBeMain) {
+        boolean valid = appendixMayBeMain && kind == Kind.MAIN
+                ? withinArticle(original.start(), original.end())
+                : withinArticle(kind, original.start(), original.end());
+        if (!valid) {
             throw rejected("TERMS_EXCERPT_CROSSES_CLAUSE");
         }
         var article = headings.floorEntry(original.start());
@@ -125,8 +128,13 @@ final class PolicyEvidenceVerifier {
     }
 
     private boolean withinArticle(Kind kind, int start, int end) {
+        return withinArticle(start, end)
+                && headings.floorEntry(start).getValue().appendix() == (kind == Kind.APPENDIX);
+    }
+
+    private boolean withinArticle(int start, int end) {
         var article = headings.floorEntry(start);
-        if (article == null || article.getValue() == null || article.getValue().appendix() != (kind == Kind.APPENDIX)) {
+        if (article == null || article.getValue() == null) {
             return false;
         }
         Integer next = headings.higherKey(article.getKey());

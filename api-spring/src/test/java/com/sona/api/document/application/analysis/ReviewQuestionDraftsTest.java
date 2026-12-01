@@ -128,6 +128,23 @@ class ReviewQuestionDraftsTest {
     }
 
     @Test
+    void acceptsAnAppendixAsTheMainEvidenceAndUsesItsOriginalPage() throws Exception {
+        var documents = new ReviewPdfDocuments(
+                new Pdf("terms.pdf", PdfFixture.pdf("Cover", "Appendix 1 (Refund)\nEligible claims receive 30%.")),
+                new Pdf("guide.pdf", PdfFixture.pdf("Cover", "Eligible claims receive 30%.")));
+        var result = drafts.validate(wrap(DRAFT.replace("\"value\":\"1\"", "\"value\":\"30\"")), documents, () -> {})
+                .getFirst();
+        assertThat(result.termsEvidence())
+                .containsExactly(new QuestionDraftOutput.TermsEvidence(
+                        "Appendix1",
+                        "Refund",
+                        null,
+                        null,
+                        QuestionDraftOutput.Kind.MAIN,
+                        new QuestionDraftOutput.Quote("Eligible claims receive 30%.", 2, 2)));
+    }
+
+    @Test
     void resolvesTheSelectedOccurrenceOfDuplicateTermsOnTheSamePage() throws Exception {
         var documents = new ReviewPdfDocuments(
                 new Pdf("terms.pdf", PdfFixture.pdf("Cover", """

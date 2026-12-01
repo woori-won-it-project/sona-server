@@ -14,7 +14,7 @@ final class ReviewQuestionDrafts {
     private final QuestionDraftOutput output;
     private final QuestionLimits limits;
     private final boolean compactInput;
-    private final String instructions = AnalysisPrompt.read("review_question_drafts_v13.md");
+    private final String instructions = AnalysisPrompt.read("review_question_drafts_v14.md");
     private final String compactInstructions;
 
     ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits, boolean compactInput) {
