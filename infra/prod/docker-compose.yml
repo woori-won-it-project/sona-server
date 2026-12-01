@@ -1,7 +1,15 @@
 # 운영 서버(앱 EC2)용. 실행은 서버의 /opt/sona 에서:
 #   APP_IMAGE=<ECR 이미지>:<태그> RABBITMQ_PASSWORD=<Parameter Store 값> \
 #   docker compose -f infra/prod/docker-compose.yml up -d
+# 보통은 infra/prod/deploy.sh 가 Parameter Store 값을 읽어 환경변수로 넘기고 실행한다.
 name: sona-prd
+
+# 모든 서비스 도커 로그 크기 제한 (컨테이너당 최대 10MB × 3개). 디스크가 로그로 차지 않게
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
 
 services:
   api-spring:
@@ -17,6 +25,7 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    logging: *default-logging
 
   rabbitmq:
     image: rabbitmq:3.13.7-management
@@ -32,6 +41,7 @@ services:
       timeout: 10s
       retries: 10
     restart: unless-stopped
+    logging: *default-logging
 
   redis:
     image: redis:7.4.12
@@ -43,7 +53,39 @@ services:
       timeout: 5s
       retries: 10
     restart: unless-stopped
+    logging: *default-logging
+
+  # 모니터링 수집기: 앱·서버 메트릭과 이 프로젝트 컨테이너 로그를 Grafana Cloud 로 보낸다 (설정: alloy/config.alloy)
+  alloy:
+    image: grafana/alloy:v1.22.0
+    # 서버 네트워크 수치를 정확히 보려고 호스트 네트워크를 쓴다. 그래서 앱은 api-spring 이름 대신 localhost:8080 으로 수집
+    network_mode: host
+    command:
+      - run
+      - /etc/alloy/config.alloy
+      - --storage.path=/var/lib/alloy/data
+      - --server.http.listen-addr=127.0.0.1:12345   # 관리 화면은 서버 안에서만
+    environment:
+      # 값은 deploy.sh 가 Parameter Store(/sona/prd/monitoring.*)에서 읽어 넘긴다. 파일에 쓰지 않는다.
+      # 비어 있어도 앱 배포는 막지 않는다 (Alloy 만 전송 오류)
+      MONITORING_PROMETHEUS_URL: ${MONITORING_PROMETHEUS_URL:-}
+      MONITORING_PROMETHEUS_USER: ${MONITORING_PROMETHEUS_USER:-}
+      MONITORING_LOKI_URL: ${MONITORING_LOKI_URL:-}
+      MONITORING_LOKI_USER: ${MONITORING_LOKI_USER:-}
+      MONITORING_TOKEN: ${MONITORING_TOKEN:-}
+    volumes:
+      - ./alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/run/docker.sock:/var/run/docker.sock:ro   # 컨테이너 로그 수집
+      - /proc:/host/proc:ro                             # 서버 메트릭 (CPU·메모리·네트워크)
+      - /sys:/host/sys:ro
+      - /:/host/root:ro,rslave                          # 디스크 사용량
+      - /run/udev/data:/run/udev/data:ro                # 디스크 장치 정보 (없으면 diskstats 일부만)
+      - alloy-data:/var/lib/alloy/data                  # 전송 대기열 (재시작 때 유실 줄이기)
+    mem_limit: 256m
+    restart: unless-stopped
+    logging: *default-logging
 
 volumes:
   rabbitmq-data:
   redis-data:
+  alloy-data:

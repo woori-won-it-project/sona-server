@@ -2,7 +2,7 @@
 # 운영 서버(앱 EC2) 배포 스크립트. GitHub Actions(cd.yml)가 SSM으로 실행한다.
 # 손으로 실행할 때 (서버, /opt/sona 에서):
 #   sudo bash infra/prod/deploy.sh <이미지 태그>
-# 하는 일: ECR 로그인 → 새 이미지 받기 → compose 재시작 → /actuator/health 가 UP 될 때까지 확인
+# 하는 일: ECR 로그인 → 새 이미지 받기 → compose 재시작(모니터링 alloy 포함) → /actuator/health 가 UP 될 때까지 확인
 #   성공하면 sona-api 이미지는 지금 것 + 직전 2개만 남기고 정리한다
 #   실패하면 로그를 남기고 배포 전 이미지로 롤백한다 (롤백이 성공해도 exit 1 → CD 는 실패로 표시)
 set -euo pipefail
@@ -28,6 +28,20 @@ RABBITMQ_PASSWORD="$(aws ssm get-parameter --region "$REGION" \
   --name /sona/prd/spring.rabbitmq.password --with-decryption \
   --query Parameter.Value --output text)"
 export RABBITMQ_PASSWORD
+
+# 모니터링(Grafana Alloy) 접속 정보 5개 → MONITORING_PROMETHEUS_URL 등 환경변수. 값은 출력하지 않는다.
+# 없거나 못 읽어도 앱 배포는 계속한다 (Alloy 만 전송 오류). get-parameters 는 없는 이름이 있어도 실패로 끝나지 않는다
+MONITORING_COUNT=0
+while IFS=$'\t' read -r name value; do
+  [ -n "$name" ] || continue
+  key="MONITORING_$(echo "${name##*/monitoring.}" | tr 'a-z-' 'A-Z_')"   # monitoring.loki-url → MONITORING_LOKI_URL
+  export "$key=$value"
+  MONITORING_COUNT=$((MONITORING_COUNT + 1))
+done < <(aws ssm get-parameters --region "$REGION" --with-decryption \
+  --names /sona/prd/monitoring.prometheus-url /sona/prd/monitoring.prometheus-user \
+  /sona/prd/monitoring.loki-url /sona/prd/monitoring.loki-user /sona/prd/monitoring.token \
+  --query "Parameters[].[Name,Value]" --output text || true)
+echo "모니터링 설정: ${MONITORING_COUNT}/5 개 읽음"
 
 # health 가 UP 될 때까지 최대 3분 동안 5초마다 확인
 wait_healthy() {
@@ -70,7 +84,11 @@ echo "현재 이미지: ${PREV_IMAGE:-없음 (처음 배포)}"
 
 echo "배포 시작: ${APP_IMAGE}"
 docker compose -f "$COMPOSE" pull api-spring
-docker compose -f "$COMPOSE" up -d
+# 앱(+ 의존하는 rabbitmq·redis)을 먼저 올린다. 모니터링(alloy)은 따로 올려서, 실패해도 health 확인·롤백까지 그대로 진행한다
+docker compose -f "$COMPOSE" up -d api-spring
+# --force-recreate: 마운트한 설정 파일(alloy/config.alloy)이 바뀌어도 반영되게
+docker compose -f "$COMPOSE" up -d --force-recreate alloy > /dev/null \
+  || echo "경고: alloy 시작 실패 (앱 배포는 계속). docker compose -f $COMPOSE logs alloy 로 확인"
 
 if wait_healthy; then
   echo "배포 성공: ${APP_IMAGE}"
