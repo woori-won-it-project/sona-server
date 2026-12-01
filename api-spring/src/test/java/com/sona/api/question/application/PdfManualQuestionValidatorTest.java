@@ -27,8 +27,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.springframework.beans.factory.support.StaticListableBeanFactory;
-import org.springframework.mock.env.MockEnvironment;
 
 class PdfManualQuestionValidatorTest {
     private static final String KEY = "fixture/terms-v1.pdf";
@@ -203,29 +201,13 @@ class PdfManualQuestionValidatorTest {
         verifyNoInteractions(client);
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = {"local", "mock", "test"})
-    void missingKeyOrIsolatedProfileFailsClosed(String profile) throws IOException {
-        var storage = mock(DocumentStorage.class);
+    @Test
+    void configuredManualValidatorUsesRulesWithoutCallingAnAiClient() {
         var client = mock(ResponsesClient.class);
-        var beans = new StaticListableBeanFactory();
-        beans.addBean("storage", storage);
-        beans.addBean("client", client);
-        var environment = new MockEnvironment()
-                .withProperty("sona.question.validation.enabled", "true")
-                .withProperty("sona.question.validation.model", "test-model");
-        environment.setActiveProfiles(profile);
-        if (!profile.equals("local")) {
-            environment.setProperty("OPENAI_API_KEY", "fixture-placeholder");
-        }
-        var validator = new ManualQuestionValidationConfiguration()
-                .manualQuestionValidator(
-                        environment,
-                        beans.getBeanProvider(DocumentStorage.class),
-                        beans.getBeanProvider(ResponsesClient.class),
-                        MAPPER);
-        assertCode(validator, ErrorCode.AI_CALL_FAILED);
-        verifyNoInteractions(storage, client);
+        var validator = new ManualQuestionValidationConfiguration().manualQuestionValidator();
+
+        assertThatCode(() -> validator.validate(QUESTION, KEY, false)).doesNotThrowAnyException();
+        verifyNoInteractions(client);
     }
 
     private void assertCode(ManualQuestionValidator validator, ErrorCode code) {

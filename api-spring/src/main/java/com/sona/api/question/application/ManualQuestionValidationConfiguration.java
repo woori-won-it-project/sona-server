@@ -18,28 +18,8 @@ import org.springframework.core.env.Environment;
 class ManualQuestionValidationConfiguration {
 
     @Bean
-    ManualQuestionValidator manualQuestionValidator(
-            Environment environment,
-            ObjectProvider<DocumentStorage> storageProvider,
-            ObjectProvider<ResponsesClient> clientProvider,
-            ObjectMapper mapper)
-            throws IOException {
-        if (environment.matchesProfiles("mock | test")
-                || !environment.getProperty("sona.question.validation.enabled", Boolean.class, false)) {
-            return unavailable();
-        }
-        var model = environment.getProperty("sona.question.validation.model", "");
-        var key = environment.getProperty("OPENAI_API_KEY", "");
-        if (model.isBlank() || key.isBlank()) {
-            return unavailable();
-        }
-        var storage = storageProvider.getIfAvailable();
-        if (storage == null) {
-            return unavailable();
-        }
-        var client = clientProvider.getIfAvailable(() -> new OpenAiResponsesClient(mapper, environment));
-        return new PdfManualQuestionValidator(
-                storage, client, mapper, model, requestTimeout(environment, "validation"));
+    ManualQuestionValidator manualQuestionValidator() {
+        return new RuleBasedManualQuestionValidator();
     }
 
     @Bean
@@ -78,12 +58,5 @@ class ManualQuestionValidationConfiguration {
     private Duration requestTimeout(Environment environment, String operation) {
         return Duration.ofSeconds(
                 environment.getProperty("sona.question." + operation + ".request-timeout-seconds", Integer.class, 90));
-    }
-
-    private ManualQuestionValidator unavailable() {
-        return (text, key, suggestCorrection) -> {
-            throw new BusinessException(
-                    ErrorCode.AI_CALL_FAILED, java.util.Map.of("reason", "MANUAL_QUESTION_AI_UNAVAILABLE"));
-        };
     }
 }

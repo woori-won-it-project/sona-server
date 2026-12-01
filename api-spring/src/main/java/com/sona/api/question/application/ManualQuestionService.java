@@ -73,12 +73,21 @@ public class ManualQuestionService {
     }
 
     public Question create(Long memberId, Long reviewId, String text, boolean suggestCorrection) {
+        return create(memberId, reviewId, text, suggestCorrection, false);
+    }
+
+    public Question create(
+            Long memberId, Long reviewId, String text, boolean suggestCorrection, boolean confirmWarnings) {
         requireOutsideTransaction();
         var snapshot = read.execute(status -> {
             var review = editableReview(memberId, reviewId);
-            return new Snapshot(reviewId, review.getUpdatedAt(), null, terms(reviewId));
+            var existingQuestionTexts = questions.findByReviewIdOrderByIdAsc(reviewId).stream()
+                    .map(Question::getQuestionText)
+                    .toList();
+            return new Snapshot(reviewId, review.getUpdatedAt(), null, terms(reviewId), existingQuestionTexts);
         });
-        var decision = validate(text, snapshot.terms(), null, suggestCorrection);
+        var decision = validate(
+                text, snapshot.terms(), null, suggestCorrection, confirmWarnings, snapshot.existingQuestionTexts());
         var generated = decision == null
                 ? optionGenerator.generate(
                         text, snapshot.terms().key(), snapshot.terms().productGuideKey())
@@ -101,13 +110,23 @@ public class ManualQuestionService {
     }
 
     public Question update(Long memberId, Long questionId, String text, boolean suggestCorrection) {
+        return update(memberId, questionId, text, suggestCorrection, false);
+    }
+
+    public Question update(
+            Long memberId, Long questionId, String text, boolean suggestCorrection, boolean confirmWarnings) {
         requireOutsideTransaction();
         var snapshot = read.execute(status -> {
             var reviewId = ownedReviewId(memberId, questionId);
             var review = editableReview(memberId, reviewId);
             var current = editableQuestion(questionId);
             var terms = current.getQuestionText().equals(text) ? null : terms(reviewId);
-            return new Snapshot(reviewId, review.getUpdatedAt(), QuestionState.from(current), terms);
+            var existingQuestionTexts = questions.findByReviewIdOrderByIdAsc(reviewId).stream()
+                    .filter(question -> !question.getId().equals(questionId))
+                    .map(Question::getQuestionText)
+                    .toList();
+            return new Snapshot(
+                    reviewId, review.getUpdatedAt(), QuestionState.from(current), terms, existingQuestionTexts);
         });
         if (snapshot.question().text().equals(text)) {
             return write.execute(status -> {
@@ -119,7 +138,13 @@ public class ManualQuestionService {
                 return current;
             });
         }
-        var decision = validate(text, snapshot.terms(), questionId, suggestCorrection);
+        var decision = validate(
+                text,
+                snapshot.terms(),
+                questionId,
+                suggestCorrection,
+                confirmWarnings,
+                snapshot.existingQuestionTexts());
         var generated = decision == null
                 ? optionGenerator.generate(
                         text, snapshot.terms().key(), snapshot.terms().productGuideKey())
@@ -230,18 +255,39 @@ public class ManualQuestionService {
         return new Terms(terms.getId(), terms.getVersion(), terms.getS3Path(), productGuideKey);
     }
 
-    private BusinessException validate(String text, Terms terms, Long questionId, boolean suggestCorrection) {
+    private BusinessException validate(
+            String text,
+            Terms terms,
+            Long questionId,
+            boolean suggestCorrection,
+            boolean confirmWarnings,
+            List<String> existingQuestionTexts) {
         if (terms == null) {
             throw new BusinessException(
                     ErrorCode.QUESTION_VALIDATION_CONTEXT_UNAVAILABLE, details("TERMS_DOCUMENT_MISSING", questionId));
         }
         try {
             validator.validate(text, terms.key(), suggestCorrection);
+            var warnings = RuleBasedManualQuestionValidator.warnings(text, existingQuestionTexts);
+            if (!warnings.isEmpty() && !confirmWarnings) {
+                var details = new LinkedHashMap<String, Object>();
+                details.put("status", "WARNING");
+                details.put(
+                        "warnings",
+                        warnings.stream()
+                                .map(warning -> Map.of(
+                                        "code", warning.code(),
+                                        "similarity", warning.similarity(),
+                                        "message", warning.message()))
+                                .toList());
+                throw new BusinessException(ErrorCode.QUESTION_VALIDATION_WARNING, details);
+            }
             return null;
         } catch (BusinessException decision) {
             if (decision.getErrorCode() != ErrorCode.QUESTION_VALIDATION_FAILED
                     && decision.getErrorCode() != ErrorCode.QUESTION_VALIDATION_CONTEXT_UNAVAILABLE
-                    && decision.getErrorCode() != ErrorCode.QUESTION_CORRECTION_CONFIRMATION_REQUIRED) {
+                    && decision.getErrorCode() != ErrorCode.QUESTION_CORRECTION_CONFIRMATION_REQUIRED
+                    && decision.getErrorCode() != ErrorCode.QUESTION_VALIDATION_WARNING) {
                 throw decision;
             }
             if (questionId == null) {
@@ -306,7 +352,12 @@ public class ManualQuestionService {
 
     private record Terms(Long id, Long version, String key, String productGuideKey) {}
 
-    private record Snapshot(Long reviewId, LocalDateTime reviewUpdatedAt, QuestionState question, Terms terms) {}
+    private record Snapshot(
+            Long reviewId,
+            LocalDateTime reviewUpdatedAt,
+            QuestionState question,
+            Terms terms,
+            List<String> existingQuestionTexts) {}
 
     private record QuestionState(
             Long id,

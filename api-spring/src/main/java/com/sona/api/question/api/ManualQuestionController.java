@@ -41,12 +41,15 @@ public class ManualQuestionController {
     public ApiResponse<Item> create(
             @Parameter(hidden = true) @LoginMember Long memberId,
             @PathVariable Long reviewId,
-            @Parameter(description = "true이면 검증을 통과한 문장의 안전한 표기 교정을 제안합니다. 제안 시 409를 반환하고 저장하지 않습니다.")
+            @Parameter(description = "호환용 파라미터입니다. 규칙 기반 질문 검증은 AI 교정 문장을 생성하지 않습니다.")
                     @RequestParam(defaultValue = "false")
                     boolean suggestCorrection,
+            @Parameter(description = "유사 문항 또는 모호한 표현의 경고를 확인한 뒤 재요청할 때 true로 설정합니다.")
+                    @RequestParam(defaultValue = "false")
+                    boolean confirmWarnings,
             @RequestBody Input request) {
-        return ApiResponse.of(
-                questionQuery.item(memberId, questions.create(memberId, reviewId, request.text(), suggestCorrection)));
+        return ApiResponse.of(questionQuery.item(
+                memberId, questions.create(memberId, reviewId, request.text(), suggestCorrection, confirmWarnings)));
     }
 
     @Operation(summary = "직접 작성 숫자형 3지선다 검증 질문 수정 (13)")
@@ -54,12 +57,15 @@ public class ManualQuestionController {
     public ApiResponse<Item> update(
             @Parameter(hidden = true) @LoginMember Long memberId,
             @PathVariable Long questionId,
-            @Parameter(description = "true이면 검증을 통과한 문장의 안전한 표기 교정을 제안합니다. 제안 시 409를 반환하고 저장하지 않습니다.")
+            @Parameter(description = "호환용 파라미터입니다. 규칙 기반 질문 검증은 AI 교정 문장을 생성하지 않습니다.")
                     @RequestParam(defaultValue = "false")
                     boolean suggestCorrection,
+            @Parameter(description = "유사 문항 또는 모호한 표현의 경고를 확인한 뒤 재요청할 때 true로 설정합니다.")
+                    @RequestParam(defaultValue = "false")
+                    boolean confirmWarnings,
             @RequestBody Input request) {
         return ApiResponse.of(questionQuery.item(
-                memberId, questions.update(memberId, questionId, request.text(), suggestCorrection)));
+                memberId, questions.update(memberId, questionId, request.text(), suggestCorrection, confirmWarnings)));
     }
 
     @Operation(summary = "직접 작성 검증 질문 삭제 (14)")
@@ -73,12 +79,32 @@ public class ManualQuestionController {
     public ResponseEntity<ErrorResponse> businessError(BusinessException error) {
         var code = error.getErrorCode();
         var details = error.getDetails();
-        var response = code == ErrorCode.QUESTION_VALIDATION_FAILED
-                        && details != null
-                        && "PRODUCT_UNRELATED".equals(details.get("reason"))
-                ? new ErrorResponse(code.name(), "등록한 보험상품의 약관과 관련된 질문만 입력해 주세요.", details)
-                : ErrorResponse.of(code, details);
+        String message = validationMessage(code, details);
+        var response =
+                message == null ? ErrorResponse.of(code, details) : new ErrorResponse(code.name(), message, details);
         return ResponseEntity.status(code.getStatus()).body(response);
+    }
+
+    private String validationMessage(ErrorCode code, java.util.Map<String, Object> details) {
+        if (code == ErrorCode.QUESTION_VALIDATION_WARNING) {
+            return code.getMessage();
+        }
+        if (code != ErrorCode.QUESTION_VALIDATION_FAILED || details == null) {
+            return null;
+        }
+        return switch (String.valueOf(details.get("reason"))) {
+            case "PRODUCT_UNRELATED" -> "등록한 보험상품의 약관과 관련된 질문만 입력해 주세요.";
+            case "DUPLICATE_QUESTION" -> "이미 등록된 질문입니다. 기존 질문을 확인해 주세요.";
+            case "QUESTION_TOO_LONG" -> "질문은 150자 이내로 작성해 주세요.";
+            case "EMPTY_QUESTION" -> "질문을 입력해 주세요.";
+            case "MEANINGLESS_INPUT" -> "의미 있는 질문을 입력해 주세요.";
+            case "INSTRUCTION_LIKE_INPUT" -> "질문과 무관한 지시문이나 응답 조작 문구는 입력할 수 없습니다.";
+            case "YES_NO_ANSWER" -> "예/아니요가 아닌 숫자형 질문을 입력해 주세요.";
+            case "DESCRIPTIVE_ANSWER" -> "설명이나 방법이 아닌 하나의 숫자로 답할 질문을 입력해 주세요.";
+            case "SUBJECTIVE_QUESTION" -> "개인 판단이 아닌 약관의 객관적 숫자로 답할 질문을 입력해 주세요.";
+            case "MULTIPLE_NUMERIC_ANSWERS" -> "한 문항에서 하나의 숫자만 묻도록 나눠 작성해 주세요.";
+            default -> ErrorCode.QUESTION_VALIDATION_FAILED.getMessage();
+        };
     }
 
     @ExceptionHandler(InvalidQuestionStatus.class)

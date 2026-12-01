@@ -217,6 +217,42 @@ class QuestionManagementIntegrationTest {
     }
 
     @Test
+    void blocksNormalizedDuplicatesAndReturnsConfirmableSimilarityWarnings() throws Exception {
+        Long existing = question("MANUAL", "DRAFT");
+        String duplicate = "암 입원비는 1회 입원당 최대 며칠까지 지급 되나요?";
+        mvc.perform(write(post(LIST, review), owner).content(body(duplicate)))
+                .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.details.reason").value("DUPLICATE_QUESTION"));
+        assertThat(questionCount()).isEqualTo(1);
+
+        String similar = "암 입원비는 1회 입원당 최대 며칠까지 보장되나요?";
+        mvc.perform(write(post(LIST, review), owner).content(body(similar)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("QUESTION_VALIDATION_WARNING"))
+                .andExpect(jsonPath("$.details.status").value("WARNING"))
+                .andExpect(jsonPath("$.details.warnings[0].code").value("HIGH_SIMILARITY"));
+        assertThat(questionCount()).isEqualTo(1);
+
+        mvc.perform(write(post(LIST, review), owner)
+                        .param("confirmWarnings", "true")
+                        .content(body(similar)))
+                .andExpect(status().isCreated());
+        assertThat(questionCount()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select id from questions where id = ?", Long.class, existing))
+                .isEqualTo(existing);
+    }
+
+    @Test
+    void excludesTheQuestionBeingEditedFromSimilarityWarnings() throws Exception {
+        Long existing = question("MANUAL", "DRAFT");
+        String revised = "암 입원비는 1회 입원당 최대 며칠까지 보장되나요?";
+        mvc.perform(write(patch(ITEM, existing), owner).content(body(revised)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questionText").value(revised));
+        assertThat(questionCount()).isEqualTo(1);
+    }
+
+    @Test
     void returnsNumericQuestionGuidanceForAStatementAndLeavesTheReviewUntouched() throws Exception {
         String text = "해약시 만기환급금을 받을 수 있다.";
         doThrow(new BusinessException(
