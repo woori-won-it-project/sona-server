@@ -19,6 +19,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Function;
@@ -155,15 +156,19 @@ public class ExperimentRunner {
         for (PersonaAnswer a : ai.answer(slot.card(), memoText, views)) {
             answers.putIfAbsent(a.questionId(), a);
         }
+        Set<String> unitKeys = units.stream().map(ContentUnit::key).collect(Collectors.toSet());
         List<GradedAnswer> graded = new ArrayList<>();
         for (QuestionWithOptions q : views) {
             PersonaAnswer a = answers.get(q.questionId());
             String choice = a == null ? null : a.choice();
             String reason = a == null ? "응답을 받지 못했습니다." : a.reason();
+            String key = String.valueOf(q.questionId());
+            // 핵심 문구가 없는 질문은 근거 문장을 정할 수 없어 null
+            Boolean evidenceSeen = unitKeys.contains(key) ? read.seenUnits().contains(key) : null;
             graded.add(new GradedAnswer(
-                    q.questionId(), choice, reason, Grader.grade(options.get(q.questionId()), choice)));
+                    q.questionId(), choice, reason, Grader.grade(options.get(q.questionId()), choice), evidenceSeen));
         }
-        steps.saveResult(plan.experimentId(), slot.reviewPersonaId(), memoText, firstImpression, graded);
+        steps.saveResult(plan.experimentId(), slot.reviewPersonaId(), memoText, firstImpression, read, graded);
         log.info(
                 "페르소나 완료 experimentId={} reviewPersonaId={} 읽은문장={}/{} 놓친내용={} 잘린문장={} 가린용어={}",
                 plan.experimentId(),

@@ -45,6 +45,7 @@ public enum ErrorCode {
     INVALID_PARENT_EXPERIMENT(HttpStatus.CONFLICT, "비교 기준이 될 실험이 올바르지 않습니다."),
 
     // 리포트 · 수정 제안 · 비교
+    REPORT_NOT_READY(HttpStatus.CONFLICT, "실험이 끝나야 리포트를 볼 수 있어요."),
     SUGGESTION_ALREADY_EXISTS(HttpStatus.CONFLICT, "이 질문의 수정 제안이 이미 있습니다."),
     COMPARISON_NOT_AVAILABLE(HttpStatus.CONFLICT, "재실험 결과가 있어야 비교할 수 있습니다.");
 

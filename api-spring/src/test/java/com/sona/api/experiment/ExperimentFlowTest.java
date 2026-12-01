@@ -86,6 +86,52 @@ class ExperimentFlowTest {
             }
         }
 
+        // 분석 리포트 (이슈 #50): 요약 · 문항(Q1~Q3 순서) · 페르소나가 한 응답에 온다
+        JsonNode report = objectMapper
+                .readTree(mockMvc.perform(get("/api/v1/experiments/" + experimentId + "/report"))
+                        .andExpect(status().isOk())
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString())
+                .get("data");
+        assertThat(report.at("/summary/personaCount").asInt()).isEqualTo(4);
+        assertThat(report.at("/summary/questionCount").asInt()).isEqualTo(3);
+        assertThat(report.get("questions")).hasSize(3);
+        for (int i = 0; i < 3; i++) {
+            JsonNode q = report.get("questions").get(i);
+            assertThat(q.get("number").asInt()).isEqualTo(i + 1);
+            assertThat(q.get("options")).hasSize(3);
+            int picked = 0;
+            for (JsonNode o : q.get("options")) {
+                picked += o.get("count").asInt();
+            }
+            assertThat(picked).isEqualTo(4);
+            assertThat(q.get("correctCount").asInt()
+                            + q.get("wrongCount").asInt()
+                            + q.get("criticalCount").asInt()
+                            + q.get("undeterminedCount").asInt())
+                    .isEqualTo(4);
+            assertThat(q.get("level").asText()).isIn("RISK", "CAUTION", "GOOD");
+        }
+        assertThat(report.get("personas")).hasSize(4);
+        for (JsonNode p : report.get("personas")) {
+            assertThat(p.get("answers")).hasSize(3);
+            assertThat(p.at("/memo/text").asText()).isNotBlank();
+            // 새로 저장하는 읽기 결과
+            assertThat(p.at("/memo/budget").isNumber()).isTrue();
+            assertThat(p.at("/memo/totalSentences").asInt()).isPositive();
+            for (JsonNode a : p.get("answers")) {
+                assertThat(a.get("cause").asText())
+                        .isIn(
+                                "NOT_SEEN",
+                                "NOT_REMEMBERED",
+                                "REMEMBERED_BUT_WRONG",
+                                "CORRECT_FROM_MEMO",
+                                "CORRECT_WITHOUT_MEMO",
+                                "UNKNOWN");
+            }
+        }
+
         // 실험 목록에 오해율이 나온다
         mockMvc.perform(get("/api/v1/reviews/3/experiments"))
                 .andExpect(status().isOk())
@@ -102,6 +148,13 @@ class ExperimentFlowTest {
         startInitial(3)
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INITIAL_EXPERIMENT_EXISTS"));
+    }
+
+    @Test
+    void 없는_실험의_리포트는_404() throws Exception {
+        mockMvc.perform(get("/api/v1/experiments/999/report"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
     @Test

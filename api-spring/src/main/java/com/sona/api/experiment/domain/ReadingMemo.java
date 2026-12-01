@@ -44,11 +44,47 @@ public class ReadingMemo extends BaseCreatedEntity {
     @Column(name = "first_impression", columnDefinition = "TEXT")
     private String firstImpression;
 
+    // 아래는 읽기 결과 (이슈 #50). 이 칸이 생기기 전에 끝난 실험은 null
+
+    /** 실제로 읽은 문장 수 */
+    @Column(name = "read_count")
+    private Integer readCount;
+
+    /** 설명서 전체 문장 수 */
+    @Column(name = "total_sentences")
+    private Integer totalSentences;
+
+    /** 메모 글자 수 한도 (기억할 수 있는 양) */
+    @Column(name = "memo_budget")
+    private Integer memoBudget;
+
+    /** 통째로 놓친 내용의 질문 id, 쉼표로 구분 */
+    @Column(name = "missed_question_ids", columnDefinition = "TEXT")
+    private String missedQuestionIds;
+
+    /** 어려워서 □□ 로 가려진 용어, 줄바꿈으로 구분 */
+    @Column(name = "masked_terms", columnDefinition = "TEXT")
+    private String maskedTerms;
+
     @Builder
-    private ReadingMemo(Experiment experiment, ReviewPersona reviewPersona, String memo, String firstImpression) {
+    private ReadingMemo(
+            Experiment experiment,
+            ReviewPersona reviewPersona,
+            String memo,
+            String firstImpression,
+            Integer readCount,
+            Integer totalSentences,
+            Integer memoBudget,
+            String missedQuestionIds,
+            String maskedTerms) {
         this.experiment = experiment;
         this.reviewPersona = reviewPersona;
         this.memo = memo;
         this.firstImpression = firstImpression;
+        this.readCount = readCount;
+        this.totalSentences = totalSentences;
+        this.memoBudget = memoBudget;
+        this.missedQuestionIds = missedQuestionIds;
+        this.maskedTerms = maskedTerms;
     }
 }

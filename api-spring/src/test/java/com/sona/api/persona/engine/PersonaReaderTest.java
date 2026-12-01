@@ -153,4 +153,28 @@ class PersonaReaderTest {
         var cut = PersonaReader.cutMemo(List.of("가".repeat(100), "나".repeat(100)), 150);
         assertThat(String.join("", cut).replace("…", "")).hasSize(150);
     }
+
+    // 리포트 '틀린 원인'용 (이슈 #50)
+
+    @Test
+    void 첫_문장의_근거는_꼭_보이므로_seenUnits_에_들어간다() {
+        // 첫 문장은 늘 읽고, 상 · 꼼꼼함 1.0 이면 내용을 볼 확률이 1 이라 놓치지 않는다
+        var unit = new ContentUnit("q1", List.of("갱신형 보험"));
+        var p = new PersonaProfile(3, FinancialLiteracy.HIGH, 1.0, Disposition.CAUTIOUS);
+        var r = PersonaReader.read(p, GUIDE, List.of(unit), TERMS);
+        assertThat(r.missedUnits()).isEmpty();
+        assertThat(r.seenUnits()).containsExactly("q1");
+    }
+
+    @Test
+    void 통째로_놓친_내용은_seenUnits_에_없다() {
+        var unit = new ContentUnit("q1", List.of("1,000만원"));
+        for (long seed = 1; seed <= 60; seed++) {
+            var p = new PersonaProfile(seed, FinancialLiteracy.LOW, 0.3, Disposition.OPTIMISTIC);
+            var r = PersonaReader.read(p, GUIDE, List.of(unit), TERMS);
+            if (r.missedUnits().contains("q1")) {
+                assertThat(r.seenUnits()).doesNotContain("q1");
+            }
+        }
+    }
 }

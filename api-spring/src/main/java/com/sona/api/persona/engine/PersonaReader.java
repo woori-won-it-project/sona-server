@@ -71,6 +71,17 @@ public final class PersonaReader {
             }
         }
 
+        // 근거 문장을 하나라도 읽은 내용 단위 (리포트용, 자르기·가리기 전 기준)
+        List<String> seenUnits = new ArrayList<>();
+        for (ContentUnit unit : units) {
+            for (int i = 0; i < n; i++) {
+                if (read[i] && unit.appearsIn(sentences.get(i))) {
+                    seenUnits.add(unit.key());
+                    break;
+                }
+            }
+        }
+
         // 3. 긴 문장 자르기
         Integer limit = sentenceChars(p.literacy());
         int cut = 0;
@@ -112,7 +123,7 @@ public final class PersonaReader {
         }
 
         int budget = memoBudget(memoDocChars, p.diligence(), p.literacy(), p.memoryFactor());
-        return new ReadResult(seenText, readCount, n, missed, cut, masked, budget);
+        return new ReadResult(seenText, readCount, n, missed, cut, masked, budget, seenUnits);
     }
 
     /**

@@ -73,6 +73,10 @@ public class ExperimentResponse extends BaseCreatedEntity {
     @Column(name = "evidence_text", columnDefinition = "TEXT")
     private String evidenceText;
 
+    /** 이 질문의 정답 근거 문장을 하나라도 읽었나 (이슈 #50). 핵심 문구가 없는 질문이거나 예전 실험이면 null */
+    @Column(name = "evidence_seen")
+    private Boolean evidenceSeen;
+
     @Builder
     private ExperimentResponse(
             Experiment experiment,
@@ -84,7 +88,8 @@ public class ExperimentResponse extends BaseCreatedEntity {
             String responseReason,
             GradingResult gradingResult,
             Integer evidencePage,
-            String evidenceText) {
+            String evidenceText,
+            Boolean evidenceSeen) {
         this.experiment = experiment;
         this.reviewPersona = reviewPersona;
         this.document = document;
@@ -95,6 +100,7 @@ public class ExperimentResponse extends BaseCreatedEntity {
         this.gradingResult = gradingResult;
         this.evidencePage = evidencePage;
         this.evidenceText = evidenceText;
+        this.evidenceSeen = evidenceSeen;
     }
 
     /** 오해로 세는 응답인지: 오답 또는 판단 불가 */

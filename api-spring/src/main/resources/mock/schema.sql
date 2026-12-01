@@ -149,6 +149,7 @@ CREATE TABLE experiment_responses (
     grading_result     VARCHAR(20)  CHECK (grading_result IN ('CORRECT','INCORRECT','UNDETERMINED')),
     evidence_page      INT,
     evidence_text      TEXT,
+    evidence_seen      BOOLEAN,      -- 정답 근거 문장을 하나라도 읽었나 (db/migration V202612011700)
     created_at         TIMESTAMP    NOT NULL DEFAULT now(),
     UNIQUE (experiment_id, review_persona_id, question_id)
 );
@@ -160,6 +161,11 @@ CREATE TABLE reading_memos (
     review_persona_id  BIGINT       NOT NULL REFERENCES review_personas(id) ON DELETE CASCADE,
     memo               TEXT         NOT NULL,
     first_impression   TEXT,
+    read_count          INT,         -- 아래 5칸: db/migration V202612011700
+    total_sentences     INT,
+    memo_budget         INT,
+    missed_question_ids TEXT,
+    masked_terms        TEXT,
     created_at         TIMESTAMP    NOT NULL DEFAULT now(),
     UNIQUE (experiment_id, review_persona_id)
 );
