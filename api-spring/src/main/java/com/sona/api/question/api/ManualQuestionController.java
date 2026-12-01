@@ -38,7 +38,7 @@ public class ManualQuestionController {
     @Operation(summary = "숫자형 3지선다 검증 질문 직접 작성 (12)")
     @PostMapping("/reviews/{reviewId}/questions")
     @ResponseStatus(HttpStatus.CREATED)
-    public ApiResponse<Item> create(
+    public ApiResponse<CreatedQuestion> create(
             @Parameter(hidden = true) @LoginMember Long memberId,
             @PathVariable Long reviewId,
             @Parameter(description = "호환용 파라미터입니다. 규칙 기반 질문 검증은 AI 교정 문장을 생성하지 않습니다.")
@@ -48,8 +48,8 @@ public class ManualQuestionController {
                     @RequestParam(defaultValue = "false")
                     boolean confirmWarnings,
             @RequestBody Input request) {
-        return ApiResponse.of(questionQuery.item(
-                memberId, questions.create(memberId, reviewId, request.text(), suggestCorrection, confirmWarnings)));
+        var question = questions.create(memberId, reviewId, request.text(), suggestCorrection, confirmWarnings);
+        return ApiResponse.of(new CreatedQuestion(question.getId()));
     }
 
     @Operation(summary = "직접 작성 숫자형 3지선다 검증 질문 수정 (13)")
@@ -112,6 +112,8 @@ public class ManualQuestionController {
     public ErrorResponse invalidQuestionStatus() {
         return new ErrorResponse(ErrorCode.INVALID_QUESTION_STATUS.name(), "허용되지 않는 질문 출처 또는 상태입니다.", null);
     }
+
+    public record CreatedQuestion(Long questionId) {}
 
     public record Input(
             @Schema(

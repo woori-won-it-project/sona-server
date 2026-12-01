@@ -1,6 +1,7 @@
 package com.sona.api.question;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.aMapWithSize;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -179,11 +180,12 @@ class QuestionManagementIntegrationTest {
                 .andExpect(status().isForbidden());
         mvc.perform(write(post(LIST, review), owner).content(body("  " + ORIGINAL + "  ")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.sourceType").value("MANUAL"))
-                .andExpect(jsonPath("$.data.status").value("DRAFT"))
-                .andExpect(jsonPath("$.data.questionText").value(ORIGINAL))
-                .andExpect(jsonPath("$.data.options.length()").value(3));
+                .andExpect(jsonPath("$.data.questionId").isNumber())
+                .andExpect(jsonPath("$.data", aMapWithSize(1)));
         var row = jdbc.queryForMap("select * from questions where review_id = ?", review);
+        assertThat(row.get("source_type")).isEqualTo("MANUAL");
+        assertThat(row.get("status")).isEqualTo("DRAFT");
+        assertThat(row.get("question_text")).isEqualTo(ORIGINAL);
         assertThat(row.get("reference_answer")).isNull();
         assertThat(row.get("reference_answer_reason")).isNull();
         assertThat(row.get("generation_reason")).isNull();
@@ -196,7 +198,7 @@ class QuestionManagementIntegrationTest {
     void generatesNumericOnlyThreeChoiceOptionsAndPersistsThemForManualQuestion() throws Exception {
         mvc.perform(write(post(LIST, review), owner).content(body("유방암은 계약일로부터 며칠 경과 이전 발생 시 별도 지급률이 적용되나요?")))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.options.length()").value(3));
+                .andExpect(jsonPath("$.data.questionId").isNumber());
         Long question = jdbc.queryForObject("select id from questions where review_id = ?", Long.class, review);
         var rows = jdbc.queryForList(
                 "select option_text, is_correct, is_critical from question_options where question_id = ?", question);
@@ -454,7 +456,7 @@ class QuestionManagementIntegrationTest {
         assertThat(questionCount()).isZero();
         mvc.perform(write(post(LIST, review), owner).content(body(CORRECTED)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.questionText").value(CORRECTED));
+                .andExpect(jsonPath("$.data.questionId").isNumber());
         assertThat(jdbc.queryForObject("select question_text from questions where review_id = ?", String.class, review))
                 .isEqualTo(CORRECTED);
         var calls = inOrder(validator);
