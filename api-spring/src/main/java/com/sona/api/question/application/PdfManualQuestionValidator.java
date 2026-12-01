@@ -27,7 +27,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.ClassPathResource;
 
-final class PdfManualQuestionValidator implements ManualQuestionValidator {
+final class PdfManualQuestionValidator {
     private static final Logger log = LoggerFactory.getLogger(PdfManualQuestionValidator.class);
     private static final String SCHEMA_NAME = "manual_question_pdf_validation_v5";
     private static final int MAX_PDF_BYTES = 20 * 1024 * 1024;
@@ -70,7 +70,6 @@ final class PdfManualQuestionValidator implements ManualQuestionValidator {
         this.schema = createSchema();
     }
 
-    @Override
     public void validate(String questionText, String termsKey, boolean suggestCorrection) {
         if (STANDALONE_ARITHMETIC
                 .matcher(

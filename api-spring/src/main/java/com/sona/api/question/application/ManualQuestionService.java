@@ -72,12 +72,7 @@ public class ManualQuestionService {
         this.write = new TransactionTemplate(transactionManager);
     }
 
-    public Question create(Long memberId, Long reviewId, String text, boolean suggestCorrection) {
-        return create(memberId, reviewId, text, suggestCorrection, false);
-    }
-
-    public Question create(
-            Long memberId, Long reviewId, String text, boolean suggestCorrection, boolean confirmWarnings) {
+    public Question create(Long memberId, Long reviewId, String text) {
         requireOutsideTransaction();
         var snapshot = read.execute(status -> {
             var review = editableReview(memberId, reviewId);
@@ -86,8 +81,7 @@ public class ManualQuestionService {
                     .toList();
             return new Snapshot(reviewId, review.getUpdatedAt(), null, terms(reviewId), existingQuestionTexts);
         });
-        var decision = validate(
-                text, snapshot.terms(), null, suggestCorrection, confirmWarnings, snapshot.existingQuestionTexts());
+        var decision = validate(text, snapshot.terms(), null, snapshot.existingQuestionTexts());
         var generated = decision == null
                 ? optionGenerator.generate(
                         text, snapshot.terms().key(), snapshot.terms().productGuideKey())
@@ -109,12 +103,7 @@ public class ManualQuestionService {
         });
     }
 
-    public Question update(Long memberId, Long questionId, String text, boolean suggestCorrection) {
-        return update(memberId, questionId, text, suggestCorrection, false);
-    }
-
-    public Question update(
-            Long memberId, Long questionId, String text, boolean suggestCorrection, boolean confirmWarnings) {
+    public Question update(Long memberId, Long questionId, String text) {
         requireOutsideTransaction();
         var snapshot = read.execute(status -> {
             var reviewId = ownedReviewId(memberId, questionId);
@@ -138,13 +127,7 @@ public class ManualQuestionService {
                 return current;
             });
         }
-        var decision = validate(
-                text,
-                snapshot.terms(),
-                questionId,
-                suggestCorrection,
-                confirmWarnings,
-                snapshot.existingQuestionTexts());
+        var decision = validate(text, snapshot.terms(), questionId, snapshot.existingQuestionTexts());
         var generated = decision == null
                 ? optionGenerator.generate(
                         text, snapshot.terms().key(), snapshot.terms().productGuideKey())
@@ -255,21 +238,15 @@ public class ManualQuestionService {
         return new Terms(terms.getId(), terms.getVersion(), terms.getS3Path(), productGuideKey);
     }
 
-    private BusinessException validate(
-            String text,
-            Terms terms,
-            Long questionId,
-            boolean suggestCorrection,
-            boolean confirmWarnings,
-            List<String> existingQuestionTexts) {
+    private BusinessException validate(String text, Terms terms, Long questionId, List<String> existingQuestionTexts) {
         if (terms == null) {
             throw new BusinessException(
                     ErrorCode.QUESTION_VALIDATION_CONTEXT_UNAVAILABLE, details("TERMS_DOCUMENT_MISSING", questionId));
         }
         try {
-            validator.validate(text, terms.key(), suggestCorrection);
+            validator.validate(text, terms.key());
             var warnings = RuleBasedManualQuestionValidator.warnings(text, existingQuestionTexts);
-            if (!warnings.isEmpty() && !confirmWarnings) {
+            if (!warnings.isEmpty()) {
                 var details = new LinkedHashMap<String, Object>();
                 details.put("status", "WARNING");
                 details.put(
@@ -286,7 +263,6 @@ public class ManualQuestionService {
         } catch (BusinessException decision) {
             if (decision.getErrorCode() != ErrorCode.QUESTION_VALIDATION_FAILED
                     && decision.getErrorCode() != ErrorCode.QUESTION_VALIDATION_CONTEXT_UNAVAILABLE
-                    && decision.getErrorCode() != ErrorCode.QUESTION_CORRECTION_CONFIRMATION_REQUIRED
                     && decision.getErrorCode() != ErrorCode.QUESTION_VALIDATION_WARNING) {
                 throw decision;
             }

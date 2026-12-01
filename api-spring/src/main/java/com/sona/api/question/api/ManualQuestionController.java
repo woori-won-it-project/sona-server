@@ -24,7 +24,6 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -41,14 +40,8 @@ public class ManualQuestionController {
     public ApiResponse<CreatedQuestion> create(
             @Parameter(hidden = true) @LoginMember Long memberId,
             @PathVariable Long reviewId,
-            @Parameter(description = "호환용 파라미터입니다. 규칙 기반 질문 검증은 AI 교정 문장을 생성하지 않습니다.")
-                    @RequestParam(defaultValue = "false")
-                    boolean suggestCorrection,
-            @Parameter(description = "유사 문항 또는 모호한 표현의 경고를 확인한 뒤 재요청할 때 true로 설정합니다.")
-                    @RequestParam(defaultValue = "false")
-                    boolean confirmWarnings,
             @RequestBody Input request) {
-        var question = questions.create(memberId, reviewId, request.text(), suggestCorrection, confirmWarnings);
+        var question = questions.create(memberId, reviewId, request.text());
         return ApiResponse.of(new CreatedQuestion(question.getId()));
     }
 
@@ -57,15 +50,8 @@ public class ManualQuestionController {
     public ApiResponse<Item> update(
             @Parameter(hidden = true) @LoginMember Long memberId,
             @PathVariable Long questionId,
-            @Parameter(description = "호환용 파라미터입니다. 규칙 기반 질문 검증은 AI 교정 문장을 생성하지 않습니다.")
-                    @RequestParam(defaultValue = "false")
-                    boolean suggestCorrection,
-            @Parameter(description = "유사 문항 또는 모호한 표현의 경고를 확인한 뒤 재요청할 때 true로 설정합니다.")
-                    @RequestParam(defaultValue = "false")
-                    boolean confirmWarnings,
             @RequestBody Input request) {
-        return ApiResponse.of(questionQuery.item(
-                memberId, questions.update(memberId, questionId, request.text(), suggestCorrection, confirmWarnings)));
+        return ApiResponse.of(questionQuery.item(memberId, questions.update(memberId, questionId, request.text())));
     }
 
     @Operation(summary = "직접 작성 검증 질문 삭제 (14)")
@@ -86,9 +72,6 @@ public class ManualQuestionController {
     }
 
     private String validationMessage(ErrorCode code, java.util.Map<String, Object> details) {
-        if (code == ErrorCode.QUESTION_VALIDATION_WARNING) {
-            return code.getMessage();
-        }
         if (code != ErrorCode.QUESTION_VALIDATION_FAILED || details == null) {
             return null;
         }
