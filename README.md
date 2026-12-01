@@ -206,6 +206,12 @@ Parameter Store 키 (값은 AWS에만 저장, 커밋 금지):
 - 모든 서비스의 도커 로그는 컨테이너당 10MB × 3개까지만 남깁니다
 - 확인: 서버에서 `docker compose -f infra/prod/docker-compose.yml logs --tail 50 alloy`
 
+대시보드 (`infra/monitoring/dashboards/*.json`: 서비스·업무·AI·시스템·로그):
+
+1. Grafana Cloud → Dashboards → New → Import 에서 JSON 파일을 올립니다.
+2. 데이터 소스 선택 칸에서 Prometheus 는 `grafanacloud-...-prom`, Loki 는 `grafanacloud-...-logs` 를 고릅니다 (JSON 에는 uid 가 없고 가져올 때 고르게 되어 있음).
+3. 같은 uid(`sona-service` 등)로 다시 가져오면 덮어씁니다. 대시보드를 화면에서 고쳤다면 JSON 으로 내보내 이 폴더에 반영합니다.
+
 ## 주의사항
 
 - `.env`, 원본 데이터(`data/raw/`, hwp 등), dump 파일은 **절대 커밋하지 않습니다.** 이 레포는 public입니다.
