@@ -266,7 +266,9 @@ public final class ReviewQuestionAnalysisService {
             return results;
         }
         boolean canRetry = !Thread.currentThread().isInterrupted()
-                && totalTimeout.toNanos() - (System.nanoTime() - started) >= SEARCH_RETRY_MIN_REMAINING.toNanos();
+                && (totalTimeout == null
+                        || totalTimeout.toNanos() - (System.nanoTime() - started)
+                                >= SEARCH_RETRY_MIN_REMAINING.toNanos());
         if (canRetry) {
             try {
                 results.set(firstFailedIndex, disputeSearch.search(queries.get(firstFailedIndex)));
@@ -417,11 +419,21 @@ public final class ReviewQuestionAnalysisService {
     }
 
     private Duration remaining(long started) {
-        long nanos = totalTimeout.toNanos() - (System.nanoTime() - started);
-        if (nanos <= 0 || Thread.currentThread().isInterrupted()) {
-            throw new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", "ANALYSIS_DEADLINE_EXCEEDED"));
+        if (Thread.currentThread().isInterrupted()) {
+            throw deadlineExceeded();
         }
-        return Duration.ofNanos(Math.min(nanos, requestTimeout.toNanos()));
+        if (totalTimeout == null) {
+            return requestTimeout;
+        }
+        long nanos = totalTimeout.toNanos() - (System.nanoTime() - started);
+        if (nanos <= 0) {
+            throw deadlineExceeded();
+        }
+        return Duration.ofNanos(requestTimeout == null ? nanos : Math.min(nanos, requestTimeout.toNanos()));
+    }
+
+    private BusinessException deadlineExceeded() {
+        return new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", "ANALYSIS_DEADLINE_EXCEEDED"));
     }
 
     public record Result(ProductAnalysis productAnalysis, List<CreatedQuestion> questions) {

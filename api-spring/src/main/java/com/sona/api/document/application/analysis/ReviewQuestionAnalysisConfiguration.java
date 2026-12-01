@@ -37,10 +37,8 @@ class ReviewQuestionAnalysisConfiguration {
             throw new IllegalStateException("sona.question.analysis.model must be configured");
         }
         var client = new OpenAiResponsesClient(mapper, environment);
-        var timeout = Duration.ofSeconds(
-                environment.getProperty("sona.question.analysis.request-timeout-seconds", Integer.class, 90));
-        var totalTimeout = Duration.ofSeconds(
-                environment.getProperty("sona.question.analysis.total-timeout-seconds", Integer.class, 240));
+        var timeout = configuredTimeout(environment, "sona.question.analysis.request-timeout-seconds");
+        var totalTimeout = configuredTimeout(environment, "sona.question.analysis.total-timeout-seconds");
         boolean compactInput =
                 environment.getProperty("sona.question.analysis.compact-generation-input", Boolean.class, false);
         var analyzer = new ReviewProductAnalyzer(
@@ -61,5 +59,10 @@ class ReviewQuestionAnalysisConfiguration {
                 timeout,
                 totalTimeout,
                 compactInput);
+    }
+
+    private Duration configuredTimeout(Environment environment, String property) {
+        Integer seconds = environment.getProperty(property, Integer.class);
+        return seconds == null ? null : Duration.ofSeconds(seconds);
     }
 }

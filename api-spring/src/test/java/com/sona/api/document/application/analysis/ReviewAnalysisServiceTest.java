@@ -168,8 +168,9 @@ class ReviewAnalysisServiceTest {
         verifyNoInteractions(storage, fake);
     }
 
-    @Test
-    void analyzesDocumentsSearchesCasesAndAtomicallySavesNumericQuestionOptions() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void analyzesDocumentsSearchesCasesAndAtomicallySavesNumericQuestionOptions(boolean limited) throws Exception {
         var review = review();
         saveDocument(review, DocumentType.TERMS);
         saveDocument(review, DocumentType.PRODUCT_GUIDE);
@@ -184,11 +185,18 @@ class ReviewAnalysisServiceTest {
         var searchCalls = new AtomicInteger();
         ResponsesClient fake = request -> {
             calls.incrementAndGet();
+            if (limited) {
+                assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(2));
+            } else {
+                assertThat(request.timeout()).isNull();
+            }
             return request.schemaName().equals("review_product_analysis")
                     ? new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON)
                     : new Completed(QuestionDraftOutputTest.wrap(QuestionDraftOutputTest.DRAFT));
         };
-        var settings = new ReviewProductAnalyzer.Settings("test-model", Duration.ofSeconds(2), Duration.ofSeconds(15));
+        var requestTimeout = limited ? Duration.ofSeconds(2) : null;
+        var settings = new ReviewProductAnalyzer.Settings(
+                "test-model", requestTimeout, limited ? Duration.ofSeconds(15) : null);
         var workflow = new ReviewQuestionAnalysisService(
                 reviews,
                 documents,
@@ -208,8 +216,8 @@ class ReviewAnalysisServiceTest {
                 transactions,
                 mapper,
                 "test-model",
-                Duration.ofSeconds(2),
-                Duration.ofSeconds(120),
+                requestTimeout,
+                limited ? Duration.ofSeconds(120) : null,
                 false);
 
         var result = workflow.analyze(1L, id);

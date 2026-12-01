@@ -69,6 +69,27 @@ class ReviewPdfDeadlineTest {
         assertThat(sent.getValue().timeout()).isEqualTo(Duration.ofSeconds(1));
     }
 
+    @Test
+    void acceptsAResponseBeyondTheFormerDefaultWhenBothTimeoutsAreUnset() throws Exception {
+        byte[] pdf = PdfFixture.pdf("Document text.");
+        when(storage.get("terms")).thenAnswer(ignored -> Optional.of(new ByteArrayInputStream(pdf)));
+        when(storage.get("guide")).thenAnswer(ignored -> Optional.of(new ByteArrayInputStream(pdf)));
+        var sent = ArgumentCaptor.forClass(Request.class);
+        when(client.respond(sent.capture())).thenAnswer(ignored -> {
+            now.set(Duration.ofMinutes(5).toNanos());
+            return new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON);
+        });
+        var unlimited = new ReviewProductAnalyzer(
+                storage,
+                client,
+                new ObjectMapper(),
+                new ReviewProductAnalyzer.Settings("test-model", null, null),
+                now::get);
+
+        assertThat(unlimited.analyze("terms", "guide")).isNotNull();
+        assertThat(sent.getValue().timeout()).isNull();
+    }
+
     private void assertDeadlineFailure() {
         assertThatThrownBy(() -> extractor.analyze("terms", "guide"))
                 .isInstanceOfSatisfying(
