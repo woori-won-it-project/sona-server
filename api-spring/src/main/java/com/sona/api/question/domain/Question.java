@@ -78,4 +78,15 @@ public class Question extends BaseTimeEntity {
     public void assignKeyPhrases(String keyPhrases) {
         this.keyPhrases = keyPhrases;
     }
+
+    public void select() {
+        if (status != QuestionStatus.APPROVED) {
+            status = QuestionStatus.SELECTED;
+        }
+    }
+
+    public void deselect() {
+        status = QuestionStatus.DRAFT;
+        approvedAt = null;
+    }
 }
