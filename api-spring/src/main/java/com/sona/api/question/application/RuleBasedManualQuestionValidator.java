@@ -63,7 +63,7 @@ final class RuleBasedManualQuestionValidator implements ManualQuestionValidator 
     private static final int MAX_LENGTH = 150;
 
     @Override
-    public void validate(String questionText, String termsKey, boolean suggestCorrection) {
+    public void validate(String questionText, String termsKey) {
         String reason = blockReason(questionText);
         if (reason != null) {
             throw rejected(reason);

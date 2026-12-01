@@ -7,7 +7,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -17,6 +17,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.jayway.jsonpath.JsonPath;
 import com.sona.api.global.auth.AuthSessionService;
 import com.sona.api.global.auth.CsrfTokenService;
 import com.sona.api.global.error.BusinessException;
@@ -27,6 +28,7 @@ import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDateTime;
 import java.util.Arrays;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
@@ -36,6 +38,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -45,6 +48,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -58,7 +62,6 @@ class QuestionManagementIntegrationTest {
     private static final String ORIGINAL = "암 입원비는 1회 입원당 최대 며칠까지 지급되나요?";
     private static final String CHANGED = "암 치료비는 최초 진단일부터 최대 몇 회까지 지급되나요?";
     private static final String TYPED = "청약을 철회할 때 보험료 반환 기한은 접수일부터  며칠(영업일)입니까?";
-    private static final String CORRECTED = "청약을 철회할 때 보험료 반환 기한은 접수일부터 며칠(영업일)입니까?";
 
     @Autowired
     MockMvc mvc;
@@ -173,15 +176,21 @@ class QuestionManagementIntegrationTest {
     }
 
     @Test
-    void createsDraftManualQuestionWithThreeOptions() throws Exception {
+    void createsDraftManualQuestionAndReadsItByReturnedId() throws Exception {
         mvc.perform(auth(post(LIST, review), owner)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(ORIGINAL)))
                 .andExpect(status().isForbidden());
-        mvc.perform(write(post(LIST, review), owner).content(body("  " + ORIGINAL + "  ")))
+        var created = mvc.perform(write(post(LIST, review), owner).content(body("  " + ORIGINAL + "  ")))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.questionId").isNumber())
-                .andExpect(jsonPath("$.data", aMapWithSize(1)));
+                .andExpect(jsonPath("$.data", aMapWithSize(1)))
+                .andReturn();
+        Number questionId = JsonPath.read(created.getResponse().getContentAsString(), "$.data.questionId");
+        mvc.perform(auth(get(ITEM, questionId), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.questionId").value(questionId))
+                .andExpect(jsonPath("$.data.questionText").value(ORIGINAL));
         var row = jdbc.queryForMap("select * from questions where review_id = ?", review);
         assertThat(row.get("source_type")).isEqualTo("MANUAL");
         assertThat(row.get("status")).isEqualTo("DRAFT");
@@ -219,29 +228,47 @@ class QuestionManagementIntegrationTest {
     }
 
     @Test
-    void blocksNormalizedDuplicatesAndReturnsConfirmableSimilarityWarnings() throws Exception {
-        Long existing = question("MANUAL", "DRAFT");
+    void blocksNormalizedDuplicates() throws Exception {
+        question("MANUAL", "DRAFT");
         String duplicate = "암 입원비는 1회 입원당 최대 며칠까지 지급 되나요?";
         mvc.perform(write(post(LIST, review), owner).content(body(duplicate)))
                 .andExpect(status().isUnprocessableEntity())
+                .andExpect(jsonPath("$.code").value("QUESTION_VALIDATION_FAILED"))
                 .andExpect(jsonPath("$.details.reason").value("DUPLICATE_QUESTION"));
         assertThat(questionCount()).isEqualTo(1);
+    }
 
-        String similar = "암 입원비는 1회 입원당 최대 며칠까지 보장되나요?";
-        mvc.perform(write(post(LIST, review), owner).content(body(similar)))
+    @ParameterizedTest
+    @CsvSource({"암 입원비는 1회 입원당 최대 며칠까지 보장되나요?, HIGH_SIMILARITY", "이것에 대한 보험금은 얼마인가요?, UNCLEAR_REFERENCE"})
+    void blocksWarningsOnCreateAndUpdateEvenWithLegacyConfirmation(String text, String warning) throws Exception {
+        question("MANUAL", "DRAFT");
+        mvc.perform(write(post(LIST, review), owner).content(body(CHANGED))).andExpect(status().isCreated());
+        Long target = jdbc.queryForObject(
+                "select id from questions where review_id = ? and question_text = ?", Long.class, review, CHANGED);
+
+        for (var create : List.of(post(LIST, review), post(LIST, review).queryParam("confirmWarnings", "true"))) {
+            expectWarning(create, text, warning)
+                    .andExpect(jsonPath("$.details.questionId").doesNotExist());
+        }
+        for (var update : List.of(patch(ITEM, target), patch(ITEM, target).queryParam("confirmWarnings", "true"))) {
+            expectWarning(update, text, warning)
+                    .andExpect(jsonPath("$.details.questionId").value(target));
+        }
+        assertThat(questionCount()).isEqualTo(2);
+        assertThat(jdbc.queryForObject("select question_text from questions where id = ?", String.class, target))
+                .isEqualTo(CHANGED);
+    }
+
+    private ResultActions expectWarning(MockHttpServletRequestBuilder request, String text, String warning)
+            throws Exception {
+        return mvc.perform(write(request, owner).content(body(text)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("QUESTION_VALIDATION_WARNING"))
                 .andExpect(jsonPath("$.details.status").value("WARNING"))
-                .andExpect(jsonPath("$.details.warnings[0].code").value("HIGH_SIMILARITY"));
-        assertThat(questionCount()).isEqualTo(1);
-
-        mvc.perform(write(post(LIST, review), owner)
-                        .param("confirmWarnings", "true")
-                        .content(body(similar)))
-                .andExpect(status().isCreated());
-        assertThat(questionCount()).isEqualTo(2);
-        assertThat(jdbc.queryForObject("select id from questions where id = ?", Long.class, existing))
-                .isEqualTo(existing);
+                .andExpect(jsonPath("$.details.warnings[0].code").value(warning))
+                .andExpect(jsonPath("$.details.warnings[0].similarity").isNumber())
+                .andExpect(jsonPath("$.details.warnings[0].message").isNotEmpty())
+                .andExpect(jsonPath("$.details.suggestedQuestionText").doesNotExist());
     }
 
     @Test
@@ -261,7 +288,7 @@ class QuestionManagementIntegrationTest {
                         ErrorCode.QUESTION_VALIDATION_FAILED,
                         Map.of("field", "questionText", "reason", "NOT_NUMERIC_ANSWERABLE")))
                 .when(validator)
-                .validate(text, "fixture-only-v1", false);
+                .validate(text, "fixture-only-v1");
         mvc.perform(write(post(LIST, review), owner).content(body(text)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("QUESTION_VALIDATION_FAILED"))
@@ -321,17 +348,13 @@ class QuestionManagementIntegrationTest {
         Long approved = question("MANUAL", "APPROVED");
         Long recommended = question("MISUNDERSTANDING", "DRAFT");
         Long manual = question("MANUAL", "DRAFT");
-        mvc.perform(write(patch(ITEM, approved), owner)
-                        .param("suggestCorrection", "true")
-                        .content(body(TYPED)))
+        mvc.perform(write(patch(ITEM, approved), owner).content(body(TYPED)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_QUESTION_STATUS"));
         mvc.perform(write(delete(ITEM, approved), owner))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("INVALID_QUESTION_STATUS"));
-        mvc.perform(write(patch(ITEM, recommended), owner)
-                        .param("suggestCorrection", "true")
-                        .content(body(TYPED)))
+        mvc.perform(write(patch(ITEM, recommended), owner).content(body(TYPED)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.message").value("허용되지 않는 질문 출처 또는 상태입니다."));
         mvc.perform(write(delete(ITEM, manual), other)).andExpect(status().isNotFound());
@@ -375,7 +398,7 @@ class QuestionManagementIntegrationTest {
                     return null;
                 })
                 .when(validator)
-                .validate(any(), any(), eq(false));
+                .validate(any(), any());
         mvc.perform(write(post(LIST, review), owner).content(body(ORIGINAL))).andExpect(status().isCreated());
         jdbc.update("delete from documents where id in (?, ?)", terms, latest);
         mvc.perform(write(post(LIST, review), owner).content(body(CHANGED)))
@@ -399,7 +422,7 @@ class QuestionManagementIntegrationTest {
                         ErrorCode.QUESTION_VALIDATION_FAILED,
                         Map.of("field", "questionText", "reason", "PRODUCT_UNRELATED")))
                 .when(validator)
-                .validate(unrelated, "fixture-only-v1", false);
+                .validate(unrelated, "fixture-only-v1");
         mvc.perform(write(post(LIST, review), owner).content(body(unrelated)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("QUESTION_VALIDATION_FAILED"))
@@ -414,14 +437,12 @@ class QuestionManagementIntegrationTest {
         doThrow(new BusinessException(
                         ErrorCode.QUESTION_VALIDATION_CONTEXT_UNAVAILABLE, Map.of("reason", "REQUIRED_TERMS_MISSING")))
                 .when(validator)
-                .validate(CHANGED, "fixture-only-v1", false);
+                .validate(CHANGED, "fixture-only-v1");
         mvc.perform(write(patch(ITEM, question), owner).content(body(CHANGED)))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.details.questionId").value(question));
 
-        doThrow(new BusinessException(ErrorCode.AI_CALL_FAILED))
-                .when(validator)
-                .validate(CHANGED, "fixture-only-v1", false);
+        doThrow(new BusinessException(ErrorCode.AI_CALL_FAILED)).when(validator).validate(CHANGED, "fixture-only-v1");
         mvc.perform(write(patch(ITEM, question), owner).content(body(CHANGED)))
                 .andExpect(status().isBadGateway())
                 .andExpect(jsonPath("$.code").value("AI_CALL_FAILED"));
@@ -434,35 +455,22 @@ class QuestionManagementIntegrationTest {
     }
 
     @Test
-    void previewsACorrectionWithoutCreatingAndValidatesTheAcceptedText() throws Exception {
-        offerCorrection();
-        mvc.perform(write(post(LIST, review), other)
-                        .param("suggestCorrection", "true")
-                        .content(body(TYPED)))
-                .andExpect(status().isNotFound());
+    void ignoresLegacyCorrectionParameterAndSavesSubmittedText() throws Exception {
+        mvc.perform(write(post(LIST, review), other).content(body(TYPED))).andExpect(status().isNotFound());
         mvc.perform(auth(post(LIST, review), owner)
-                        .param("suggestCorrection", "true")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(TYPED)))
                 .andExpect(status().isForbidden());
         verifyNoInteractions(validator);
         mvc.perform(write(post(LIST, review), owner)
-                        .param("suggestCorrection", "true")
+                        .queryParam("suggestCorrection", "true")
                         .content(body(TYPED)))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("QUESTION_CORRECTION_CONFIRMATION_REQUIRED"))
-                .andExpect(jsonPath("$.details.suggestedQuestionText").value(CORRECTED))
-                .andExpect(jsonPath("$.details.questionId").doesNotExist());
-        assertThat(questionCount()).isZero();
-        mvc.perform(write(post(LIST, review), owner).content(body(CORRECTED)))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.data.questionId").isNumber());
+                .andExpect(jsonPath("$.data.questionId").isNumber())
+                .andExpect(jsonPath("$.data", aMapWithSize(1)));
         assertThat(jdbc.queryForObject("select question_text from questions where review_id = ?", String.class, review))
-                .isEqualTo(CORRECTED);
-        var calls = inOrder(validator);
-        calls.verify(validator).validate(TYPED, "fixture-only-v1", true);
-        calls.verify(validator).validate(CORRECTED, "fixture-only-v1", false);
-        calls.verifyNoMoreInteractions();
+                .isEqualTo(TYPED);
+        verify(validator).validate(TYPED, "fixture-only-v1");
     }
 
     @Test
@@ -474,20 +482,13 @@ class QuestionManagementIntegrationTest {
         var original = jdbc.queryForMap("select * from questions where id = ?", question);
         var reviewUpdatedAt =
                 jdbc.queryForObject("select updated_at from reviews where id = ?", LocalDateTime.class, review);
-        offerCorrection();
-        mvc.perform(write(patch(ITEM, question), owner)
-                        .param("suggestCorrection", "true")
-                        .content(body(TYPED)))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.details.questionId").value(question))
-                .andExpect(jsonPath("$.details.suggestedQuestionText").value(CORRECTED));
 
         String changedMeaning = "90일 전에는 통원도 보장됩니까?";
         doThrow(new BusinessException(
                         ErrorCode.QUESTION_VALIDATION_FAILED,
                         Map.of("field", "questionText", "reason", "AMBIGUOUS_WORDING")))
                 .when(validator)
-                .validate(changedMeaning, "fixture-only-v1", false);
+                .validate(changedMeaning, "fixture-only-v1");
         mvc.perform(write(patch(ITEM, question), owner).content(body(changedMeaning)))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.details.reason").value("AMBIGUOUS_WORDING"));
@@ -497,15 +498,12 @@ class QuestionManagementIntegrationTest {
         assertThat(jdbc.queryForObject("select updated_at from reviews where id = ?", LocalDateTime.class, review))
                 .isEqualTo(reviewUpdatedAt);
 
-        mvc.perform(write(patch(ITEM, question), owner).content(body(TYPED)))
+        mvc.perform(write(patch(ITEM, question), owner)
+                        .queryParam("suggestCorrection", "true")
+                        .content(body(TYPED)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.questionText").value(TYPED))
                 .andExpect(jsonPath("$.data.status").value("SELECTED"));
-        var calls = inOrder(validator);
-        calls.verify(validator).validate(TYPED, "fixture-only-v1", true);
-        calls.verify(validator).validate(changedMeaning, "fixture-only-v1", false);
-        calls.verify(validator).validate(TYPED, "fixture-only-v1", false);
-        calls.verifyNoMoreInteractions();
         assertThat(jdbc.queryForMap(
                         "select question_text, reference_answer, reference_answer_reason from questions where id = ?",
                         question))
@@ -551,15 +549,15 @@ class QuestionManagementIntegrationTest {
                             .isFalse();
                     validationStarted.countDown();
                     assertThat(finishValidation.await(5, TimeUnit.SECONDS)).isTrue();
-                    throw correctionRequired();
+                    throw new BusinessException(
+                            ErrorCode.QUESTION_VALIDATION_FAILED,
+                            Map.of("field", "questionText", "reason", "AMBIGUOUS_WORDING"));
                 })
                 .when(validator)
-                .validate(eq(CHANGED), any(), eq(true));
+                .validate(eq(CHANGED), any());
         var request = CompletableFuture.supplyAsync(() -> {
             try {
-                return mvc.perform(write(patch(ITEM, question), owner)
-                        .param("suggestCorrection", "true")
-                        .content(body(CHANGED)));
+                return mvc.perform(write(patch(ITEM, question), owner).content(body(CHANGED)));
             } catch (Exception failure) {
                 throw new CompletionException(failure);
             }
@@ -578,15 +576,6 @@ class QuestionManagementIntegrationTest {
         if (reason != null) {
             response.andExpect(jsonPath("$.details.reason").value(reason));
         }
-    }
-
-    private void offerCorrection() {
-        doThrow(correctionRequired()).when(validator).validate(TYPED, "fixture-only-v1", true);
-    }
-
-    private BusinessException correctionRequired() {
-        return new BusinessException(
-                ErrorCode.QUESTION_CORRECTION_CONFIRMATION_REQUIRED, Map.of("suggestedQuestionText", CORRECTED));
     }
 
     private Long terms(long version) {

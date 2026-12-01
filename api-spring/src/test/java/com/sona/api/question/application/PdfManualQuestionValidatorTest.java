@@ -206,11 +206,11 @@ class PdfManualQuestionValidatorTest {
         var client = mock(ResponsesClient.class);
         var validator = new ManualQuestionValidationConfiguration().manualQuestionValidator();
 
-        assertThatCode(() -> validator.validate(QUESTION, KEY, false)).doesNotThrowAnyException();
+        assertThatCode(() -> validator.validate(QUESTION, KEY)).doesNotThrowAnyException();
         verifyNoInteractions(client);
     }
 
-    private void assertCode(ManualQuestionValidator validator, ErrorCode code) {
+    private void assertCode(PdfManualQuestionValidator validator, ErrorCode code) {
         assertThatThrownBy(() -> validator.validate(QUESTION, KEY, false))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
@@ -224,7 +224,7 @@ class PdfManualQuestionValidatorTest {
         return new ResponsesClient.Completed(response.toString());
     }
 
-    private ManualQuestionValidator validator(DocumentStorage storage, ResponsesClient client) throws IOException {
+    private PdfManualQuestionValidator validator(DocumentStorage storage, ResponsesClient client) throws IOException {
         return new PdfManualQuestionValidator(storage, client, MAPPER, "test-model", Duration.ofSeconds(1));
     }
 

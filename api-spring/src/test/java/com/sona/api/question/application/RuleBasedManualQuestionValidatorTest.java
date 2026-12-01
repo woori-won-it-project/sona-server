@@ -26,7 +26,7 @@ class RuleBasedManualQuestionValidatorTest {
                 "최대 보장기간은?"
             })
     void acceptsObjectiveInsuranceQuestionsWithOneNumericAnswer(String question) {
-        assertThatCode(() -> validator.validate(question, null, false)).doesNotThrowAnyException();
+        assertThatCode(() -> validator.validate(question, null)).doesNotThrowAnyException();
     }
 
     @ParameterizedTest
@@ -43,7 +43,7 @@ class RuleBasedManualQuestionValidatorTest {
                 "123456789"
             })
     void blocksQuestionsThatDoNotMeetTheNumericInsuranceRules(String question) {
-        assertThatThrownBy(() -> validator.validate(question, null, false))
+        assertThatThrownBy(() -> validator.validate(question, null))
                 .isInstanceOfSatisfying(BusinessException.class, error -> {
                     assertThat(error.getErrorCode()).isEqualTo(ErrorCode.QUESTION_VALIDATION_FAILED);
                     assertThat(error.getDetails()).containsKey("reason");
@@ -53,7 +53,7 @@ class RuleBasedManualQuestionValidatorTest {
     @Test
     void blocksQuestionsLongerThan150Characters() {
         String question = "보험".repeat(76);
-        assertThatThrownBy(() -> validator.validate(question, null, false))
+        assertThatThrownBy(() -> validator.validate(question, null))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         error -> assertThat(error.getDetails()).containsEntry("reason", "QUESTION_TOO_LONG"));
