@@ -89,4 +89,9 @@ public class Question extends BaseTimeEntity {
         status = QuestionStatus.DRAFT;
         approvedAt = null;
     }
+
+    public void approve(LocalDateTime approvedAt) {
+        status = QuestionStatus.APPROVED;
+        this.approvedAt = approvedAt;
+    }
 }

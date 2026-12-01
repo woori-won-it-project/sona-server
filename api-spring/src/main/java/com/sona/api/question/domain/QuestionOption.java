@@ -56,4 +56,11 @@ public class QuestionOption extends BaseCreatedEntity {
         this.correct = correct;
         this.critical = critical;
     }
+
+    public void applyApproval(boolean selectedAsCorrect) {
+        if (correct || selectedAsCorrect) {
+            critical = false;
+        }
+        correct = selectedAsCorrect;
+    }
 }
