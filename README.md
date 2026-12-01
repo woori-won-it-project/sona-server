@@ -182,6 +182,8 @@ Parameter Store 키 (값은 AWS에만 저장, 커밋 금지):
 | `/sona/prd/sona.llm.provider` | String (`openai`. 없으면 `mock` = 가짜 응답) |
 | `/sona/prd/sona.llm.model` | String (없으면 `gpt-6-luna`) |
 | `/sona/prd/sona.llm.api-key` | SecureString (OpenAI 키) |
+| `/sona/prd/sona.question.analysis.model` | String (문서 분석·질문 생성 모델. 없으면 `sona.question.validation.model`, 둘 다 없으면 분석 요청이 `AI_CALL_FAILED`) |
+| `/sona/prd/OPENAI_API_KEY` | SecureString (문서 분석·직접 작성 문항 보기 생성용 OpenAI 키. 없으면 두 기능만 꺼지고 앱은 정상 시작) |
 | `/sona/prd/sona.cors.allowed-origins` | String (콤마로 여러 개. 배포 프론트 `https://dxzuxt288lrcx.cloudfront.net` + 배포 프론트 도메인 `https://www.woorisona.site` + 공용 서버에 붙는 로컬 프론트 `http://localhost:5173`. 없으면 브라우저 요청이 `Invalid CORS request` 403) |
 
 ## 주의사항

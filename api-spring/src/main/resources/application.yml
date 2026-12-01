@@ -45,6 +45,12 @@ sona:
     provider: ${LLM_PROVIDER:mock}
     model: ${LLM_MODEL:gpt-6-luna}
     api-key: ${OPENAI_API_KEY:}
+  # 문서 분석·검증 문항 AI (OpenAI Responses API, 키는 OPENAI_API_KEY). 모델이나 키가 비면 앱은 뜨고 해당 기능 요청만 AI_CALL_FAILED
+  question:
+    analysis:
+      model: ${SONA_QUESTION_ANALYSIS_MODEL:}     # 문서 분석·질문 생성 모델. 비면 validation.model
+    validation:
+      model: ${SONA_QUESTION_VALIDATION_MODEL:}   # 직접 작성 문항 보기 생성 모델 (options.model 이 없을 때)
   embedding:
     model: text-embedding-3-small
     dimensions: 1536        # db/migration/V1__init.sql 의 vector(1536)과 맞출 것

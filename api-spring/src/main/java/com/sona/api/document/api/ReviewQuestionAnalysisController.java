@@ -1,5 +1,6 @@
 package com.sona.api.document.api;
 
+import com.sona.api.document.application.analysis.ReviewQuestionAnalysis;
 import com.sona.api.document.application.analysis.ReviewQuestionAnalysisService;
 import com.sona.api.global.auth.LoginMember;
 import com.sona.api.global.error.BusinessException;
@@ -20,14 +21,14 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/v1/reviews")
 @RequiredArgsConstructor
 public class ReviewQuestionAnalysisController {
-    private final ObjectProvider<ReviewQuestionAnalysisService> analysisProvider;
+    private final ObjectProvider<ReviewQuestionAnalysis> analysisProvider;
 
     @Operation(summary = "등록 문서 분석 및 숫자형 검증 질문·보기 생성 (9)")
     @PostMapping("/{reviewId}/analysis")
     @ResponseStatus(HttpStatus.OK)
     public ApiResponse<ReviewQuestionAnalysisService.Result> analyze(
             @Parameter(hidden = true) @LoginMember Long memberId, @PathVariable Long reviewId) {
-        ReviewQuestionAnalysisService analysis = analysisProvider.getIfAvailable();
+        ReviewQuestionAnalysis analysis = analysisProvider.getIfAvailable();
         if (analysis == null) {
             throw new BusinessException(ErrorCode.AI_CALL_FAILED);
         }
