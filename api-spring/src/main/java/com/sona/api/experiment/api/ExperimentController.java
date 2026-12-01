@@ -1,5 +1,6 @@
 package com.sona.api.experiment.api;
 
+import com.sona.api.experiment.application.ExperimentReportService;
 import com.sona.api.experiment.application.ExperimentService;
 import com.sona.api.global.auth.LoginMember;
 import com.sona.api.global.response.ApiResponse;
@@ -24,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class ExperimentController {
 
     private final ExperimentService experimentService;
+    private final ExperimentReportService experimentReportService;
 
     @Operation(summary = "실험 시작 · 재실험 (20, 28)", description = "202 로 바로 응답하고 백그라운드에서 실행한다. 끝났는지는 21번으로 확인")
     @PostMapping("/reviews/{reviewId}/experiments")
@@ -46,6 +48,14 @@ public class ExperimentController {
     public ApiResponse<List<PersonaResponsesResponse>> responses(
             @LoginMember Long memberId, @PathVariable Long experimentId) {
         return ApiResponse.of(experimentService.responses(memberId, experimentId));
+    }
+
+    @Operation(
+            summary = "분석 리포트",
+            description = "완료된 실험의 요약 · 문항별 · 페르소나 결과. 고객 유형별 집계는 personas 로 계산한다. 끝나지 않은 실험은 REPORT_NOT_READY")
+    @GetMapping("/experiments/{experimentId}/report")
+    public ApiResponse<ExperimentReportResponse> report(@LoginMember Long memberId, @PathVariable Long experimentId) {
+        return ApiResponse.of(experimentReportService.report(memberId, experimentId));
     }
 
     @Operation(summary = "실험 목록 (23)", description = "COMPLETED 실험만, roundNumber 오름차순")

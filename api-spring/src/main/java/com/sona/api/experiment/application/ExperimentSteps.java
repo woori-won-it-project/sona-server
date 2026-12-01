@@ -1,14 +1,9 @@
 package com.sona.api.experiment.application;
 
-import com.sona.api.document.domain.Clause;
-import com.sona.api.document.domain.ClauseRepository;
 import com.sona.api.document.domain.Document;
-import com.sona.api.document.domain.DocumentType;
 import com.sona.api.experiment.application.RunPlan.PersonaSlot;
 import com.sona.api.experiment.application.RunPlan.QuestionSnapshot;
 import com.sona.api.experiment.domain.Experiment;
-import com.sona.api.experiment.domain.ExperimentDocument;
-import com.sona.api.experiment.domain.ExperimentDocumentRepository;
 import com.sona.api.experiment.domain.ExperimentRepository;
 import com.sona.api.experiment.domain.ExperimentResponse;
 import com.sona.api.experiment.domain.ExperimentResponseRepository;
@@ -22,6 +17,7 @@ import com.sona.api.persona.domain.Persona;
 import com.sona.api.persona.domain.ReviewPersona;
 import com.sona.api.persona.domain.ReviewPersonaRepository;
 import com.sona.api.persona.engine.PersonaProfile;
+import com.sona.api.persona.engine.ReadResult;
 import com.sona.api.question.application.QuestionApprovalChecker;
 import com.sona.api.question.domain.Question;
 import com.sona.api.question.domain.QuestionOption;
@@ -49,16 +45,17 @@ public class ExperimentSteps {
     private static final List<String> KEYS = List.of("A", "B", "C");
 
     private final ExperimentRepository experimentRepository;
-    private final ExperimentDocumentRepository experimentDocumentRepository;
     private final ExperimentResponseRepository experimentResponseRepository;
     private final ReadingMemoRepository readingMemoRepository;
     private final ReviewPersonaRepository reviewPersonaRepository;
     private final QuestionRepository questionRepository;
     private final QuestionOptionRepository questionOptionRepository;
     private final QuestionApprovalChecker questionApprovalChecker;
-    private final ClauseRepository clauseRepository;
+    private final GuideTextReader guideTextReader;
 
-    public record GradedAnswer(long questionId, String option, String reason, GradingResult result) {}
+    /** @param evidenceSeen 정답 근거 문장을 하나라도 읽었나. 핵심 문구가 없는 질문이면 null */
+    public record GradedAnswer(
+            long questionId, String option, String reason, GradingResult result, Boolean evidenceSeen) {}
 
     @Transactional(readOnly = true)
     public RunPlan prepare(long experimentId) {
@@ -97,9 +94,7 @@ public class ExperimentSteps {
     }
 
     private String guideText(Document guide) {
-        return clauseRepository.findByDocumentIdOrderBySequenceAsc(guide.getId()).stream()
-                .map(ExperimentSteps::clauseText)
-                .collect(Collectors.joining("\n"));
+        return guideTextReader.textOf(guide);
     }
 
     /** 금융지식 단계별 개인 점수 평균 (점수가 있는 페르소나만). 같은 단계 안의 미세 보정 기준 */
@@ -113,15 +108,7 @@ public class ExperimentSteps {
     }
 
     private Document guideOf(long experimentId) {
-        return experimentDocumentRepository.findByExperimentId(experimentId).stream()
-                .map(ExperimentDocument::getDocument)
-                .filter(d -> d.getDocumentType() == DocumentType.PRODUCT_GUIDE)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("실험에 상품설명서가 없습니다."));
-    }
-
-    private static String clauseText(Clause c) {
-        return c.getTitle() == null ? c.getContent() : "[" + c.getTitle() + "]\n" + c.getContent();
+        return guideTextReader.guideOf(experimentId).orElseThrow(() -> new IllegalStateException("실험에 상품설명서가 없습니다."));
     }
 
     private static PersonaSlot slot(ReviewPersona rp, Map<FinancialLiteracy, Double> finMean) {
@@ -208,7 +195,12 @@ public class ExperimentSteps {
 
     @Transactional
     public void saveResult(
-            long experimentId, long reviewPersonaId, String memo, String firstImpression, List<GradedAnswer> answers) {
+            long experimentId,
+            long reviewPersonaId,
+            String memo,
+            String firstImpression,
+            ReadResult read,
+            List<GradedAnswer> answers) {
         Experiment experiment = experimentRepository.getReferenceById(experimentId);
         ReviewPersona reviewPersona = reviewPersonaRepository.getReferenceById(reviewPersonaId);
         Document guide = guideOf(experimentId);
@@ -217,6 +209,11 @@ public class ExperimentSteps {
                 .reviewPersona(reviewPersona)
                 .memo(memo)
                 .firstImpression(firstImpression)
+                .readCount(read.readCount())
+                .totalSentences(read.totalSentences())
+                .memoBudget(read.memoBudget())
+                .missedQuestionIds(String.join(",", read.missedUnits()))
+                .maskedTerms(String.join("\n", read.maskedTerms()))
                 .build());
         for (GradedAnswer a : answers) {
             experimentResponseRepository.save(ExperimentResponse.builder()
@@ -227,6 +224,7 @@ public class ExperimentSteps {
                     .selectedOption(a.option())
                     .responseReason(a.reason())
                     .gradingResult(a.result())
+                    .evidenceSeen(a.evidenceSeen())
                     .build());
         }
     }

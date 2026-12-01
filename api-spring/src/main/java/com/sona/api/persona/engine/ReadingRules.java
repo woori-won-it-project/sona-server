@@ -64,6 +64,11 @@ public final class ReadingRules {
         return Math.min(1.0, budget * position * form * kind);
     }
 
+    /** 괄호·각주·※ 문장인지 (잘 안 읽히는 형식). 리포트가 근거 문장 옆에 '괄호 안 문장' 표시를 붙일 때 쓴다 */
+    public static boolean isAside(String sentence) {
+        return format(sentence) == Format.ASIDE;
+    }
+
     /** 형식 가중치: 내용 단위를 볼 확률에도 같은 값을 쓴다 ({@link PersonaReader}) */
     static double formFactor(String sentence) {
         return switch (format(sentence)) {

@@ -1,0 +1,123 @@
+package com.sona.api.experiment.application;
+
+import com.sona.api.persona.engine.ContentUnit;
+import com.sona.api.persona.engine.ReadingRules;
+import com.sona.api.persona.engine.SentenceSplitter;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * 분석 리포트 계산 규칙 (이슈 #50). DB 를 보지 않는 순수 계산이라 따로 두고 단위 테스트한다.
+ * 기준은 팀이 확인한 리포트 목업(파일럿 WON 암보험 81명 실험)과 같다.
+ */
+public final class ReportCalculator {
+
+    /** 문항 상태: 정답률 50% 미만 위험, 80% 미만 주의, 그 이상 양호 */
+    public enum Level {
+        RISK,
+        CAUTION,
+        GOOD
+    }
+
+    /**
+     * 한 사람이 한 문항을 맞히거나 틀린 원인.
+     * 틀림: 근거 문장을 못 봄 → 봤지만 메모에 정답이 없음 → 메모에 정답이 있었는데 틀림 순서로 가른다.
+     * 맞음: 메모에 정답이 있었나로 가른다 (없는데 맞혔으면 찍었을 수 있음).
+     * UNKNOWN: 근거를 봤는지 기록이 없는 예전 실험의 오답
+     */
+    public enum Cause {
+        NOT_SEEN,
+        NOT_REMEMBERED,
+        REMEMBERED_BUT_WRONG,
+        CORRECT_FROM_MEMO,
+        CORRECT_WITHOUT_MEMO,
+        UNKNOWN
+    }
+
+    static final double RISK_BELOW = 50.0;
+    static final double CAUTION_BELOW = 80.0;
+
+    /** 숫자 + 바로 뒤 한 글자 (예: '1,000만원' → '1000만', '120일' → '120일') */
+    private static final Pattern NUMBER_HEAD = Pattern.compile("(\\d+)(\\D?)");
+
+    private ReportCalculator() {}
+
+    public static Level level(double accuracy) {
+        if (accuracy < RISK_BELOW) {
+            return Level.RISK;
+        }
+        return accuracy < CAUTION_BELOW ? Level.CAUTION : Level.GOOD;
+    }
+
+    /** a / b x 100, 소수 첫째 자리. b 가 0 이면 0 */
+    public static double percent(long a, long b) {
+        return b == 0 ? 0.0 : Math.round(a * 1000.0 / b) / 10.0;
+    }
+
+    /**
+     * 메모에 정답이 남았나. 띄어쓰기·쉼표를 무시하고 정답 보기 글이 그대로 있거나,
+     * 정답에 숫자가 있으면 '숫자 + 바로 뒤 한 글자'가 있으면 남은 것으로 본다 ('500만원' 정답에 메모 '500만').
+     */
+    public static boolean inMemo(String memo, String correctText) {
+        if (memo == null || correctText == null || correctText.isBlank()) {
+            return false;
+        }
+        String m = normalize(memo);
+        String c = normalize(correctText);
+        if (m.contains(c)) {
+            return true;
+        }
+        Matcher head = NUMBER_HEAD.matcher(c);
+        return head.find() && m.contains(head.group(1) + head.group(2));
+    }
+
+    public static Cause cause(boolean correct, Boolean evidenceSeen, boolean inMemo) {
+        if (correct) {
+            return inMemo ? Cause.CORRECT_FROM_MEMO : Cause.CORRECT_WITHOUT_MEMO;
+        }
+        if (evidenceSeen == null) {
+            return inMemo ? Cause.REMEMBERED_BUT_WRONG : Cause.UNKNOWN;
+        }
+        if (!evidenceSeen) {
+            return Cause.NOT_SEEN;
+        }
+        return inMemo ? Cause.REMEMBERED_BUT_WRONG : Cause.NOT_REMEMBERED;
+    }
+
+    /** 정답 근거 문장: 핵심 문구가 처음 나오는 문장과 그 문장이 괄호·주석인지 */
+    public record EvidenceSentence(String text, boolean aside) {}
+
+    /**
+     * 핵심 문구가 처음 나오는 설명서 문장. PDF 줄바꿈으로 괄호 문장이 끊겼으면 닫는 괄호가 나올 때까지 다음 문장을 3개까지 잇는다.
+     * 핵심 문구가 없거나 설명서에 없으면 null
+     */
+    public static EvidenceSentence evidence(String guideText, List<String> keyPhrases) {
+        if (guideText == null || keyPhrases == null || keyPhrases.isEmpty()) {
+            return null;
+        }
+        ContentUnit unit = new ContentUnit("evidence", keyPhrases);
+        List<String> sentences = SentenceSplitter.split(guideText);
+        for (int i = 0; i < sentences.size(); i++) {
+            if (!unit.appearsIn(sentences.get(i))) {
+                continue;
+            }
+            StringBuilder text = new StringBuilder(sentences.get(i));
+            for (int j = i + 1; j < Math.min(sentences.size(), i + 4) && unclosed(text); j++) {
+                text.append(' ').append(sentences.get(j));
+            }
+            return new EvidenceSentence(text.toString(), ReadingRules.isAside(sentences.get(i)));
+        }
+        return null;
+    }
+
+    private static boolean unclosed(CharSequence s) {
+        long open = s.chars().filter(ch -> ch == '(').count();
+        long close = s.chars().filter(ch -> ch == ')').count();
+        return open > close;
+    }
+
+    private static String normalize(String s) {
+        return s.replaceAll("[\\s,]", "");
+    }
+}
