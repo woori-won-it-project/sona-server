@@ -32,8 +32,10 @@ import org.springframework.core.io.ClassPathResource;
 
 final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGenerator {
     private static final Logger log = LoggerFactory.getLogger(PdfManualQuestionOptionGenerator.class);
-    private static final String SCHEMA_NAME = "manual_question_numeric_options_v2";
+    private static final String SCHEMA_NAME = "manual_question_numeric_options_v3";
     private static final int MAX_PDF_BYTES = 20 * 1024 * 1024;
+    private static final int MAX_PASSAGE_CHARS = 450;
+    private static final int PASSAGE_OVERLAP = 120;
     private static final Pattern NUMBER = Pattern.compile("[0-9]+(?:\\.[0-9]+)?");
     private static final Pattern SPACE = Pattern.compile("\\s+", Pattern.UNICODE_CHARACTER_CLASS);
 
@@ -76,14 +78,23 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
                     || guidePdf.isEncrypted()) {
                 throw failed();
             }
+            var passages = new LinkedHashMap<String, SourcePassage>();
+            collectPassages(termsPdf, DocumentType.TERMS, "T", passages);
+            collectPassages(guidePdf, DocumentType.PRODUCT_GUIDE, "G", passages);
+            if (passages.isEmpty()) {
+                throw failed("ANSWER_DOCUMENT_UNREADABLE");
+            }
+
             var input = mapper.createObjectNode().put("questionText", questionText);
+            var sources = input.putArray("sourcePassages");
+            passages.forEach((id, passage) -> sources.addObject()
+                    .put("id", id)
+                    .put("document", passage.document().name())
+                    .put("text", passage.text()));
             var result = client.respond(new ResponsesClient.Request(
                     model,
                     instructions,
-                    List.of(
-                            new ResponsesClient.Text(input.toString()),
-                            new ResponsesClient.Pdf("terms.pdf", termsBytes),
-                            new ResponsesClient.Pdf("product-guide.pdf", guideBytes)),
+                    List.of(new ResponsesClient.Text(input.toString())),
                     SCHEMA_NAME,
                     schema,
                     timeout));
@@ -107,7 +118,7 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
                 }
                 throw failed("UPSTREAM_OPTION_RESPONSE_INVALID");
             }
-            return parse(completed.json(), termsPdf, guidePdf);
+            return parse(completed.json(), passages);
         } catch (IOException failure) {
             throw failed();
         }
@@ -125,7 +136,7 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
         }
     }
 
-    private GeneratedQuestion parse(String payload, PDDocument termsPdf, PDDocument guidePdf) {
+    private GeneratedQuestion parse(String payload, Map<String, SourcePassage> passages) {
         JsonNode root;
         try {
             root = mapper.reader()
@@ -138,31 +149,21 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
         if (!root.isObject()
                 || root.size() != 3
                 || !root.path("options").isArray()
-                || root.path("options").size() != 3
+                || !root.has("answerEvidenceId")
                 || !root.path("keyPhrases").isArray()) {
             throw failed("INVALID_OPTION_RESPONSE");
         }
-        var evidence = root.path("answerEvidence");
-        int reportedPage = evidence.path("page").asInt(-1);
-        String evidenceQuote = evidence.path("quote").asText("");
-        String compactQuote = normalize(evidenceQuote);
-        DocumentType document = switch (evidence.path("document").asText()) {
-            case "TERMS" -> DocumentType.TERMS;
-            case "PRODUCT_GUIDE" -> DocumentType.PRODUCT_GUIDE;
-            default -> throw failed("INVALID_ANSWER_EVIDENCE");
-        };
-        if (!evidence.isObject()
-                || evidence.size() != 3
-                || !evidence.path("page").isIntegralNumber()
-                || !evidence.path("page").canConvertToInt()
-                || reportedPage < 1
-                || !evidence.path("quote").isTextual()
-                || compactQuote.length() < 12
-                || evidenceQuote.length() > 500) {
-            throw failed("INVALID_ANSWER_EVIDENCE");
+        var evidenceId = root.path("answerEvidenceId");
+        if (evidenceId.isNull() && root.path("options").isEmpty()) {
+            throw failed("ANSWER_EVIDENCE_NOT_FOUND");
         }
-        var sourcePdf = document == DocumentType.TERMS ? termsPdf : guidePdf;
-        int evidencePage = locatePage(sourcePdf, reportedPage, compactQuote);
+        var evidence = passages.get(evidenceId.textValue());
+        if (evidence == null) {
+            throw failed("ANSWER_EVIDENCE_UNVERIFIED");
+        }
+        if (root.path("options").size() != 3) {
+            throw failed("INVALID_OPTION_RESPONSE");
+        }
         var values = new HashSet<String>();
         var options = new ArrayList<GeneratedOption>();
         int correctCount = 0;
@@ -194,13 +195,16 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
         }
         var phrases = new LinkedHashSet<String>();
         if (!root.path("keyPhrases").isEmpty()) {
-            var guidePages = extractPages(guidePdf);
+            var guidePassages = passages.values().stream()
+                    .filter(passage -> passage.document() == DocumentType.PRODUCT_GUIDE)
+                    .map(passage -> normalize(passage.text()))
+                    .toList();
             for (var phrase : root.path("keyPhrases")) {
                 String value = phrase.asText("").strip();
                 if (phrase.isTextual()
                         && value.length() >= 3
                         && value.length() <= 255
-                        && guidePages.values().stream().anyMatch(page -> page.contains(normalize(value)))) {
+                        && guidePassages.stream().anyMatch(page -> page.contains(normalize(value)))) {
                     phrases.add(value);
                 }
                 if (phrases.size() == 5) {
@@ -208,58 +212,66 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
                 }
             }
         }
-        return new GeneratedQuestion(options, document, evidencePage, evidenceQuote, List.copyOf(phrases));
+        return new GeneratedQuestion(
+                options, evidence.document(), evidence.page(), evidence.text(), List.copyOf(phrases));
     }
 
-    private int locatePage(PDDocument document, int reportedPage, String quote) {
-        if (reportedPage <= document.getNumberOfPages()
-                && extractPage(document, reportedPage).contains(quote)) {
-            return reportedPage;
-        }
-        var matches = extractPages(document).entrySet().stream()
-                .filter(page -> page.getValue().contains(quote))
-                .map(Map.Entry::getKey)
-                .limit(2)
-                .toList();
-        if (matches.size() != 1) {
-            throw failed("ANSWER_EVIDENCE_UNVERIFIED");
-        }
-        return matches.getFirst();
-    }
-
-    private Map<Integer, String> extractPages(PDDocument pdf) {
-        Map<Integer, String> pages = new LinkedHashMap<>();
+    private void collectPassages(
+            PDDocument pdf, DocumentType documentType, String prefix, Map<String, SourcePassage> passages)
+            throws IOException {
         var buffer = new StringWriter();
-        try {
-            var stripper = new PDFTextStripper() {
-                @Override
-                public void processPage(PDPage page) throws IOException {
-                    buffer.getBuffer().setLength(0);
-                    super.processPage(page);
-                    pages.put(getCurrentPageNo(), normalize(buffer.toString()));
+        var stripper = new PDFTextStripper() {
+            @Override
+            public void processPage(PDPage page) throws IOException {
+                buffer.getBuffer().setLength(0);
+                super.processPage(page);
+                addPassages(buffer.toString(), documentType, prefix, getCurrentPageNo(), passages);
+            }
+        };
+        stripper.setSortByPosition(true);
+        stripper.setShouldSeparateByBeads(false);
+        stripper.writeText(pdf, buffer);
+    }
+
+    private void addPassages(
+            String text, DocumentType document, String prefix, int page, Map<String, SourcePassage> passages) {
+        int sequence = 0;
+        for (int start = 0; start < text.length(); ) {
+            int end = Math.min(start + MAX_PASSAGE_CHARS, text.length());
+            if (end < text.length()) {
+                // Keep nearby lines together where possible and overlap at a word boundary.
+                int boundary = end;
+                while (boundary > end - PASSAGE_OVERLAP && !Character.isWhitespace(text.charAt(boundary - 1))) {
+                    boundary--;
                 }
-            };
-            stripper.setSortByPosition(true);
-            stripper.setShouldSeparateByBeads(false);
-            stripper.writeText(pdf, buffer);
-            return pages;
-        } catch (IOException failure) {
-            throw failed("ANSWER_DOCUMENT_UNREADABLE");
+                if (boundary > end - PASSAGE_OVERLAP) {
+                    end = boundary;
+                } else if (Character.isHighSurrogate(text.charAt(end - 1))) {
+                    end--;
+                }
+            }
+            String excerpt = text.substring(start, end).strip();
+            if (!excerpt.isEmpty()) {
+                passages.put(prefix + page + "-" + ++sequence, new SourcePassage(document, page, excerpt));
+            }
+            if (end == text.length()) {
+                break;
+            }
+            start = end - PASSAGE_OVERLAP;
+            while (start < end && !Character.isWhitespace(text.charAt(start - 1))) {
+                start++;
+            }
+            if (start == end) {
+                // Even a long token without spaces needs overlap.
+                start = end - PASSAGE_OVERLAP;
+                if (Character.isLowSurrogate(text.charAt(start))) {
+                    start--;
+                }
+            }
         }
     }
 
-    private String extractPage(PDDocument pdf, int page) {
-        try {
-            var stripper = new PDFTextStripper();
-            stripper.setSortByPosition(true);
-            stripper.setShouldSeparateByBeads(false);
-            stripper.setStartPage(page);
-            stripper.setEndPage(page);
-            return normalize(stripper.getText(pdf));
-        } catch (IOException failure) {
-            throw failed();
-        }
-    }
+    private record SourcePassage(DocumentType document, int page, String text) {}
 
     private String normalize(String text) {
         return SPACE.matcher(Normalizer.normalize(text, Normalizer.Form.NFC))
@@ -277,16 +289,9 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
         option.put("type", "object").put("additionalProperties", false).set("properties", fields);
         option.putArray("required").add("value").add("correct").add("critical");
         properties.set("options", mapper.createObjectNode().put("type", "array").set("items", option));
-        var evidenceFields = mapper.createObjectNode();
-        var evidenceDocument = mapper.createObjectNode().put("type", "string");
-        evidenceDocument.putArray("enum").add("TERMS").add("PRODUCT_GUIDE");
-        evidenceFields.set("document", evidenceDocument);
-        evidenceFields.set("page", mapper.createObjectNode().put("type", "integer"));
-        evidenceFields.set("quote", mapper.createObjectNode().put("type", "string"));
-        var evidence = mapper.createObjectNode().put("type", "object").put("additionalProperties", false);
-        evidence.set("properties", evidenceFields);
-        evidence.putArray("required").add("document").add("page").add("quote");
-        properties.set("answerEvidence", evidence);
+        var evidenceId = mapper.createObjectNode();
+        evidenceId.putArray("type").add("string").add("null");
+        properties.set("answerEvidenceId", evidenceId);
         properties.set(
                 "keyPhrases",
                 mapper.createObjectNode()
@@ -294,7 +299,7 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
                         .set("items", mapper.createObjectNode().put("type", "string")));
         var root = mapper.createObjectNode().put("type", "object").put("additionalProperties", false);
         root.set("properties", properties);
-        root.putArray("required").add("options").add("answerEvidence").add("keyPhrases");
+        root.putArray("required").add("options").add("answerEvidenceId").add("keyPhrases");
         return root;
     }
 

@@ -15,6 +15,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.time.Duration;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.apache.pdfbox.pdmodel.PDPageContentStream;
@@ -28,12 +29,16 @@ class PdfManualQuestionOptionGeneratorTest {
             {"options":[{"value":"1","correct":false,"critical":false},
              {"value":"3","correct":true,"critical":false},
              {"value":"5","correct":false,"critical":false}],
-             "answerEvidence":{"document":"TERMS","page":1,"quote":"%s"},"keyPhrases":[]}
-            """.formatted(QUOTE);
+             "answerEvidenceId":"T2-1","keyPhrases":[]}
+            """;
 
     @Test
-    void usesTheExactTermsQuoteOnItsPhysicalPageWithoutGuidePhrases() throws IOException {
-        var generator = generator(RESULT);
+    void storesTheSelectedOriginalPassageAndPhysicalPage() throws IOException {
+        var captured = new AtomicReference<ResponsesClient.Request>();
+        var generator = generator(request -> {
+            captured.set(request);
+            return new ResponsesClient.Completed(RESULT);
+        });
         var result = generator.generate("How many business days does the refund take?", "terms", "guide");
         assertThat(result.options())
                 .extracting(ManualQuestionOptionGenerator.GeneratedOption::value)
@@ -46,11 +51,17 @@ class PdfManualQuestionOptionGeneratorTest {
         assertThat(result.sourcePage()).isEqualTo(2);
         assertThat(result.evidenceText()).isEqualTo(QUOTE);
         assertThat(result.keyPhrases()).isEmpty();
+
+        assertThat(captured.get().content()).hasSize(1);
+        var input = (ResponsesClient.Text) captured.get().content().getFirst();
+        var sources = new ObjectMapper().readTree(input.text()).path("sourcePassages");
+        assertThat(sources.get(1).path("id").asText()).isEqualTo("T2-1");
+        assertThat(sources.get(1).path("text").asText()).isEqualTo(QUOTE);
     }
 
     @Test
-    void failsIfTheQuoteDoesNotExistInItsCitedDocument() throws IOException {
-        var generator = generator(RESULT.replace("TERMS", "PRODUCT_GUIDE"));
+    void rejectsAnIdThatWasNotSentToTheModel() throws IOException {
+        var generator = generator(request -> new ResponsesClient.Completed(RESULT.replace("T2-1", "G9-1")));
         assertThatThrownBy(() -> generator.generate("How many business days?", "terms", "guide"))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
@@ -58,18 +69,26 @@ class PdfManualQuestionOptionGeneratorTest {
                                 assertThat(failure.getDetails()).containsEntry("reason", "ANSWER_EVIDENCE_UNVERIFIED"));
     }
 
-    private PdfManualQuestionOptionGenerator generator(String response) throws IOException {
+    @Test
+    void distinguishesMissingEvidenceFromAnUnknownId() throws IOException {
+        var generator = generator(request -> new ResponsesClient.Completed("""
+                        {"options":[],"answerEvidenceId":null,"keyPhrases":[]}
+                        """));
+        assertThatThrownBy(() -> generator.generate("How many business days?", "terms", "guide"))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure ->
+                                assertThat(failure.getDetails()).containsEntry("reason", "ANSWER_EVIDENCE_NOT_FOUND"));
+    }
+
+    private PdfManualQuestionOptionGenerator generator(ResponsesClient client) throws IOException {
         var storage = mock(DocumentStorage.class);
         var terms = pdf("Terms cover", QUOTE);
         var guide = pdf("Guide cover", "Insurance product summary.");
         when(storage.get("terms")).thenAnswer(ignored -> Optional.of(new ByteArrayInputStream(terms)));
         when(storage.get("guide")).thenAnswer(ignored -> Optional.of(new ByteArrayInputStream(guide)));
         return new PdfManualQuestionOptionGenerator(
-                storage,
-                request -> new ResponsesClient.Completed(response),
-                new ObjectMapper(),
-                "fixture-model",
-                Duration.ofSeconds(1));
+                storage, client, new ObjectMapper(), "fixture-model", Duration.ofSeconds(1));
     }
 
     private byte[] pdf(String... pages) throws IOException {
