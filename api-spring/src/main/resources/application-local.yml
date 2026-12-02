@@ -6,6 +6,8 @@ spring:
   flyway:
     locations: classpath:db/migration,classpath:db/seed   # 테스트 계정 시드 포함
   rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
     host: ${RABBITMQ_HOST:localhost}
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:sona}
@@ -19,6 +21,9 @@ spring:
       port: ${REDIS_PORT:6379}
 
 sona:
+  question:
+    analysis:
+      queue: rabbit
   experiment:
     # rabbit = 실험을 RabbitMQ 큐로 실행 (이슈 #93), thread = 앱 안 스레드 풀 (RabbitMQ 없이 띄울 때)
     queue: ${SONA_EXPERIMENT_QUEUE:rabbit}
