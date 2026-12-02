@@ -206,7 +206,9 @@ Parameter Store 키 (값은 AWS에만 저장, 커밋 금지):
 - 모든 서비스의 도커 로그는 컨테이너당 10MB × 3개까지만 남깁니다
 - 확인: 서버에서 `docker compose -f infra/prod/docker-compose.yml logs --tail 50 alloy`
 
-대시보드 (`infra/monitoring/dashboards/*.json`: 서비스·업무·AI·시스템·로그):
+대시보드 (`infra/monitoring/dashboards/*.json`: 통합·서비스·업무·AI·시스템·로그):
+
+- `sona-overview.json`(통합 모니터링)은 앱 상태·서버 리소스·검수·실험 현황·오늘 AI 예상 비용·알림·ERROR 로그를 한 화면에 모은 첫 화면입니다. 상단 링크로 나머지 5개 대시보드로 이동합니다 (5개를 먼저 가져와야 링크가 열림)
 
 1. Grafana Cloud → Dashboards → New → Import 에서 JSON 파일을 올립니다.
 2. 데이터 소스 선택 칸에서 Prometheus 는 `grafanacloud-...-prom`, Loki 는 `grafanacloud-...-logs` 를 고릅니다 (JSON 에는 uid 가 없고 가져올 때 고르게 되어 있음).
