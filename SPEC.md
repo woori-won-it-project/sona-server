@@ -278,6 +278,7 @@ LIMIT 50;
 | 2026-12-01 | 운영 수집기 Grafana Alloy(v1.22.0, 호스트 네트워크): 앱 메트릭 localhost:8080/actuator/prometheus·서버 메트릭·sona-prd 컨테이너 로그를 Grafana Cloud 로. 라벨은 env·app·container·service·level 만. 접속 정보는 Parameter Store monitoring.*, 없어도 앱 배포는 계속. 모든 컨테이너 로그 10MB×3 (이슈 #74) | 서버 네트워크 수치를 정확히 보려면 호스트 네트워크 필요. 모니터링 장애가 배포를 막지 않게. 로그로 디스크가 차지 않게 |
 | 2026-12-01 | 응답시간 p95 는 고정 SLO 버킷(http 25ms~30s 10개, LLM 1s~300s 9개, 실험 10s~2h 10개)으로 근사. Micrometer 기본 히스토그램은 켜지 않음 (이슈 #76) | 기본 히스토그램은 예상 시계열이 Grafana Cloud 무료 한도의 42~94%, 고정 버킷은 14~22% |
 | 2026-12-02 | 페르소나가 읽을 상품설명서 글(clauses)은 실험 시작 때 PDF 에서 만든다. 첫 버전은 승인 문항의 상품설명서 근거 쪽 + 가까운 쪽을 15,000자까지(`sona.experiment.guide-chars`), 수정본은 이전 버전과 같은 쪽. PDFBox 쪽별, 위치 정렬 끔. 10 수정본 등록 `POST /reviews/{id}/documents` (documentType=PRODUCT_GUIDE, files 1개, 첫 실험 완료 후, 버전 +1, REUPLOAD) (이슈 #90) | 문항은 설명서 전체로 만들어 근거가 어디든 있을 수 있고, 전체를 읽히면 메모가 앞에서 차서 뒷부분 근거를 아무도 기억 못 함(파일럿 8-21). V1·V2 같은 쪽이어야 전후 비교가 공정. 정렬하면 표 칸이 섞임 |
+| 2026-12-02 | 실험 실행은 RabbitMQ quorum 큐 `sona.experiment.run`(prefetch 1, 동시 2, `sona.experiment.queue-concurrency`). 실험 시작 커밋 후 넣고, 처리 끝나야 ack. 다시 온 메시지는 반쯤 저장된 응답·메모를 지우고 처음부터, 끝난 실험은 건너뜀. 전달 3번 초과 → 실패 큐 `sona.experiment.run.dead` → FAILED. 큐에 못 넣으면 FAILED. RabbitMQ 없는 mock·test 는 `sona.experiment.queue=thread`(앱 스레드 풀, 시작 때 실행 중 실험 FAILED 정리) (이슈 #93) | 배포·재시작 때 돌던 실험이 끊기지 않게. RabbitMQ 인프라는 이미 로컬·운영에 있음. 결과를 지우고 다시 돌아 응답 중복 없음. 같은 메시지가 앱을 계속 죽이지 않게 전달 한도 |
 
 ## 10. 아직 정하지 않은 것
 
@@ -286,7 +287,6 @@ LIMIT 50;
 - 조항 개념 뽑기 방식과 개념 목록 파일 위치 (`resources/`)
 - 만든 질문이 좋은지 확인하는 기준
 - 분쟁사례의 "소비자가 믿은 것 / 실제 판단"을 질문 재료로 정리하는 방식
-- 실험 실행을 RabbitMQ 큐로 옮기는 시점 (지금은 스레드 풀)
 - 공용 개발 DB 운영 방식
 
 ## 11. 참고 문서
