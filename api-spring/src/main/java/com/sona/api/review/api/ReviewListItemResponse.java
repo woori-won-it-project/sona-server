@@ -10,6 +10,7 @@ import java.time.LocalDateTime;
 public record ReviewListItemResponse(
         Long reviewId,
         String filename,
+        Long latestVersion,
         DocumentType documentType,
         ReviewStatus status,
         ReviewStep currentStep,
@@ -19,6 +20,7 @@ public record ReviewListItemResponse(
         return new ReviewListItemResponse(
                 item.getReviewId(),
                 item.getFilename(),
+                item.getLatestVersion(),
                 DocumentType.PRODUCT_GUIDE,
                 item.getStatus(),
                 item.getCurrentStep(),

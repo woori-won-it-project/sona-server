@@ -56,7 +56,7 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
     }
 
     @Test
-    void returnsOnlyOwnedReviewsOrderedByUpdatedAtAndIdWithLatestGuide() throws Exception {
+    void returnsOnlyOwnedReviewsOrderedByUpdatedAtAndIdWithFirstGuideNameAndLatestVersion() throws Exception {
         Long older = insertReview(memberId, "COMPLETED", "2026-11-25 12:00:00");
         Long firstTied = insertReview(memberId, "IN_PROGRESS", "2026-11-28 10:30:00.123");
         Long secondTied = insertReview(memberId, "IN_PROGRESS", "2026-11-28 10:30:00.123");
@@ -70,7 +70,8 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.length()").value(3))
                 .andExpect(jsonPath("$.data[0].reviewId").value(secondTied))
-                .andExpect(jsonPath("$.data[0].filename").value("latest.pdf"))
+                .andExpect(jsonPath("$.data[0].filename").value("older.pdf"))
+                .andExpect(jsonPath("$.data[0].latestVersion").value(2))
                 .andExpect(jsonPath("$.data[0].documentType").value("PRODUCT_GUIDE"))
                 .andExpect(jsonPath("$.data[0].status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.data[0].currentStep").value("DOC_UPLOAD"))
@@ -79,6 +80,7 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
                 .andExpect(jsonPath("$.data[0].fileSize").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data[1].reviewId").value(firstTied))
                 .andExpect(jsonPath("$.data[1].filename").value(nullValue()))
+                .andExpect(jsonPath("$.data[1].latestVersion").value(nullValue()))
                 .andExpect(jsonPath("$.data[1].documentType").value("PRODUCT_GUIDE"))
                 .andExpect(jsonPath("$.data[2].reviewId").value(older));
     }
