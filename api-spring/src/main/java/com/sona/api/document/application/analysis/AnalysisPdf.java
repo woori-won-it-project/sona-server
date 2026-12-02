@@ -63,11 +63,19 @@ final class AnalysisPdf implements AutoCloseable {
     }
 
     List<String> readPages(Runnable checkDeadline) throws IOException {
+        return readPages(checkDeadline, true);
+    }
+
+    /**
+     * sortByPosition: true 면 화면 위치 순(기존 pdf 방식), false 면 PDF 에 적힌 순서(section 방식). 표가 많은 상품요약서는
+     * 위치 정렬을 하면 표 칸이 옆 칸 글과 섞여서 section 방식은 PDF 순서를 쓴다.
+     */
+    List<String> readPages(Runnable checkDeadline, boolean sortByPosition) throws IOException {
         checkDeadline.run();
         if (!source.getCurrentAccessPermission().canExtractContent()) {
             throw unsupportedTextPdf();
         }
-        var stripper = new PageTextStripper(source.getNumberOfPages(), checkDeadline);
+        var stripper = new PageTextStripper(source.getNumberOfPages(), checkDeadline, sortByPosition);
         stripper.writeText(source, stripper.buffer);
         if (stripper.pages.stream().noneMatch(page -> page.codePoints().anyMatch(Character::isLetterOrDigit))) {
             throw unsupportedTextPdf();
@@ -91,11 +99,11 @@ final class AnalysisPdf implements AutoCloseable {
         private final StringWriter buffer = new StringWriter();
         private final Runnable checkDeadline;
 
-        private PageTextStripper(int pageCount, Runnable checkDeadline) {
+        private PageTextStripper(int pageCount, Runnable checkDeadline, boolean sortByPosition) {
             pages = new ArrayList<>(Collections.nCopies(pageCount, ""));
             this.checkDeadline = checkDeadline;
             setLineSeparator("\n");
-            setSortByPosition(true);
+            setSortByPosition(sortByPosition);
             setShouldSeparateByBeads(false);
         }
 

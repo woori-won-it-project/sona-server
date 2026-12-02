@@ -10,6 +10,8 @@ import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.domain.DocumentRepository;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import com.sona.api.persona.ai.PersonaAi;
+import com.sona.api.persona.domain.PersonaRepository;
 import com.sona.api.question.domain.QuestionEvidenceRepository;
 import com.sona.api.question.domain.QuestionOptionRepository;
 import com.sona.api.question.domain.QuestionRepository;
@@ -17,6 +19,7 @@ import com.sona.api.review.domain.ReviewRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
@@ -109,6 +112,56 @@ class ReviewQuestionAnalysisConfigurationTest {
                         "OPENAI_API_KEY=sk-test")
                 .run(context -> assertThat(context.getBean(ReviewQuestionAnalysis.class))
                         .isInstanceOf(ReviewQuestionAnalysisService.class));
+    }
+
+    @Test
+    void 방식_설정이_없으면_pdf_방식이다() {
+        runner.withPropertyValues(
+                        "sona.question.analysis.model=gpt-test",
+                        "sona.question.validation.model=",
+                        "OPENAI_API_KEY=sk-test")
+                .run(context -> {
+                    var analysis = context.getBean(ReviewQuestionAnalysis.class);
+                    assertThat(analysis).isInstanceOf(ReviewQuestionAnalysisService.class);
+                    assertThat(ReflectionTestUtils.getField(analysis, "section"))
+                            .isNull();
+                });
+    }
+
+    @Test
+    void section_이면_같은_분석_서비스에_section_단계를_넣는다() {
+        runner.withBean(PersonaAi.class, () -> mock(PersonaAi.class))
+                .withBean(PersonaRepository.class, () -> mock(PersonaRepository.class))
+                .withPropertyValues(
+                        "sona.question.pipeline=section",
+                        "sona.question.analysis.model=gpt-test",
+                        "sona.question.validation.model=",
+                        "OPENAI_API_KEY=sk-test")
+                .run(context -> {
+                    var analysis = context.getBean(ReviewQuestionAnalysis.class);
+                    assertThat(analysis).isInstanceOf(ReviewQuestionAnalysisService.class);
+                    assertThat(ReflectionTestUtils.getField(analysis, "section"))
+                            .isInstanceOf(SectionQuestionPipeline.class);
+                });
+    }
+
+    @Test
+    void 모르는_방식이면_컨텍스트는_뜨고_분석_요청만_거절한다() {
+        runner.withPropertyValues(
+                        "sona.question.pipeline=sections",
+                        "sona.question.analysis.model=gpt-test",
+                        "sona.question.validation.model=",
+                        "OPENAI_API_KEY=sk-test")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    var analysis = context.getBean(ReviewQuestionAnalysis.class);
+                    assertThat(analysis).isNotInstanceOf(ReviewQuestionAnalysisService.class);
+                    assertThatThrownBy(() -> analysis.submit(1L, 1L))
+                            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                                assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AI_CALL_FAILED);
+                                assertThat(e.getDetails()).containsEntry("reason", "UNKNOWN_ANALYSIS_PIPELINE");
+                            });
+                });
     }
 
     private static void assertUnavailable(ReviewQuestionAnalysis analysis) {

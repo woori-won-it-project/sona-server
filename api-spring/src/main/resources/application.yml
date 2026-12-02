@@ -50,6 +50,15 @@ sona:
     pricing: {}
   # 문서 분석·검증 문항 AI (OpenAI Responses API, 키는 OPENAI_API_KEY). 모델이나 키가 비면 앱은 뜨고 해당 기능 요청만 AI_CALL_FAILED
   question:
+    # 문서 분석 방식: pdf = PDF 전체를 GPT 에 넣는 방식 (기본) / section = 상품요약서에서 읽을 범위를 골라 구간별로 만드는 방식 (이슈 #107)
+    pipeline: ${SONA_QUESTION_PIPELINE:pdf}
+    section:
+      # section 방식 GPT 요청의 reasoning effort (none/low/medium/high). 비우면 보내지 않음 = 모델 기본값
+      issue-reasoning-effort: ${SONA_SECTION_ISSUE_REASONING_EFFORT:}
+      generation-reasoning-effort: ${SONA_SECTION_GENERATION_REASONING_EFFORT:}
+      review-reasoning-effort: ${SONA_SECTION_REVIEW_REASONING_EFFORT:}
+      # 정답 후보에서 뺄 업계 공통 숫자 (콤마로 여러 개, 공백 없이 예: 90일)
+      common-numbers: ${SONA_SECTION_COMMON_NUMBERS:90일}
     analysis:
       model: ${SONA_QUESTION_ANALYSIS_MODEL:}     # 문서 분석·질문 생성 모델. 비면 validation.model
     validation:
@@ -82,3 +91,4 @@ management:
         "[http.server.requests]": 25ms,50ms,100ms,250ms,500ms,1s,2s,5s,10s,30s
         "[sona.llm.calls]": 1s,2s,5s,10s,20s,30s,60s,120s,300s
         "[sona.experiment.runs]": 10s,30s,60s,120s,300s,600s,1200s,1800s,3600s,7200s
+        "[sona.analysis.stage]": 1s,5s,10s,30s,60s,120s,300s   # 문서 분석 단계별 (이슈 #81, pipeline 태그 #107)
