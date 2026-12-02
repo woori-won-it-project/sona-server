@@ -3,15 +3,16 @@ package com.sona.api.review.api;
 import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.application.DocumentStorage.StorageException;
 import com.sona.api.global.auth.LoginMember;
-import com.sona.api.global.error.BusinessException;
-import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.response.ApiResponse;
+import com.sona.api.review.application.ReviewDetailSnapshot.DocumentMetadata;
 import com.sona.api.review.application.ReviewQueryService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -21,7 +22,9 @@ import org.springframework.web.bind.annotation.RestController;
 @RestController
 @RequestMapping("/api/v1/reviews")
 @RequiredArgsConstructor
+@Slf4j
 public class ReviewDetailController {
+    private static final Duration FILE_SIZE_BUDGET = Duration.ofSeconds(1);
 
     private final ObjectProvider<DocumentStorage> storage;
     private final ReviewQueryService reviewQueryService;
@@ -33,13 +36,15 @@ public class ReviewDetailController {
         var snapshot = reviewQueryService.getDetailSnapshot(memberId, reviewId);
         var documents = new ArrayList<ReviewDetailResponse.DocumentItem>(
                 snapshot.documents().size());
+        var documentStorage = storage.getIfAvailable();
+        long deadline = System.nanoTime() + FILE_SIZE_BUDGET.toNanos();
         for (var document : snapshot.documents()) {
             documents.add(new ReviewDetailResponse.DocumentItem(
                     document.documentId(),
                     document.documentType(),
                     document.filename(),
                     document.version(),
-                    sizeOf(document.s3Path())));
+                    sizeOf(documentStorage, document, deadline)));
         }
         return ApiResponse.of(new ReviewDetailResponse(
                 snapshot.reviewId(),
@@ -52,20 +57,22 @@ public class ReviewDetailController {
                 snapshot.completedAt()));
     }
 
-    private long sizeOf(String key) {
-        var documents = storage.getIfAvailable();
-        if (documents == null) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+    private Long sizeOf(DocumentStorage documentStorage, DocumentMetadata document, long deadline) {
+        long remainingMillis = Duration.ofNanos(deadline - System.nanoTime()).toMillis();
+        if (documentStorage == null || remainingMillis <= 0) {
+            return null;
         }
         try {
-            return documents
-                    .head(key)
-                    .orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR))
-                    .contentLength();
+            return documentStorage
+                    .head(document.s3Path(), Duration.ofMillis(remainingMillis))
+                    .map(DocumentStorage.Metadata::contentLength)
+                    .orElse(null);
         } catch (StorageException failure) {
-            var error = new BusinessException(ErrorCode.INTERNAL_ERROR);
-            error.initCause(failure);
-            throw error;
+            log.debug(
+                    "Review document size unavailable: documentId={}, reason={}",
+                    document.documentId(),
+                    failure.reason());
+            return null;
         }
     }
 }
