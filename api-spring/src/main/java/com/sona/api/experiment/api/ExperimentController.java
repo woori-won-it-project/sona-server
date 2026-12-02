@@ -2,6 +2,7 @@ package com.sona.api.experiment.api;
 
 import com.sona.api.experiment.application.ExperimentReportService;
 import com.sona.api.experiment.application.ExperimentService;
+import com.sona.api.experiment.application.GuideTextPreparer;
 import com.sona.api.global.auth.LoginMember;
 import com.sona.api.global.response.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -26,6 +27,7 @@ public class ExperimentController {
 
     private final ExperimentService experimentService;
     private final ExperimentReportService experimentReportService;
+    private final GuideTextPreparer guideTextPreparer;
 
     @Operation(summary = "실험 시작 · 재실험 (20, 28)", description = "202 로 바로 응답하고 백그라운드에서 실행한다. 끝났는지는 21번으로 확인")
     @PostMapping("/reviews/{reviewId}/experiments")
@@ -34,6 +36,8 @@ public class ExperimentController {
             @LoginMember Long memberId,
             @PathVariable Long reviewId,
             @Valid @RequestBody StartExperimentRequest request) {
+        // 페르소나가 읽을 설명서 글이 아직 없으면 PDF 에서 만든다 (이슈 #90). PDF 를 받는 동안 트랜잭션을 열지 않으려고 따로 부른다
+        guideTextPreparer.prepare(memberId, reviewId);
         return ApiResponse.of(experimentService.start(memberId, reviewId, request));
     }
 
