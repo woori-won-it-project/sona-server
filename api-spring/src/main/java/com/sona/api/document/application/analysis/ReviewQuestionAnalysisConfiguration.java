@@ -60,8 +60,6 @@ class ReviewQuestionAnalysisConfiguration {
         var client = new OpenAiResponsesClient(mapper, environment, metrics.getIfAvailable());
         var timeout = configuredTimeout(environment, "sona.question.analysis.request-timeout-seconds");
         var totalTimeout = configuredTimeout(environment, "sona.question.analysis.total-timeout-seconds");
-        boolean compactInput =
-                environment.getProperty("sona.question.analysis.compact-generation-input", Boolean.class, false);
         var analyzer = new ReviewProductAnalyzer(
                 storage, client, mapper, new ReviewProductAnalyzer.Settings(model, timeout, totalTimeout));
         return new ReviewQuestionAnalysisService(
@@ -78,8 +76,7 @@ class ReviewQuestionAnalysisConfiguration {
                 mapper,
                 model,
                 timeout,
-                totalTimeout,
-                compactInput);
+                totalTimeout);
     }
 
     private static String firstNonBlank(String first, String second) {

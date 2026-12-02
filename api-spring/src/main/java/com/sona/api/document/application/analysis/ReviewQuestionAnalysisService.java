@@ -76,16 +76,15 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             ObjectMapper mapper,
             String model,
             Duration requestTimeout,
-            Duration totalTimeout,
-            boolean compactInput) {
+            Duration totalTimeout) {
         this.reviews = reviews;
         this.documents = documents;
         this.analyzer = analyzer;
         this.storage = storage;
         this.client = client;
         this.disputeSearch = disputeSearch;
-        this.drafts = new ReviewQuestionDrafts(mapper, QuestionLimits.DEFAULT, compactInput);
-        this.reasonRewriter = compactInput ? new QuestionReasonRewriter(mapper, client) : null;
+        this.drafts = new ReviewQuestionDrafts(mapper, QuestionLimits.DEFAULT);
+        this.reasonRewriter = new QuestionReasonRewriter(mapper, client);
         this.questions = questions;
         this.evidences = evidences;
         this.options = options;
@@ -154,7 +153,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                         ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
             }
             stageStarted = finishStage(timings, stage, stageStarted);
-            if (reasonRewriter != null && pdfsInRequest.size() == 1) {
+            if (pdfsInRequest.size() == 1) {
                 stage = "REASON_REWRITE";
                 var timeout = reasonRewriteTimeout(started);
                 if (timeout == null) {

@@ -11,13 +11,11 @@ import java.time.Duration;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.api.Test;
 
 class DraftCitationSourcesTest {
-    @ParameterizedTest
-    @ValueSource(booleans = {false, true})
-    void selectsOriginalContextFromLatePagesWithinBothCatalogBudgets(boolean compact) throws Exception {
+    @Test
+    void selectsOriginalContextFromLatePagesWithinBothCatalogBudgets() throws Exception {
         String earlyPage = ("Early coverage pays 30% only after all documents are filed.\n").repeat(12);
         String lateTerms = "Article 2 (Late refund)\nLate refund for written claims:\nWithin 40% of the premium.";
         String lateGuide = "Late refund for written claims:\nWithin 40% of the premium.";
@@ -32,11 +30,11 @@ class DraftCitationSourcesTest {
                         PdfFixture.pdf(
                                 Stream.concat(Stream.generate(() -> earlyPage).limit(49), Stream.of(lateGuide))
                                         .toArray(String[]::new))));
-        var drafts = new ReviewQuestionDrafts(new ObjectMapper(), QuestionLimits.DEFAULT, compact);
+        var drafts = new ReviewQuestionDrafts(new ObjectMapper(), QuestionLimits.DEFAULT);
         var sources = drafts.readCitationSources(documents, () -> {});
         var cases = new DisputeCitationSources(List.of());
         var request = drafts.request("stub", Duration.ofSeconds(2), documents, null, cases, sources);
-        assertThat(request.content()).hasSize(compact ? 2 : 3);
+        assertThat(request.content()).hasSize(2);
         var fields = request.schema().at("/properties/caseBasedQuestions/items/properties");
         assertThat(fields.at("/termsEvidence/items/properties").fieldNames())
                 .toIterable()

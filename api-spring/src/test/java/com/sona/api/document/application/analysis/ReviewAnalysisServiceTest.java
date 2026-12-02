@@ -187,12 +187,18 @@ class ReviewAnalysisServiceTest {
             calls.incrementAndGet();
             if (limited) {
                 assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(2));
+            } else if (request.schemaName().equals(QuestionReasonRewriter.SCHEMA_NAME)) {
+                assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(20));
             } else {
                 assertThat(request.timeout()).isNull();
             }
-            return request.schemaName().equals("review_product_analysis")
-                    ? new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON)
-                    : new Completed(QuestionDraftOutputTest.wrap(QuestionDraftOutputTest.DRAFT));
+            return switch (request.schemaName()) {
+                case "review_product_analysis" -> new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON);
+                case "review_question_drafts" ->
+                    new Completed(QuestionDraftOutputTest.wrap(QuestionDraftOutputTest.DRAFT));
+                case QuestionReasonRewriter.SCHEMA_NAME -> new Completed("{\"Q1\":\"Check the proof requirement.\"}");
+                default -> throw new AssertionError(request.schemaName());
+            };
         };
         var requestTimeout = limited ? Duration.ofSeconds(2) : null;
         var settings = new ReviewProductAnalyzer.Settings(
@@ -217,8 +223,7 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 requestTimeout,
-                limited ? Duration.ofSeconds(120) : null,
-                false);
+                limited ? Duration.ofSeconds(120) : null);
 
         var result = workflow.analyze(1L, id);
 
@@ -227,6 +232,7 @@ class ReviewAnalysisServiceTest {
         assertThat(step(id)).isEqualTo(ReviewStep.QUESTION_SELECT);
         var savedQuestion = questions.findByReviewIdOrderByIdAsc(id).getFirst();
         assertThat(savedQuestion.getStatus().name()).isEqualTo("DRAFT");
+        assertThat(savedQuestion.getGenerationReason()).isEqualTo("Check the proof requirement.");
         assertThat(savedQuestion.getKeyPhrases()).isEqualTo("Pay after proof.");
         var savedOptions = options.findByQuestionIdOrderByOptionKeyAsc(savedQuestion.getId());
         assertThat(savedOptions).hasSize(3);
@@ -234,7 +240,7 @@ class ReviewAnalysisServiceTest {
         assertThat(savedOptions).filteredOn(option -> option.isCorrect()).hasSize(1);
         assertThat(evidences.findByQuestionIdIn(java.util.List.of(savedQuestion.getId())))
                 .hasSize(2);
-        assertThat(calls).hasValue(2);
+        assertThat(calls).hasValue(3);
         assertThat(searchCalls).hasValue(3);
     }
 
@@ -335,8 +341,7 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 null,
-                scenario.equals("short-budget") ? Duration.ofSeconds(15) : null,
-                true);
+                scenario.equals("short-budget") ? Duration.ofSeconds(15) : null);
 
         var result = workflow.analyze(1L, review.getId());
         var question = questions.findByReviewIdOrderByIdAsc(review.getId()).getFirst();
