@@ -30,6 +30,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 @Configuration(proxyBeanMethods = false)
 class ReviewQuestionAnalysisConfiguration {
     static final String UNAVAILABLE_REASON = "REVIEW_ANALYSIS_AI_UNAVAILABLE";
+    static final String STORAGE_UNAVAILABLE_REASON = "REVIEW_ANALYSIS_STORAGE_UNAVAILABLE";
 
     @Bean
     @Profile("!mock & !test")
@@ -54,13 +55,14 @@ class ReviewQuestionAnalysisConfiguration {
     /**
      * 분석 모델(sona.question.analysis.model, 없으면 sona.question.validation.model)과 OPENAI_API_KEY 가 모두 있어야 실제 분석을 한다.
      * 하나라도 없으면(공용 서버처럼 AI 를 쓰지 않는 환경) 앱 시작은 막지 않고, 분석 요청만 AI_CALL_FAILED 로 거절한다.
+     * 문서 저장소(S3)가 없어도 앱은 뜨고, 분석 요청만 STORAGE_UNAVAILABLE 로 거절한다 (이슈 #82).
      */
     @Bean
     @Profile("!mock & !test")
     ReviewQuestionAnalysis reviewQuestionAnalysisService(
             ReviewRepository reviews,
             DocumentRepository documents,
-            DocumentStorage storage,
+            ObjectProvider<DocumentStorage> storages,
             DisputeSearchService disputeSearch,
             QuestionRepository questions,
             QuestionEvidenceRepository evidences,
@@ -71,6 +73,14 @@ class ReviewQuestionAnalysisConfiguration {
             ObjectProvider<LlmMetrics> metrics,
             @Qualifier("reviewAnalysisExecutor") Executor executor,
             ReviewAnalysisLease lease) {
+        DocumentStorage storage = storages.getIfAvailable();
+        if (storage == null) {
+            // 시작 경고는 DocumentStorageStartupCheck 가 한 번만 남긴다
+            return (memberId, reviewId) -> {
+                throw new BusinessException(
+                        ErrorCode.STORAGE_UNAVAILABLE, Map.of("reason", STORAGE_UNAVAILABLE_REASON));
+            };
+        }
         // application.yml 에 빈 기본값이 있어 getProperty(이름, 기본값) 의 기본값이 쓰이지 않으므로 빈 값을 직접 건너뛴다
         var model = firstNonBlank(
                 environment.getProperty("sona.question.analysis.model", ""),

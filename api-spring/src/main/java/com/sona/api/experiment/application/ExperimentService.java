@@ -1,5 +1,7 @@
 package com.sona.api.experiment.application;
 
+import com.sona.api.document.application.DocumentStorage;
+import com.sona.api.document.domain.ClauseRepository;
 import com.sona.api.document.domain.Document;
 import com.sona.api.document.domain.DocumentRepository;
 import com.sona.api.document.domain.DocumentType;
@@ -38,6 +40,7 @@ import java.util.Map;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -57,6 +60,8 @@ public class ExperimentService {
     private final QuestionApprovalChecker questionApprovalChecker;
     private final ReviewFinder reviewFinder;
     private final ApplicationEventPublisher events;
+    private final ClauseRepository clauseRepository;
+    private final ObjectProvider<DocumentStorage> storages;
 
     @Transactional
     public StartExperimentResponse start(Long memberId, Long reviewId, StartExperimentRequest request) {
@@ -94,6 +99,14 @@ public class ExperimentService {
                 throw new BusinessException(ErrorCode.NEW_DOCUMENT_REQUIRED);
             }
             round = parent.getRoundNumber() + 1;
+        }
+        // 페르소나가 읽을 설명서 글이 없고 만들 저장소(S3)도 없으면, 빈 글로 실험하지 않게 거절한다 (이슈 #82).
+        // 저장소가 있으면 GuideTextPreparer 가 이미 글을 만들었거나 오류를 냈다
+        if (storages.getIfAvailable() == null
+                && clauseRepository
+                        .findByDocumentIdOrderBySequenceAsc(guide.getId())
+                        .isEmpty()) {
+            throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE, Map.of("reason", "GUIDE_TEXT_UNAVAILABLE"));
         }
 
         Experiment experiment = experimentRepository.save(Experiment.builder()
