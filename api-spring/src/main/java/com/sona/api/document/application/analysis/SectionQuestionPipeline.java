@@ -56,9 +56,19 @@ final class SectionQuestionPipeline {
             String issueReasoningEffort,
             String generationReasoningEffort,
             String reviewReasoningEffort,
-            Set<String> commonNumbers) {
+            Set<String> commonNumbers,
+            boolean rewriteEnabled) {
         Settings {
             commonNumbers = Set.copyOf(commonNumbers);
+        }
+
+        Settings(
+                String model,
+                String issueReasoningEffort,
+                String generationReasoningEffort,
+                String reviewReasoningEffort,
+                Set<String> commonNumbers) {
+            this(model, issueReasoningEffort, generationReasoningEffort, reviewReasoningEffort, commonNumbers, false);
         }
 
         /** 콤마로 여러 개. 공백·빈 칸은 무시한다 (예: "90일") */
@@ -73,8 +83,15 @@ final class SectionQuestionPipeline {
         }
     }
 
-    /** 심사 단계 결과. drafts 로 바꿀 때 문항의 판례 근거를 생성 단계 결과에서 찾는다 */
-    record ReviewOutcome(List<Reviewed> chosen, List<Drop> dropped, int generated, int passedJudge, int passedGuess) {}
+    /**
+     * 심사·찍기 검사를 통과한 문항(최종 고르기 전). cards 는 찍기 재검사(다시 쓰기)에 같은 패널을 쓰려고 함께 둔다.
+     */
+    record ReviewOutcome(
+            List<Reviewed> reviewed, List<Drop> dropped, int generated, int passedJudge, List<String> cards) {
+        int passedGuess() {
+            return reviewed.size();
+        }
+    }
 
     /** 상품요약서 PDF → 쪽별 줄. 운영은 {@link #readPdf}, 테스트는 한글 글꼴 없이 줄을 바로 준다 */
     @FunctionalInterface
@@ -178,11 +195,9 @@ final class SectionQuestionPipeline {
         var merged = SectionQuestionReview.merge(code.kept());
         dropped.addAll(merged.dropped());
         if (merged.kept().isEmpty()) {
-            return new ReviewOutcome(List.of(), dropped, items.size(), 0, 0);
+            return new ReviewOutcome(List.of(), dropped, items.size(), 0, List.of());
         }
-        var scores = new SectionQuestionReview.Judge(
-                        client, mapper, settings.model(), requestTimeout, settings.reviewReasoningEffort())
-                .judge(merged.kept(), cases(generated)::get, usage, dropped);
+        var scores = judge(requestTimeout).judge(merged.kept(), cases(generated)::get, usage, dropped);
         var passed = new ArrayList<Item>();
         for (Item item : merged.kept()) {
             var s = scores.get(item.id());
@@ -197,7 +212,7 @@ final class SectionQuestionPipeline {
             }
         }
         if (passed.isEmpty()) {
-            return new ReviewOutcome(List.of(), dropped, items.size(), 0, 0);
+            return new ReviewOutcome(List.of(), dropped, items.size(), 0, List.of());
         }
         var cards = personaCards.get();
         if (cards.isEmpty()) {
@@ -213,16 +228,66 @@ final class SectionQuestionPipeline {
                 reviewed.add(new Reviewed(item, scores.get(item.id()), g));
             }
         }
-        var chosen = SectionQuestionReview.select(reviewed);
         log.info(
-                "Section review: generated={}, afterCode={}, afterMerge={}, afterJudge={}, afterGuess={}, final={}",
+                "Section review: generated={}, afterCode={}, afterMerge={}, afterJudge={}, afterGuess={}",
                 items.size(),
                 code.kept().size(),
                 merged.kept().size(),
                 passed.size(),
-                reviewed.size(),
-                chosen.size());
-        return new ReviewOutcome(chosen, dropped, items.size(), passed.size(), reviewed.size());
+                reviewed.size());
+        return new ReviewOutcome(List.copyOf(reviewed), dropped, items.size(), passed.size(), cards);
+    }
+
+    boolean rewriteEnabled() {
+        return settings.rewriteEnabled();
+    }
+
+    /** 오답 다시 쓰기 ({@link SectionOptionRewrite}). 대상이 없으면 GPT 를 부르지 않는다 */
+    SectionOptionRewrite.Outcome rewrite(
+            SectionQuestionGeneration.Result generated,
+            ReviewOutcome reviewed,
+            Duration requestTimeout,
+            ResponsesUsage usage) {
+        var outcome = new SectionOptionRewrite(
+                        client,
+                        mapper,
+                        settings.model(),
+                        requestTimeout,
+                        settings.reviewReasoningEffort(),
+                        settings.commonNumbers())
+                .rewrite(
+                        reviewed.reviewed(),
+                        cases(generated)::get,
+                        persona,
+                        reviewed.cards(),
+                        judge(requestTimeout),
+                        usage);
+        log.info(
+                "Section rewrite: targets={}, rewritten={}, rechecked={}, improved={}, adopted={}, notes={}",
+                outcome.targets(),
+                outcome.rewritten(),
+                outcome.rechecked(),
+                outcome.improved(),
+                outcome.adopted(),
+                outcome.notes());
+        return outcome;
+    }
+
+    /** 유형별 문항 수 (NUMERIC·CONDITION·TARGET), 로그·측정용 */
+    static Map<SectionQuestionGeneration.QuestionType, Long> types(List<Reviewed> chosen) {
+        return chosen.stream()
+                .collect(Collectors.groupingBy(
+                        r -> r.item().question().type(), java.util.TreeMap::new, Collectors.counting()));
+    }
+
+    /** 최종 고르기 (최대 10, 하한 8보다 적으면 남은 것을 모두) */
+    static List<Reviewed> choose(List<Reviewed> reviewed) {
+        return SectionQuestionReview.select(reviewed);
+    }
+
+    private SectionQuestionReview.Judge judge(Duration requestTimeout) {
+        return new SectionQuestionReview.Judge(
+                client, mapper, settings.model(), requestTimeout, settings.reviewReasoningEffort());
     }
 
     /** 생성 결과의 문항에 1부터 번호를 붙인다. 대상(target)은 문항이 나온 블록 제목 (특약당 최대 개수 계산에 쓴다) */

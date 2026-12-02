@@ -23,6 +23,7 @@ import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStep;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -152,8 +153,61 @@ class SectionAnalysisServiceTest {
         assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
     }
 
+    @Test
+    void 다시_쓰기를_켜면_찍기율이_낮아진_오답으로_저장하고_다시_쓰기_단계를_따로_남긴다() {
+        long id = reviewWithDocuments();
+        var calls = new AtomicInteger();
+        var halfUntilRewritten =
+                SectionPipelineTest.persona(texts -> texts.contains("2회") && calls.incrementAndGet() % 2 == 0, "1회");
+
+        var result = service(
+                        SectionBench.mockServices().client(),
+                        mock(ResponsesClient.class),
+                        halfUntilRewritten,
+                        List.of("카드"),
+                        true)
+                .analyze(1L, id);
+
+        assertThat(result.questions())
+                .singleElement()
+                .satisfies(q -> assertThat(q.options())
+                        .extracting(ReviewQuestionAnalysisService.CreatedOption::optionText)
+                        .containsExactlyInAnyOrder("1회", "6회", "8회"));
+        assertThat(registry.get(AnalysisStageMetrics.NAME)
+                        .tags("pipeline", "section", "stage", "QUESTION_REWRITE", "outcome", "success")
+                        .timer()
+                        .count())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void 다시_쓰기를_끄면_다시_쓰기_단계가_없다() {
+        long id = reviewWithDocuments();
+
+        service(
+                        SectionBench.mockServices().client(),
+                        mock(ResponsesClient.class),
+                        SectionPipelineTest.neverCorrect(),
+                        List.of("카드"))
+                .analyze(1L, id);
+
+        assertThat(registry.find(AnalysisStageMetrics.NAME)
+                        .tags("stage", "QUESTION_REWRITE")
+                        .timer())
+                .isNull();
+    }
+
     private ReviewQuestionAnalysisService service(
             ResponsesClient sectionClient, ResponsesClient pdfClient, PersonaAi persona, List<String> cards) {
+        return service(sectionClient, pdfClient, persona, cards, false);
+    }
+
+    private ReviewQuestionAnalysisService service(
+            ResponsesClient sectionClient,
+            ResponsesClient pdfClient,
+            PersonaAi persona,
+            List<String> cards,
+            boolean rewrite) {
         var services = SectionBench.mockServices();
         var section = new SectionQuestionPipeline(
                 sectionClient,
@@ -161,7 +215,7 @@ class SectionAnalysisServiceTest {
                 persona,
                 () -> cards,
                 mapper,
-                new SectionQuestionPipeline.Settings("mock", "", "", "", services.commonNumbers()),
+                new SectionQuestionPipeline.Settings("mock", "", "", "", services.commonNumbers(), rewrite),
                 (storage, key, deadline) -> AnalysisBenchTest.SECTION_LINES);
         return new ReviewQuestionAnalysisService(
                 reviews,

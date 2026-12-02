@@ -145,8 +145,11 @@ class ReviewQuestionAnalysisConfiguration {
                             environment.getProperty("sona.question.section.generation-reasoning-effort", ""),
                             environment.getProperty("sona.question.section.review-reasoning-effort", ""),
                             SectionQuestionPipeline.Settings.commonNumbers(
-                                    environment.getProperty("sona.question.section.common-numbers", "90일"))));
-            log.info("문서 분석 방식: section (이슈 #107)");
+                                    environment.getProperty("sona.question.section.common-numbers", "90일")),
+                            environment.getProperty("sona.question.section.rewrite.enabled", Boolean.class, false)));
+            log.info(
+                    "문서 분석 방식: section (이슈 #107), 오답 다시 쓰기={}",
+                    environment.getProperty("sona.question.section.rewrite.enabled", Boolean.class, false));
         }
         var meterRegistry = registry.getIfAvailable();
         return new ReviewQuestionAnalysisService(

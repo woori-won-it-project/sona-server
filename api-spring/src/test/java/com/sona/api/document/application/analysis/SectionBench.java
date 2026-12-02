@@ -741,6 +741,9 @@ final class SectionBench {
             if (request.schemaName().equals(SectionQuestionGeneration.SCHEMA_NAME)) {
                 return new ResponsesClient.Completed(mockQuestion(text));
             }
+            if (request.schemaName().equals(SectionOptionRewrite.SCHEMA_NAME)) {
+                return new ResponsesClient.Completed(mockRewrite(text));
+            }
             String header = text.lines().skip(1).findFirst().orElse("");
             return new ResponsesClient.Completed(
                     "{\"issues\":[{\"caseKey\":\"Cmock\",\"issueType\":\"PAYMENT_CONDITION\",\"riderQuote\":\""
@@ -769,6 +772,21 @@ final class SectionBench {
                 + "\",\"kind\":\"OTHER_TARGET\",\"correct\":false,\"critical\":false}],\"answerReason\":\"모의\","
                 + "\"evidenceSentence\":\"" + escape(sentence) + "\",\"evidenceQuote\":\"" + escape(sentence)
                 + "\",\"caseKeys\":[\"Cmock\"]}]}";
+    }
+
+    /** 다시 쓰기: 정답 숫자 +5, +7 (같은 단위) */
+    static String mockRewrite(String input) {
+        String answer = input.lines()
+                .filter(l -> l.startsWith("정답: "))
+                .findFirst()
+                .orElse("정답: 1회")
+                .substring("정답: ".length());
+        String unit = SectionAnswerCandidates.unit(answer);
+        String digits = answer.replaceAll("^([\\d,]+).*$", "$1").replace(",", "");
+        long base = digits.chars().allMatch(Character::isDigit) && !digits.isEmpty() ? Long.parseLong(digits) : 1;
+        return "{\"options\":[{\"kind\":\"CONSUMER_BELIEF\",\"value\":\"" + escape((base + 5) + unit)
+                + "\",\"critical\":true},{\"kind\":\"OTHER_TARGET\",\"value\":\"" + escape((base + 7) + unit)
+                + "\",\"critical\":false}]}";
     }
 
     private static String escape(String text) {

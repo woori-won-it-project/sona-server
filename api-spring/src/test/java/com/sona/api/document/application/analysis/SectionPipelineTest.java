@@ -8,10 +8,12 @@ import com.sona.api.document.application.analysis.QuestionDraftOutput.Option;
 import com.sona.api.document.application.analysis.QuestionDraftOutput.SourceType;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import com.sona.api.global.openai.ResponsesClient;
 import com.sona.api.global.openai.ResponsesUsage;
 import com.sona.api.persona.ai.PersonaAi;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Predicate;
 import org.junit.jupiter.api.Test;
 
 /** section 방식 단계 연결(이슈 #107): 고르기 → 생성 → 심사·찍기 → 저장 형식 변환. GPT·검색·페르소나는 가짜 */
@@ -25,12 +27,13 @@ class SectionPipelineTest {
         var selected = pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage);
         var generated = pipeline.generate(selected, null, usage);
         var reviewed = pipeline.review(generated, null, usage);
+        var chosen = SectionQuestionPipeline.choose(reviewed.reviewed());
         var drafts = SectionDrafts.from(
-                reviewed.chosen(), SectionQuestionPipeline.casesByItem(generated), AnalysisBenchTest.SECTION_LINES);
+                chosen, SectionQuestionPipeline.casesByItem(generated), AnalysisBenchTest.SECTION_LINES);
 
         assertThat(selected).extracting(SectionBlocks.Block::title).contains("-. 무배당암수술특약A(L1)");
         assertThat(reviewed.generated()).isEqualTo(1);
-        assertThat(reviewed.chosen()).hasSize(1);
+        assertThat(chosen).hasSize(1);
         assertThat(usage.snapshot().calls()).isEqualTo(3); // 쟁점 판정 1 + 생성 1 + 심사 1 (찍기는 페르소나 AI)
         assertThat(drafts).singleElement().satisfies(draft -> {
             assertThat(draft.sourceType()).isEqualTo(SourceType.CASE_BASED);
@@ -62,7 +65,7 @@ class SectionPipelineTest {
 
         var reviewed = pipeline.review(generated, null, usage);
 
-        assertThat(reviewed.chosen()).isEmpty();
+        assertThat(reviewed.reviewed()).isEmpty();
         assertThat(reviewed.dropped()).anySatisfy(d -> assertThat(d.reason()).isEqualTo("GUESSABLE"));
     }
 
@@ -87,11 +90,11 @@ class SectionPipelineTest {
         var reviewed = pipeline.review(generated, null, usage);
 
         var drafts = SectionDrafts.from(
-                reviewed.chosen(),
+                reviewed.reviewed(),
                 SectionQuestionPipeline.casesByItem(generated),
                 List.of(new SectionText.Line(1, "다른 문서")));
 
-        assertThat(reviewed.chosen()).hasSize(1);
+        assertThat(reviewed.reviewed()).hasSize(1);
         assertThat(drafts).isEmpty();
     }
 
@@ -102,14 +105,23 @@ class SectionPipelineTest {
     }
 
     static SectionQuestionPipeline pipeline(PersonaAi persona, List<String> cards) {
+        return pipeline(SectionBench.mockServices().client(), persona, cards, false);
+    }
+
+    static SectionQuestionPipeline pipeline(ResponsesClient client, PersonaAi persona, boolean rewrite) {
+        return pipeline(client, persona, List.of("카드"), rewrite);
+    }
+
+    static SectionQuestionPipeline pipeline(
+            ResponsesClient client, PersonaAi persona, List<String> cards, boolean rewrite) {
         var services = SectionBench.mockServices();
         return new SectionQuestionPipeline(
-                services.client(),
+                client,
                 services.search(),
                 persona,
                 () -> cards,
                 new ObjectMapper(),
-                new SectionQuestionPipeline.Settings("mock", "", "", "", services.commonNumbers()),
+                new SectionQuestionPipeline.Settings("mock", "", "", "", services.commonNumbers(), rewrite),
                 (storage, key, deadline) -> AnalysisBenchTest.SECTION_LINES);
     }
 
@@ -124,18 +136,27 @@ class SectionPipelineTest {
     }
 
     private static PersonaAi answering(String correctText) {
+        return persona(options -> correctText != null, correctText);
+    }
+
+    /** 한 번 답할 때마다 보기 글 목록으로 맞힐지 정하고, 맞히면 correctText 보기를 고른다 */
+    static PersonaAi persona(Predicate<List<String>> answersCorrectly, String correctText) {
         return new PersonaAi() {
             @Override
             public List<PersonaAnswer> answer(String card, String memo, List<QuestionWithOptions> questions) {
                 return questions.stream()
-                        .map(q -> new PersonaAnswer(
-                                q.questionId(),
-                                q.options().stream()
-                                        .filter(o -> o.text().equals(correctText))
-                                        .map(OptionView::key)
-                                        .findFirst()
-                                        .orElse("Z"),
-                                "가짜"))
+                        .map(q -> {
+                            var texts =
+                                    q.options().stream().map(OptionView::text).toList();
+                            String choice = answersCorrectly.test(texts)
+                                    ? q.options().stream()
+                                            .filter(o -> o.text().equals(correctText))
+                                            .map(OptionView::key)
+                                            .findFirst()
+                                            .orElse("Z")
+                                    : "Z";
+                            return new PersonaAnswer(q.questionId(), choice, "가짜");
+                        })
                         .toList();
             }
 

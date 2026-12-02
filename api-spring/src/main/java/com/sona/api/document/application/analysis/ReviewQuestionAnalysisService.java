@@ -258,18 +258,30 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_REVIEW";
                 var reviewed = section.review(sectionGenerated, remaining(started), usage);
+                var candidates = reviewed.reviewed();
                 stageStarted = finishStage(timings, stage, stageStarted);
+                int adopted = 0;
+                if (section.rewriteEnabled()) {
+                    stage = "QUESTION_REWRITE";
+                    var rewrite = section.rewrite(sectionGenerated, reviewed, remaining(started), usage);
+                    candidates = rewrite.reviewed();
+                    adopted = rewrite.adopted();
+                    stageStarted = finishStage(timings, stage, stageStarted);
+                }
                 stage = "EVIDENCE_VALIDATION";
-                List<Draft> sectionDrafts = SectionDrafts.from(
-                        reviewed.chosen(), SectionQuestionPipeline.casesByItem(sectionGenerated), lines);
+                var chosen = SectionQuestionPipeline.choose(candidates);
+                List<Draft> sectionDrafts =
+                        SectionDrafts.from(chosen, SectionQuestionPipeline.casesByItem(sectionGenerated), lines);
                 log.info(
-                        "Review section analysis: reviewId={}, generated={}, afterJudge={}, afterGuess={}, final={}, drafts={}, usage={}",
+                        "Review section analysis: reviewId={}, generated={}, afterJudge={}, afterGuess={}, rewritten={}, final={}, drafts={}, types={}, usage={}",
                         reviewId,
                         reviewed.generated(),
                         reviewed.passedJudge(),
                         reviewed.passedGuess(),
-                        reviewed.chosen().size(),
+                        adopted,
+                        chosen.size(),
                         sectionDrafts.size(),
+                        SectionQuestionPipeline.types(chosen),
                         usage.snapshot());
                 // 최종 고르기 하한(8)보다 적어도 저장한다. 하나도 없을 때만 실패
                 if (sectionDrafts.isEmpty()) {
