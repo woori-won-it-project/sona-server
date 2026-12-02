@@ -72,7 +72,8 @@ class ReviewQuestionAnalysisConfiguration {
             PlatformTransactionManager transactions,
             ObjectProvider<LlmMetrics> metrics,
             @Qualifier("reviewAnalysisExecutor") Executor executor,
-            ReviewAnalysisLease lease) {
+            ReviewAnalysisLease lease,
+            ObjectProvider<ReviewAnalysisJobs> jobs) {
         DocumentStorage storage = storages.getIfAvailable();
         if (storage == null) {
             // 시작 경고는 DocumentStorageStartupCheck 가 한 번만 남긴다
@@ -114,7 +115,8 @@ class ReviewQuestionAnalysisConfiguration {
                 timeout,
                 totalTimeout,
                 executor,
-                lease);
+                lease,
+                jobs.getIfAvailable());
     }
 
     private static String firstNonBlank(String first, String second) {

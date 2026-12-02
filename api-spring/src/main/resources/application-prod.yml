@@ -5,6 +5,8 @@ spring:
   flyway:
     locations: classpath:db/migration,classpath:db/seed   # 테스트 계정 시드 포함
   rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
     host: rabbitmq
     port: 5672
     username: sona
@@ -17,6 +19,9 @@ spring:
       port: 6379
 
 sona:
+  question:
+    analysis:
+      queue: rabbit
   experiment:
     queue: rabbit   # 실험을 RabbitMQ 큐로 실행 (이슈 #93)
 
