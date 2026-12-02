@@ -107,6 +107,32 @@ docker compose -f infra/docker-compose.yml --env-file .env --profile app up -d -
 | RabbitMQ 관리 화면 | http://localhost:15672 (`.env`의 RABBITMQ_USER / PASSWORD) |
 | PostgreSQL | localhost:5432 (`.env` 값) |
 
+## 테스트 실행 (`./gradlew build`)
+
+통합 테스트는 테스트 전용 DB `sona_test`(사용자·비밀번호도 `sona_test`)에 연결합니다. 위 compose 의 개발용 DB(`sona`)에는 이 계정이 없어서, 그대로 `./gradlew build` 를 돌리면 `password authentication failed for user "sona_test"` 로 테스트 대부분이 실패합니다. 공용 DB 에는 연결하지 않습니다.
+
+CI 와 같은 설정의 테스트 DB 를 빈 포트(예: 55432)에 잠깐 띄우고, 접속 정보를 환경변수로 넘겨 실행합니다.
+
+```bash
+# 테스트 DB 띄우기 (값은 테스트 전용, 실제 비밀번호 아님)
+docker run -d --rm --name sona-test-db -p 55432:5432 \
+  -e POSTGRES_DB=sona_test -e POSTGRES_USER=sona_test -e POSTGRES_PASSWORD=sona_test \
+  pgvector/pgvector:pg16
+```
+
+```powershell
+# Windows PowerShell
+$env:TEST_DB_URL="jdbc:postgresql://localhost:55432/sona_test"; $env:TEST_DB_USER="sona_test"; $env:TEST_DB_PASSWORD="sona_test"
+cd api-spring; .\gradlew.bat build
+```
+
+```bash
+# Mac
+cd api-spring && TEST_DB_URL=jdbc:postgresql://localhost:55432/sona_test TEST_DB_USER=sona_test TEST_DB_PASSWORD=sona_test ./gradlew build
+```
+
+끝나면 `docker rm -f sona-test-db` 로 지웁니다(`--rm` 이라 데이터는 남지 않습니다). 환경변수를 주지 않으면 `localhost:5432/sona_test` 로 연결합니다(`src/test/resources/application-test.yml`).
+
 ## 데이터 받기 (지식 dump 복원)
 
 분쟁조정 지식 테이블(`dispute_case`, `case_chunk`, `case_tag`)의 데이터만 dump 로 주고받습니다. 테이블 구조는 Flyway 가 만들기 때문에 dump 에는 데이터만 들어 있습니다. 파일 이름은 `sona_knowledge_YYYY-MM-DD.dump`(만든 날짜) 형식입니다.
