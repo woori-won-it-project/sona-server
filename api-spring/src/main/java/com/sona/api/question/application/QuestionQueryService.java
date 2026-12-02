@@ -1,6 +1,9 @@
 package com.sona.api.question.application;
 
 import com.fasterxml.jackson.annotation.JsonFormat;
+import com.sona.api.document.domain.Document;
+import com.sona.api.document.domain.DocumentRepository;
+import com.sona.api.document.domain.DocumentType;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.question.domain.Answer;
@@ -17,6 +20,7 @@ import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -30,6 +34,7 @@ public class QuestionQueryService {
     private final ReviewFinder reviews;
     private final QuestionRepository questions;
     private final QuestionEvidenceRepository evidences;
+    private final DocumentRepository documents;
     private final QuestionOptionRepository options;
     private final NamedParameterJdbcTemplate jdbc;
     private final Environment environment;
@@ -64,9 +69,10 @@ public class QuestionQueryService {
                 .map(Option::from)
                 .toList();
         Map<Long, CaseSource> sources = readCaseSources(rows);
+        Map<DocumentType, List<Document>> evidenceDocuments = readDocumentsForEvidence(question, rows);
         List<Evidence> mapped = rows.stream()
                 .sorted(Comparator.comparing(QuestionEvidence::getId))
-                .map(row -> Evidence.from(row, sources))
+                .map(row -> Evidence.from(row, sources, evidenceDocuments))
                 .toList();
         return new Detail(
                 question.getId(),
@@ -79,6 +85,32 @@ public class QuestionQueryService {
                 question.getApprovedAt(),
                 questionOptions,
                 mapped);
+    }
+
+    private Map<DocumentType, List<Document>> readDocumentsForEvidence(Question question, List<QuestionEvidence> rows) {
+        if (question.getSourceType() == QuestionSourceType.MANUAL
+                || rows.stream().noneMatch(row -> unlinkedDocumentType(row) != null)) {
+            return Map.of();
+        }
+        return documents
+                .findByReviewIdOrderByDocumentTypeAscVersionAsc(
+                        question.getReview().getId())
+                .stream()
+                .collect(Collectors.groupingBy(Document::getDocumentType));
+    }
+
+    private static DocumentType unlinkedDocumentType(QuestionEvidence row) {
+        if (row.getClause() != null || row.getCaseChunkId() != null) {
+            return null;
+        }
+        String text = row.getEvidenceText();
+        if (text.startsWith("[약관 근거]")) {
+            return DocumentType.TERMS;
+        }
+        if (text.startsWith("[상품설명서 근거]")) {
+            return DocumentType.PRODUCT_GUIDE;
+        }
+        return null;
     }
 
     private Map<Long, CaseSource> readCaseSources(List<QuestionEvidence> rows) {
@@ -153,16 +185,27 @@ public class QuestionQueryService {
             Long disputeCaseId,
             String caseTitle,
             String sourceUrl) {
-        private static Evidence from(QuestionEvidence row, Map<Long, CaseSource> sources) {
+        private static Evidence from(
+                QuestionEvidence row,
+                Map<Long, CaseSource> sources,
+                Map<DocumentType, List<Document>> evidenceDocuments) {
             var clause = row.getClause();
             var document = clause == null ? null : clause.getDocument();
+            String filename = document == null ? null : document.getOriginalFilename();
+            DocumentType type = unlinkedDocumentType(row);
+            if (type != null) {
+                var candidates = evidenceDocuments.getOrDefault(type, List.of());
+                if (candidates.size() == 1) {
+                    filename = candidates.getFirst().getOriginalFilename();
+                }
+            }
             Long chunkId = row.getCaseChunkId();
             CaseSource source = chunkId == null ? null : sources.get(chunkId);
             return new Evidence(
                     row.getId(),
                     clause == null ? null : clause.getId(),
                     document == null ? null : document.getId(),
-                    document == null ? null : document.getOriginalFilename(),
+                    filename,
                     clause == null ? null : clause.getClauseNumber(),
                     clause == null ? null : clause.getTitle(),
                     row.getSourcePage(),
