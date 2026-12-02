@@ -279,6 +279,35 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
     }
 
     @Test
+    void goesBackToSelectionKeepingApprovedAnswers() throws Exception {
+        long approved = question(review, "CASE_BASED");
+        long pending = question(review, "MANUAL");
+        select(approved, pending).andExpect(status().isOk());
+        approve(owner, approved, "B").andExpect(status().isOk());
+
+        // 다른 회원은 찾을 수 없다
+        back(other).andExpect(status().isNotFound());
+        back(owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewId").value(review))
+                .andExpect(jsonPath("$.data.currentStep").value("QUESTION_SELECT"));
+        assertThat(step()).isEqualTo("QUESTION_SELECT");
+        // 승인한 정답은 남는다
+        assertThat(state(approved)).containsEntry("status", "APPROVED");
+        assertThat(answers(approved)).containsExactly("B");
+        // 이미 선택 단계면 다시 돌아갈 수 없다
+        back(owner)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_REVIEW_STATUS"));
+
+        // 다시 고르면 승인한 문항은 승인 상태 그대로, 승인 단계로 간다
+        select(approved, pending)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.pendingQuestionIds[0]").value(pending));
+        assertThat(state(approved)).containsEntry("status", "APPROVED");
+    }
+
+    @Test
     void rejectsCompletionWithNoApprovalOrMissingAccess() throws Exception {
         complete(owner)
                 .andExpect(status().isConflict())
@@ -347,6 +376,11 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
 
     private ResultActions approve(long member, long id, String key) throws Exception {
         return mvc.perform(json(member, post(APPROVAL, id), "{\"correctOptionKey\":\"" + key + "\"}"));
+    }
+
+    private ResultActions back(long member) throws Exception {
+        return mvc.perform(withCsrf(
+                post("/api/v1/reviews/{reviewId}/questions/back", review).cookie(accessCookie(member))));
     }
 
     private ResultActions complete(long member) throws Exception {

@@ -37,6 +37,15 @@ public class QuestionApprovalController {
         return ApiResponse.of(approval.complete(memberId, reviewId));
     }
 
+    @Operation(
+            summary = "검증 질문 선택으로 돌아가기 (06 → 05)",
+            description = "문항 승인 단계에서만. 이미 승인한 정답은 유지한다. 첫 실험 이후에는 REVIEW_LOCKED")
+    @PostMapping("/api/v1/reviews/{reviewId}/questions/back")
+    public ApiResponse<QuestionApprovalService.BackResult> back(
+            @Parameter(hidden = true) @LoginMember Long memberId, @PathVariable Long reviewId) {
+        return ApiResponse.of(approval.back(memberId, reviewId));
+    }
+
     public record ApprovalRequest(
             @Schema(allowableValues = {"A", "B", "C"}) @NotNull @Pattern(regexp = "[ABC]")
             String correctOptionKey) {}
