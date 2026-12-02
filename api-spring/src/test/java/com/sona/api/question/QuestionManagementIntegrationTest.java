@@ -138,6 +138,7 @@ class QuestionManagementIntegrationTest {
     @Transactional
     void readsClauseAndCaseMetadataAndPreservesTextAfterCaseRemoval() throws Exception {
         Long question = question("CASE_BASED", "DRAFT");
+        terms(2L);
         Long clause = jdbc.queryForObject("""
                 insert into clauses(document_id, clause_number, title, content, start_page, end_page, sequence)
                 values (?, '제7조', '보장', '약관', 3, 4, 1) returning id
@@ -163,6 +164,7 @@ class QuestionManagementIntegrationTest {
         mvc.perform(auth(get(ITEM, question), owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.evidences[0].filename").value("terms.pdf"))
+                .andExpect(jsonPath("$.data.evidences[0].documentId").value(terms))
                 .andExpect(jsonPath("$.data.evidences[0].clauseNumber").value("제7조"))
                 .andExpect(jsonPath("$.data.evidences[0].sourcePage").value(4))
                 .andExpect(jsonPath("$.data.evidences[1].disputeCaseId").value(source))
@@ -174,6 +176,42 @@ class QuestionManagementIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.evidences[1].caseChunkId").value(nullValue()))
                 .andExpect(jsonPath("$.data.evidences[1].evidenceText").value("사례 원문 사본"));
+    }
+
+    @Test
+    void resolvesUnlinkedEvidenceFilenamesOnlyForUniqueDocumentsOfTheOwnedReview() throws Exception {
+        Long question = question("MISUNDERSTANDING", "DRAFT");
+        jdbc.update("""
+                insert into documents(review_id, document_type, version, original_filename, s3_path)
+                values (?, 'PRODUCT_GUIDE', 1, '상품설명서.pdf', 'fixture-guide-v1')
+                """, review);
+        jdbc.update("""
+                insert into question_evidences(question_id, source_page, evidence_text)
+                values (?, 50, '[약관 근거] 제33조'),
+                       (?, 8, '[상품설명서 근거]' || chr(10) || '상품설명서 인용문'),
+                       (?, 9, '문서 유형을 알 수 없는 인용문')
+                """, question, question, question);
+
+        mvc.perform(auth(get(ITEM, question), other)).andExpect(status().isNotFound());
+        mvc.perform(auth(get(ITEM, question), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.evidences[0].filename").value("terms.pdf"))
+                .andExpect(jsonPath("$.data.evidences[0].clauseId").value(nullValue()))
+                .andExpect(jsonPath("$.data.evidences[0].documentId").value(nullValue()))
+                .andExpect(jsonPath("$.data.evidences[0].sourcePage").value(50))
+                .andExpect(jsonPath("$.data.evidences[1].filename").value("상품설명서.pdf"))
+                .andExpect(jsonPath("$.data.evidences[1].sourcePage").value(8))
+                .andExpect(jsonPath("$.data.evidences[2].filename").value(nullValue()));
+
+        jdbc.update("""
+                insert into documents(review_id, document_type, version, original_filename, s3_path)
+                values (?, 'PRODUCT_GUIDE', 2, '상품설명서-v2.pdf', 'fixture-guide-v2')
+                """, review);
+
+        mvc.perform(auth(get(ITEM, question), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.evidences[0].filename").value("terms.pdf"))
+                .andExpect(jsonPath("$.data.evidences[1].filename").value(nullValue()));
     }
 
     @Test
