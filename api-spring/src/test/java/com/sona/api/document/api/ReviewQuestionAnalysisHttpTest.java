@@ -81,6 +81,17 @@ class ReviewQuestionAnalysisHttpTest extends AuthenticatedMockMvcTest {
     }
 
     @Test
+    void returnsServiceUnavailableWhenTheExecutorIsFull() throws Exception {
+        doThrow(new BusinessException(ErrorCode.REVIEW_ANALYSIS_BUSY))
+                .when(analysis)
+                .submit(7L, 15L);
+
+        mvc.perform(withCsrf(post(ANALYSIS, 15L).cookie(accessCookie(7L))))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("REVIEW_ANALYSIS_BUSY"));
+    }
+
+    @Test
     void detailReturnsRecoveryStateAndDocumentListWhenMetadataIsUnavailable() throws Exception {
         var timestamp = LocalDateTime.of(2026, 12, 2, 12, 0);
         when(reviewQuery.getDetailSnapshot(7L, 15L))
