@@ -66,6 +66,9 @@ services:
       REDIS_HOST: redis
       REDIS_PORT: 6379
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      # 로그인 토큰·CSRF 서명 키. 없으면 앱이 시작하자마자 종료되므로 compose 단계에서 막는다
+      SONA_AUTH_JWT_KEY: ${SONA_AUTH_JWT_KEY:?.env에 SONA_AUTH_JWT_KEY가 필요합니다}
+      SONA_AUTH_CSRF_KEY: ${SONA_AUTH_CSRF_KEY:?.env에 SONA_AUTH_CSRF_KEY가 필요합니다}
     ports:
       - "8080:8080"
     depends_on:

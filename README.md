@@ -58,7 +58,7 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-`.env`를 열어 `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`에 **로컬용 아무 값**이나 채웁니다. 값이 비어 있으면 compose가 실행되지 않습니다. 임베딩(OpenAI)을 쓸 때만 `OPENAI_API_KEY`를 채우면 됩니다.
+`.env`를 열어 `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`에 **로컬용 아무 값**이나 채웁니다. `SONA_AUTH_JWT_KEY`, `SONA_AUTH_CSRF_KEY`에는 `openssl rand -base64 32`로 만든 서로 다른 값을 하나씩 넣습니다. 이 네 값 중 하나라도 비어 있으면 compose가 실행되지 않습니다(인프라만 띄울 때도 같습니다). 임베딩(OpenAI)을 쓸 때만 `OPENAI_API_KEY`를 채우면 됩니다.
 
 > `.env`는 절대 커밋하지 않습니다. `.gitignore`에 등록되어 있습니다.
 
