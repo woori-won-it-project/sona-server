@@ -1,5 +1,6 @@
 package com.sona.api.document.application.analysis;
 
+import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -11,7 +12,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 final class ReviewAnalysisLease {
     private final JdbcTemplate jdbc;
     private final boolean recoverLegacy;
-    private final Map<UUID, Long> activeAttempts = new ConcurrentHashMap<>();
+    private final Map<UUID, ActiveAttempt> activeAttempts = new ConcurrentHashMap<>();
 
     ReviewAnalysisLease(JdbcTemplate jdbc, boolean recoverLegacy) {
         this.jdbc = jdbc;
@@ -19,7 +20,16 @@ final class ReviewAnalysisLease {
     }
 
     void track(long reviewId, UUID attempt) {
-        activeAttempts.put(attempt, reviewId);
+        // The initial lease is two minutes. Its DB timestamp anchors a fifteen-minute execution cap.
+        var deadline = jdbc.queryForObject("""
+                SELECT analysis_lease_expires_at + INTERVAL '13' MINUTE
+                FROM reviews WHERE id = ? AND analysis_attempt_id = ?
+                """, OffsetDateTime.class, reviewId, attempt);
+        track(reviewId, attempt, deadline);
+    }
+
+    void track(long reviewId, UUID attempt, OffsetDateTime deadline) {
+        activeAttempts.put(attempt, new ActiveAttempt(reviewId, deadline));
     }
 
     void untrack(UUID attempt) {
@@ -28,7 +38,11 @@ final class ReviewAnalysisLease {
 
     @Scheduled(fixedDelay = 30_000)
     void maintain() {
-        activeAttempts.forEach((attempt, reviewId) -> renew(reviewId, attempt));
+        activeAttempts.forEach((attempt, active) -> {
+            if (!renew(active.reviewId(), attempt)) {
+                activeAttempts.remove(attempt, active);
+            }
+        });
         int recovered = recoverExpired();
         if (recoverLegacy) {
             recovered += recoverLegacy();
@@ -47,12 +61,46 @@ final class ReviewAnalysisLease {
                 """, attempt, reviewId);
     }
 
-    boolean renew(long reviewId, UUID attempt) {
+    void enqueue(long reviewId, UUID jobId) {
+        jdbc.update("""
+                UPDATE reviews SET current_step = 'ANALYZING', analysis_attempt_id = ?,
+                    analysis_lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ?
+                """, jobId, reviewId);
+    }
+
+    boolean claimQueued(long reviewId, UUID jobId, UUID attempt) {
         return jdbc.update("""
-                UPDATE reviews SET analysis_lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '2' MINUTE
+                UPDATE reviews SET analysis_attempt_id = ?,
+                    analysis_lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '2' MINUTE
+                WHERE id = ? AND current_step = 'ANALYZING' AND analysis_attempt_id = ?
+                  AND analysis_lease_expires_at IS NULL
+                """, attempt, reviewId, jobId) == 1;
+    }
+
+    boolean recoverQueued(ReviewAnalysisJobs.Job job, boolean retry) {
+        return jdbc.update(
+                        """
+                UPDATE reviews SET current_step = ?, analysis_attempt_id = ?,
+                    analysis_lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+                WHERE id = ? AND current_step = 'ANALYZING' AND analysis_attempt_id = ?
+                  AND analysis_lease_expires_at <= CURRENT_TIMESTAMP
+                """, retry ? "ANALYZING" : "DOC_UPLOAD", retry ? job.id() : null, job.reviewId(), job.attempt())
+                == 1;
+    }
+
+    boolean renew(long reviewId, UUID attempt) {
+        var active = activeAttempts.get(attempt);
+        if (active == null || active.reviewId() != reviewId) {
+            return false;
+        }
+        return jdbc.update("""
+                UPDATE reviews SET analysis_lease_expires_at =
+                    LEAST(CURRENT_TIMESTAMP + INTERVAL '2' MINUTE, CAST(? AS TIMESTAMP WITH TIME ZONE))
                 WHERE id = ? AND analysis_attempt_id = ? AND current_step = 'ANALYZING'
                   AND analysis_lease_expires_at > CURRENT_TIMESTAMP
-                """, reviewId, attempt) == 1;
+                  AND CURRENT_TIMESTAMP < CAST(? AS TIMESTAMP WITH TIME ZONE)
+                """, active.deadline(), reviewId, attempt, active.deadline()) == 1;
     }
 
     boolean finish(long reviewId, UUID attempt, boolean succeeded) {
@@ -69,6 +117,8 @@ final class ReviewAnalysisLease {
                 UPDATE reviews SET current_step = 'DOC_UPLOAD', analysis_attempt_id = NULL,
                     analysis_lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE current_step = 'ANALYZING' AND analysis_lease_expires_at <= CURRENT_TIMESTAMP
+                  AND NOT EXISTS (SELECT 1 FROM review_analysis_jobs j
+                      WHERE j.review_id = reviews.id AND j.state IN ('PENDING', 'QUEUED', 'RUNNING'))
                 """);
     }
 
@@ -79,4 +129,6 @@ final class ReviewAnalysisLease {
                   AND updated_at < CURRENT_TIMESTAMP - INTERVAL '5' MINUTE
                 """);
     }
+
+    private record ActiveAttempt(long reviewId, OffsetDateTime deadline) {}
 }

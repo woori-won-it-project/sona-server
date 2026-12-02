@@ -70,7 +70,8 @@ class ReviewQuestionAnalysisConfiguration {
             PlatformTransactionManager transactions,
             ObjectProvider<LlmMetrics> metrics,
             @Qualifier("reviewAnalysisExecutor") Executor executor,
-            ReviewAnalysisLease lease) {
+            ReviewAnalysisLease lease,
+            ObjectProvider<ReviewAnalysisJobs> jobs) {
         // application.yml 에 빈 기본값이 있어 getProperty(이름, 기본값) 의 기본값이 쓰이지 않으므로 빈 값을 직접 건너뛴다
         var model = firstNonBlank(
                 environment.getProperty("sona.question.analysis.model", ""),
@@ -104,7 +105,8 @@ class ReviewQuestionAnalysisConfiguration {
                 timeout,
                 totalTimeout,
                 executor,
-                lease);
+                lease,
+                jobs.getIfAvailable());
     }
 
     private static String firstNonBlank(String first, String second) {

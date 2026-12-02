@@ -34,6 +34,7 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
+import java.time.OffsetDateTime;
 import java.util.ArrayDeque;
 import java.util.Optional;
 import java.util.UUID;
@@ -190,9 +191,15 @@ class ReviewAnalysisServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"true, false", "false, false", "false, true"})
-    void analyzesDocumentsSearchesCasesAndAtomicallySavesNumericQuestionOptions(boolean limited, boolean saveFails)
-            throws Exception {
+    @CsvSource({
+        "true, false, false",
+        "false, false, false",
+        "false, true, false",
+        "false, false, true",
+        "false, true, true"
+    })
+    void analyzesDocumentsSearchesCasesAndAtomicallySavesNumericQuestionOptions(
+            boolean limited, boolean saveFails, boolean rabbitMode) throws Exception {
         var review = review();
         saveDocument(review, DocumentType.TERMS);
         saveDocument(review, DocumentType.PRODUCT_GUIDE);
@@ -254,7 +261,8 @@ class ReviewAnalysisServiceTest {
                 requestTimeout,
                 limited ? Duration.ofSeconds(120) : null,
                 queued::add,
-                lease);
+                lease,
+                rabbitMode ? new ReviewAnalysisJobs(jdbc) : null);
 
         workflow.submit(1L, id);
         assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
@@ -264,8 +272,17 @@ class ReviewAnalysisServiceTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.REVIEW_PROCESSING));
-        assertThat(queued).hasSize(1);
-        queued.remove().run();
+        if (rabbitMode) {
+            var jobId = jdbc.queryForObject("SELECT id FROM review_analysis_jobs WHERE review_id = ?", UUID.class, id);
+            assertThat(queued).isEmpty();
+            workflow.runQueued(jobId);
+            workflow.runQueued(jobId);
+            assertThat(jdbc.queryForObject("SELECT state FROM review_analysis_jobs WHERE id = ?", String.class, jobId))
+                    .isEqualTo(saveFails ? "FAILED" : "SUCCEEDED");
+        } else {
+            assertThat(queued).hasSize(1);
+            queued.remove().run();
+        }
 
         var detail = reviewQuery.getDetailSnapshot(1L, id);
         var savedQuestions = questions.findByReviewIdOrderByIdAsc(id);
@@ -390,7 +407,8 @@ class ReviewAnalysisServiceTest {
                 null,
                 scenario.equals("short-budget") ? Duration.ofSeconds(15) : null,
                 Runnable::run,
-                lease);
+                lease,
+                null);
 
         var result = workflow.analyze(1L, review.getId());
         var question = questions.findByReviewIdOrderByIdAsc(review.getId()).getFirst();
@@ -484,6 +502,11 @@ class ReviewAnalysisServiceTest {
     }
 
     private ReviewQuestionAnalysisService questionWorkflow(PlatformTransactionManager manager, Executor executor) {
+        return questionWorkflow(manager, executor, null);
+    }
+
+    private ReviewQuestionAnalysisService questionWorkflow(
+            PlatformTransactionManager manager, Executor executor, ReviewAnalysisJobs jobs) {
         var fake = mock(ResponsesClient.class);
         var settings = new ReviewProductAnalyzer.Settings("test-model", null, null);
         return new ReviewQuestionAnalysisService(
@@ -502,7 +525,8 @@ class ReviewAnalysisServiceTest {
                 null,
                 null,
                 executor,
-                lease);
+                lease,
+                jobs);
     }
 
     @Test
@@ -562,6 +586,60 @@ class ReviewAnalysisServiceTest {
         assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
         new ReviewAnalysisLease(jdbc, true).maintain();
         assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+    }
+
+    @Test
+    void returnsToDocUploadAfterThreeExpiredQueueExecutions() {
+        var review = review();
+        var id = review.getId();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        var jobs = new ReviewAnalysisJobs(jdbc);
+        var workflow = questionWorkflow(transactions, Runnable::run, jobs);
+        var recovery = new ReviewAnalysisRecovery(jobs, lease, transactions);
+        workflow.submit(1L, id);
+        var jobId = jdbc.queryForObject("SELECT id FROM review_analysis_jobs WHERE review_id = ?", UUID.class, id);
+
+        for (int run = 1; run <= 3; run++) {
+            var attempt = UUID.randomUUID();
+            assertThat(lease.claimQueued(id, jobId, attempt)).isTrue();
+            assertThat(jobs.start(jobId, attempt)).isTrue();
+            expireLease(id);
+            lease.maintain(); // The legacy thread reaper must leave a queued job for the queue reaper.
+            assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+            recovery.recoverExpired();
+            assertThat(jobs.find(jobId).orElseThrow().runs()).isEqualTo(run);
+        }
+
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(jobs.dueForDispatch()).doesNotContain(jobId);
+        assertThat(documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(id)).hasSize(2);
+        workflow.submit(1L, id);
+        assertThat(jobs.find(jobId)).isEmpty();
+        workflow.runQueued(jobId);
+        assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void capsWorkerRenewalAtAbsoluteDeadline() {
+        var id = review().getId();
+        var attempt = UUID.randomUUID();
+        lease.start(id, attempt);
+        var cutoff = jdbc.queryForObject("SELECT CURRENT_TIMESTAMP + INTERVAL '30' SECOND", OffsetDateTime.class);
+        lease.track(id, attempt, cutoff);
+
+        lease.maintain();
+        var expiry = jdbc.queryForObject(
+                "SELECT analysis_lease_expires_at FROM reviews WHERE id = ?", OffsetDateTime.class, id);
+        assertThat(expiry.toInstant()).isEqualTo(cutoff.toInstant());
+
+        lease.track(id, attempt, cutoff.minusMinutes(1));
+        assertThat(lease.renew(id, attempt)).isFalse();
+        expireLease(id);
+        lease.maintain();
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(lease.finish(id, attempt, true)).isFalse();
     }
 
     private void expireLease(Long reviewId) {
