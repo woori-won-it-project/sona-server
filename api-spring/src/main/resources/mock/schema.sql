@@ -24,7 +24,9 @@ CREATE TABLE reviews (
                                              'PERSONA_SELECT','EXPERIMENT','REPORT','REVISION','REUPLOAD')),
     created_at       TIMESTAMP    NOT NULL DEFAULT now(),
     updated_at       TIMESTAMP    NOT NULL DEFAULT now(),
-    completed_at     TIMESTAMP
+    completed_at     TIMESTAMP,
+    analysis_attempt_id UUID,
+    analysis_lease_expires_at TIMESTAMP WITH TIME ZONE
 );
 CREATE INDEX idx_reviews_member ON reviews (member_id, status);
 
