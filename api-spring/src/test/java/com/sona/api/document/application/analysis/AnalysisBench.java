@@ -40,6 +40,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -79,11 +80,27 @@ public final class AnalysisBench {
             "PRODUCT_ANALYSIS",
             "DISPUTE_SEARCH",
             "DOCUMENT_READ",
+            "SECTION_SCOPE",
             "QUESTION_INPUT",
             "QUESTION_GENERATION",
+            "QUESTION_REVIEW",
+            "QUESTION_REWRITE",
             "EVIDENCE_VALIDATION",
+            "REASON_REWRITE",
             "QUESTION_SAVE");
+    private static final String SECTION_LOG = "Review section analysis";
+    private static final ZoneId KST = ZoneId.of("Asia/Seoul");
+    private static final DateTimeFormatter KST_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     static final List<String> COLUMNS = buildColumns();
+    /** 요약 표에 중앙값·최소·최대를 낼 숫자 열 (방식·시각·성공 여부·문항 유형 제외) */
+    static final List<String> NUMERIC_COLUMNS = COLUMNS.stream()
+            .filter(c -> c.endsWith("_ms")
+                    || c.endsWith("_calls")
+                    || c.endsWith("_tokens")
+                    || List.of("candidates", "rewritten", "verified_questions", "evidence_rejected")
+                            .contains(c))
+            .toList();
+
     private static final String TIMING_LOG = "Review analysis timing";
     private static final String OUTCOME_LOG = "Question draft outcome";
 
@@ -109,7 +126,8 @@ public final class AnalysisBench {
         var env = environment(options);
         String pipeline = env.getProperty(ReviewQuestionAnalysisConfiguration.PIPELINE_PROPERTY, "pdf")
                 .strip();
-        if (pipeline.equals(AnalysisStageMetrics.PIPELINE_SECTION)) {
+        boolean section = pipeline.equals(AnalysisStageMetrics.PIPELINE_SECTION);
+        if (section && !options.appFlow()) {
             SectionBench.Services services;
             if (options.mock()) {
                 services = SectionBench.mockServices();
@@ -149,12 +167,13 @@ public final class AnalysisBench {
             }
             return SectionBench.run(options, conditions(options, env), in, out, SectionBench::readPdf, services);
         }
-        if (options.terms() == null) {
+        if (!section && options.terms() == null) {
             out.println("pdf 방식은 --terms=<약관 PDF> 가 필요합니다.");
             return null;
         }
         var mapper = Jackson2ObjectMapperBuilder.json().build();
-        var fakes = new Fakes(options.terms(), options.guide());
+        // section 은 약관을 읽지 않는다. 문서 두 개가 있어야 접수되므로 약관 자리에 설명서를 둔다
+        var fakes = new Fakes(options.terms() == null ? options.guide() : options.terms(), options.guide());
         DisputeSearchService search = options.mock() ? query -> List.of() : BenchDisputeSearch.create(env);
         String model = env.getProperty("sona.question.analysis.model", "");
         if (model.isBlank()) {
@@ -169,11 +188,37 @@ public final class AnalysisBench {
         String analysisModel = options.mock() ? "mock" : model;
         // 회차마다 호출 수·토큰을 세려고 모든 요청에 같은 usage 를 싣는다 (운영 서비스는 usage 를 싣지 않음)
         var usage = new ResponsesUsage[] {new ResponsesUsage()};
-        ResponsesClient real = options.mock() ? mockClient() : new OpenAiResponsesClient(mapper, env);
+        ResponsesClient real = options.mock()
+                ? (section ? SectionBench.mockServices().client() : mockClient())
+                : new OpenAiResponsesClient(mapper, env);
+        if (section && options.mock()) {
+            search = SectionBench.mockServices().search();
+        }
         ResponsesClient client = request -> real.respond(request.withUsage(usage[0]));
         var timeout = seconds(env, "sona.question.analysis.request-timeout-seconds");
         var totalTimeout = seconds(env, "sona.question.analysis.total-timeout-seconds");
         // 분석 접수(lease)는 DB 표라 bench 에서는 늘 성공하는 가짜. 같은 스레드에서 바로 분석한다 (analyze)
+        // section: 앱과 같은 SectionQuestionPipeline. 찍기 검사는 로컬 DB 고정 패널(81명)과 페르소나 GPT
+        ReviewBench.Personas personas = null;
+        SectionQuestionPipeline sectionPipeline = null;
+        if (section) {
+            personas = options.mock() ? ReviewBench.mockPersonas() : ReviewBench.realPersonas(env);
+            var panel = personas;
+            sectionPipeline = new SectionQuestionPipeline(
+                    client,
+                    search,
+                    panel.ai(),
+                    panel::cards,
+                    mapper,
+                    new SectionQuestionPipeline.Settings(
+                            analysisModel,
+                            env.getProperty("sona.question.section.issue-reasoning-effort", ""),
+                            env.getProperty("sona.question.section.generation-reasoning-effort", ""),
+                            env.getProperty("sona.question.section.review-reasoning-effort", ""),
+                            SectionQuestionPipeline.Settings.commonNumbers(
+                                    env.getProperty("sona.question.section.common-numbers", "90일")),
+                            env.getProperty("sona.question.section.rewrite.enabled", Boolean.class, false)));
+        }
         var lease = mock(ReviewAnalysisLease.class);
         when(lease.finish(anyLong(), any(), anyBoolean())).thenReturn(true);
         var analysis = new ReviewQuestionAnalysisService(
@@ -197,10 +242,12 @@ public final class AnalysisBench {
                 totalTimeout,
                 Runnable::run,
                 lease,
+                null,
+                sectionPipeline,
                 null);
         var conditions = conditions(options, env);
         conditions.forEach((k, v) -> out.println("  " + k + ": " + v));
-        out.println(plan(options));
+        out.println(section ? sectionPlan(options, env) : plan(options));
         out.print("계속할까요? (y/N) ");
         out.flush();
         String answer = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8)).readLine();
@@ -217,9 +264,14 @@ public final class AnalysisBench {
             logs.list.clear();
             fakes.reset();
             usage[0] = new ResponsesUsage();
+            long personaCalls = personas == null ? 0 : ReviewBench.calls(personas.registry());
+            long personaInput = personas == null ? 0 : ReviewBench.tokens(personas.registry(), "input");
+            long personaOutput = personas == null ? 0 : ReviewBench.tokens(personas.registry(), "output");
             var row = new LinkedHashMap<String, String>();
             COLUMNS.forEach(column -> row.put(column, ""));
             row.put("run", String.valueOf(run));
+            row.put("pipeline", pipeline);
+            row.put("started_at_kst", LocalDateTime.now(KST).format(KST_TIME));
             ReviewQuestionAnalysisService.Result result = null;
             try {
                 result = analysis.analyze(1L, 1L);
@@ -234,7 +286,21 @@ public final class AnalysisBench {
                 row.put("success", "false");
                 row.put("error_reason", failure.getClass().getSimpleName());
             }
+            row.put("finished_at_kst", LocalDateTime.now(KST).format(KST_TIME));
             readLogs(logs.list, row);
+            Files.write(
+                    dir.resolve("log-" + run + ".txt"),
+                    logs.list.stream().map(ILoggingEvent::getFormattedMessage).toList(),
+                    StandardCharsets.UTF_8);
+            if (personas != null) {
+                row.put("persona_calls", String.valueOf(ReviewBench.calls(personas.registry()) - personaCalls));
+                row.put(
+                        "persona_input_tokens",
+                        String.valueOf(ReviewBench.tokens(personas.registry(), "input") - personaInput));
+                row.put(
+                        "persona_output_tokens",
+                        String.valueOf(ReviewBench.tokens(personas.registry(), "output") - personaOutput));
+            }
             var snapshot = usage[0].snapshot();
             row.put("gpt_calls", String.valueOf(snapshot.calls()));
             row.put("input_tokens", String.valueOf(snapshot.input()));
@@ -242,6 +308,17 @@ public final class AnalysisBench {
             row.put("reasoning_tokens", String.valueOf(snapshot.reasoning()));
             if (result != null) {
                 row.put("verified_questions", String.valueOf(result.questions().size()));
+                if (!section) {
+                    row.put(
+                            "final_types",
+                            result.questions().stream()
+                                    .collect(Collectors.groupingBy(
+                                            q -> q.sourceType().name(), TreeMap::new, Collectors.counting()))
+                                    .entrySet()
+                                    .stream()
+                                    .map(e -> e.getKey() + ":" + e.getValue())
+                                    .collect(Collectors.joining(" ")));
+                }
                 mapper.writerWithDefaultPrettyPrinter()
                         .writeValue(dir.resolve("questions-" + run + ".json").toFile(), questions(result, fakes));
             }
@@ -275,13 +352,15 @@ public final class AnalysisBench {
             Path envFile,
             Path selectionFrom,
             Path generationFrom,
-            boolean importToLocalDb) {
+            boolean importToLocalDb,
+            boolean appFlow) {
         static final String USAGE = """
                 사용: ./gradlew analysisBench --args="--terms=<약관 PDF> --guide=<설명서 PDF> --name=<실험 이름> [--runs=3]"
                       section 방식(-Dsona.question.pipeline=section): --guide=<상품요약서 PDF> 만 (약관 불필요)
                       --selection-from=<이전 결과의 selection-N.json>: 2단계(특약 쟁점 판정)를 다시 돌리지 않고 그 고르기로 3-2 질문 생성만
                       --generation-from=<3-2 결과의 generation-N.json> (+ --selection-from): 생성은 다시 돌리지 않고 3-3 검사·심사·찍기·최종 고르기만
                       --import-to-local-db: 3-3 최종 문항을 로컬 DB(localhost)에만 검수 1개로 넣는다 (81명 실험용)
+                      --flow=app: section 도 앱과 같은 분석 서비스(runAnalysis)로 끝까지 (pdf 와 비교 측정용, 이슈 #107)
                       설정 덮어쓰기: -Dsona.question.analysis.compact-generation-input=true 처럼 -D 로 (gradlew 앞이 아니라 뒤에)
                       --mock: 키·DB 없이 고정 가짜 응답으로 도구만 점검 (문서 경로를 안 주면 테스트용 PDF 를 만든다)
                       --out=bench-results (기본), --env=.env (기본, 레포 루트 기준)""";
@@ -333,7 +412,8 @@ public final class AnalysisBench {
                     Path.of(values.getOrDefault("env", ".env")),
                     values.containsKey("selection-from") ? Path.of(values.get("selection-from")) : null,
                     values.containsKey("generation-from") ? Path.of(values.get("generation-from")) : null,
-                    importToLocalDb);
+                    importToLocalDb,
+                    "app".equals(values.get("flow")));
         }
     }
 
@@ -408,18 +488,46 @@ public final class AnalysisBench {
                   임베딩(판례 검색어) 회당 최대 5회 (+재시도 1) → 최대 %d회""".formatted(n, 2 * n, 3 * n, 6 * n);
     }
 
+    /** section 앱 흐름(--flow=app) 예상 호출. v2 실측(2026-12-02, summary.pdf) 기준 근사 */
+    static String sectionPlan(Options options, StandardEnvironment env) {
+        int n = options.runs();
+        if (options.mock()) {
+            return "예상 호출: 없음 (mock). 반복 %d회".formatted(n);
+        }
+        boolean rewrite = env.getProperty("sona.question.section.rewrite.enabled", Boolean.class, false);
+        return """
+                section 예상 호출 (반복 %d회, 회당):
+                  GPT(Responses) 쟁점 판정 = 특약 후보 수(summary.pdf 28) + 구간 생성(약 32~40) + 품질 심사(약 20)%s
+                  페르소나 GPT 찍기 검사 10회%s
+                  임베딩(판례 검색) 약 150~160회""".formatted(
+                        n, rewrite ? " + 다시 쓰기 최대 8 + 재심사 최대 8" : "", rewrite ? " + 찍기 재검사 10회(다시 쓴 문항이 있을 때)" : "");
+    }
+
     // ---------------------------------------------------------------- 결과
 
     private static List<String> buildColumns() {
-        var c = new ArrayList<>(List.of("run", "success", "error_reason", "failed_stage", "total_ms"));
+        var c = new ArrayList<>(List.of(
+                "run",
+                "pipeline",
+                "started_at_kst",
+                "finished_at_kst",
+                "success",
+                "error_reason",
+                "failed_stage",
+                "total_ms"));
         STAGES.forEach(stage -> c.add(stage.toLowerCase() + "_ms"));
         c.addAll(List.of(
                 "gpt_calls",
                 "input_tokens",
                 "output_tokens",
                 "reasoning_tokens",
+                "persona_calls",
+                "persona_input_tokens",
+                "persona_output_tokens",
                 "candidates",
+                "rewritten",
                 "verified_questions",
+                "final_types",
                 "evidence_rejected"));
         return List.copyOf(c);
     }
@@ -439,6 +547,16 @@ public final class AnalysisBench {
                             .reduce((first, second) -> second)
                             .ifPresent(stage -> row.put("failed_stage", stage));
                 }
+            } else if (event.getMessage().startsWith(SECTION_LOG) && args != null && args.length >= 8) {
+                // "reviewId, generated, afterJudge, afterGuess, rewritten, final, drafts, types, usage"
+                row.put("candidates", String.valueOf(args[1]));
+                row.put("rewritten", String.valueOf(args[4]));
+                row.put(
+                        "final_types",
+                        ((Map<?, ?>) args[7])
+                                .entrySet().stream()
+                                        .map(e -> e.getKey() + ":" + e.getValue())
+                                        .collect(Collectors.joining(" ")));
             } else if (event.getMessage().startsWith(OUTCOME_LOG) && args != null && args.length >= 4) {
                 // 후보 수는 유형별 맵({CASE_BASED=.., MISUNDERSTANDING=..})으로 남는다
                 row.put(
@@ -521,7 +639,7 @@ public final class AnalysisBench {
         conditions.forEach(
                 (k, v) -> sb.append("- ").append(k).append(": ").append(v).append('\n'));
         sb.append("- 성공: ").append(ok.size()).append(" / ").append(rows.size()).append("\n\n");
-        sb.append(statsTable(rows, COLUMNS.subList(4, COLUMNS.size())));
+        sb.append(statsTable(rows, NUMERIC_COLUMNS));
         var failed = rows.stream().filter(r -> !"true".equals(r.get("success"))).toList();
         if (!failed.isEmpty()) {
             sb.append("\n실패 회차\n\n");
@@ -721,6 +839,8 @@ public final class AnalysisBench {
         Function<Class<?>, ch.qos.logback.classic.Logger> logger = type -> context.getLogger(type);
         logger.apply(ReviewQuestionAnalysisService.class).addAppender(appender);
         logger.apply(QuestionDraftOutput.class).addAppender(appender);
+        logger.apply(SectionQuestionPipeline.class).addAppender(appender);
+        logger.apply(SectionDrafts.class).addAppender(appender);
         return appender;
     }
 }

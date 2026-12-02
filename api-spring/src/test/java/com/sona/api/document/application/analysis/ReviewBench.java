@@ -452,13 +452,13 @@ final class ReviewBench {
         return list.stream().filter(r -> r.item().question().type() == type).count();
     }
 
-    private static long calls(SimpleMeterRegistry registry) {
+    static long calls(SimpleMeterRegistry registry) {
         return registry.find("sona.llm.calls").timers().stream()
                 .mapToLong(t -> t.count())
                 .sum();
     }
 
-    private static long tokens(SimpleMeterRegistry registry, String type) {
+    static long tokens(SimpleMeterRegistry registry, String type) {
         return (long) registry.find("sona.llm.tokens").tag("type", type).counters().stream()
                 .mapToDouble(c -> c.count())
                 .sum();

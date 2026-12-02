@@ -71,6 +71,40 @@ class AnalysisBenchTest {
     }
 
     @Test
+    void section_앱_흐름은_같은_분석_서비스로_돌고_방식과_시작_끝_시각을_남긴다() throws Exception {
+        var docs = AnalysisBench.MockFixtures.write(dir);
+        var options = AnalysisBench.Options.parse(new String[] {
+            "--mock",
+            "--guide=" + docs[1],
+            "--runs=1",
+            "--flow=app",
+            "--name=section-app",
+            "--out=" + dir.resolve("out"),
+            "--env=" + dir.resolve("no-such.env")
+        });
+        System.setProperty("sona.question.pipeline", "section");
+        Path result;
+        try {
+            result = AnalysisBench.run(options, input("y\n"), new PrintStream(new ByteArrayOutputStream()));
+        } finally {
+            System.clearProperty("sona.question.pipeline");
+        }
+
+        List<String> lines = Files.readAllLines(result.resolve("runs.csv"));
+        List<String> header = Arrays.asList(lines.getFirst().split(","));
+        var row = lines.get(1).split(",", -1);
+        assertThat(row[header.indexOf("pipeline")]).isEqualTo("section");
+        assertThat(row[header.indexOf("started_at_kst")]).matches("\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d");
+        assertThat(row[header.indexOf("finished_at_kst")]).isNotBlank();
+        // 테스트 PDF 에는 특약 블록이 없어 문항이 남지 않는다: 앱과 같은 단계에서 같은 이유로 실패하고 약관 분석은 하지 않는다
+        assertThat(row[header.indexOf("success")]).isEqualTo("false");
+        assertThat(row[header.indexOf("error_reason")]).isEqualTo("NO_VERIFIED_QUESTIONS");
+        assertThat(row[header.indexOf("section_scope_ms")]).isNotBlank();
+        assertThat(row[header.indexOf("product_analysis_ms")]).isBlank();
+        assertThat(result.resolve("log-1.txt")).content().contains("Review analysis timing");
+    }
+
+    @Test
     void 확인에서_y_가_아니면_아무것도_실행하지_않는다() throws Exception {
         var docs = AnalysisBench.MockFixtures.write(dir);
         var options = AnalysisBench.Options.parse(new String[] {
