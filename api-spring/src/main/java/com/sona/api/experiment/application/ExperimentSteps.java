@@ -235,6 +235,7 @@ public class ExperimentSteps {
         Experiment experiment = experimentRepository.findById(experimentId).orElseThrow();
         experiment.complete();
         experiment.getReview().moveTo(ReviewStep.REPORT);
+        experiment.getReview().complete();
     }
 
     /**
