@@ -2,6 +2,7 @@ package com.sona.api.revision.api;
 
 import com.sona.api.experiment.application.ReportCalculator.Level;
 import com.sona.api.revision.domain.ChangeType;
+import com.sona.api.revision.domain.RevisionJobState;
 import java.util.List;
 
 /** 09 수정 제안 화면의 문항 목록 (이슈 #56) */
@@ -13,6 +14,7 @@ public record RevisionListResponse(Long experimentId, int personaCount, List<Ite
      * @param warningAllowed 경고 줄을 쓸 수 있는 문항인가 (규칙 9: 가장 많이 틀린 3곳)
      * @param suggested 저장된 제안이 있나
      * @param changeType 저장된 제안의 수정 종류. 없거나 예전 제안이면 null
+     * @param generationStatus 최근 만들기 작업 상태 (이슈 #114). 요청한 적 없으면 null
      */
     public record Item(
             Long questionId,
@@ -25,5 +27,6 @@ public record RevisionListResponse(Long experimentId, int personaCount, List<Ite
             boolean sourceAvailable,
             boolean warningAllowed,
             boolean suggested,
-            ChangeType changeType) {}
+            ChangeType changeType,
+            RevisionJobState generationStatus) {}
 }

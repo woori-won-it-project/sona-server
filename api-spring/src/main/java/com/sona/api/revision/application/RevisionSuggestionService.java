@@ -22,9 +22,13 @@ import com.sona.api.revision.ai.RevisionAi;
 import com.sona.api.revision.ai.RevisionAi.Draft;
 import com.sona.api.revision.ai.RevisionAi.RevisionInput;
 import com.sona.api.revision.api.RevisionDetailResponse;
+import com.sona.api.revision.api.RevisionDetailResponse.Generation;
 import com.sona.api.revision.api.RevisionDetailResponse.Source;
 import com.sona.api.revision.api.RevisionDetailResponse.Suggestion;
+import com.sona.api.revision.api.RevisionJobResponse;
 import com.sona.api.revision.api.RevisionListResponse;
+import com.sona.api.revision.domain.ChangeType;
+import com.sona.api.revision.domain.RevisionJobState;
 import com.sona.api.revision.domain.RevisionSuggestion;
 import com.sona.api.revision.domain.RevisionSuggestionRepository;
 import java.util.Arrays;
@@ -33,11 +37,13 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -46,12 +52,15 @@ import org.springframework.transaction.support.TransactionTemplate;
  * 담당자가 제안을 참고해 직접 고친 PDF 를 10 에서 올린다. 수정 규칙은 SPEC 7.6, 코드 검사는 {@link RevisionChecker}.
  *
  * <p>리포트와 같은 계산(정답률·원인·근거 문장)을 쓰려고 {@link ExperimentReportService} 를 그대로 부른다. 소유자·완료 확인도 거기서 한다.
- * 읽기는 한 트랜잭션에서 끝내고, AI 호출 동안은 트랜잭션을 잡지 않는다. 저장은 리포지토리 트랜잭션으로 한다.
+ * 읽기는 한 트랜잭션에서 끝내고, AI 호출 동안은 트랜잭션을 잡지 않는다.
+ *
+ * <p>만들기는 비동기다 (이슈 #114). POST 는 바로 알 수 있는 오류(소유자·완료·문항·근거 문장)만 검사하고 작업을 넣은 뒤 202.
+ * 작업은 {@link RevisionJobRunner} 가 {@link #generate} → {@link #save} 로 실행하고, 상세 GET 의 generation 으로 진행을 본다.
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class RevisionSuggestionService {
+public class RevisionSuggestionService implements RevisionWork<RevisionSuggestionService.Generated> {
 
     /** 코드 검사에 걸리면 다시 만드는 최대 횟수 */
     static final int MAX_ATTEMPTS = 3;
@@ -67,6 +76,8 @@ public class RevisionSuggestionService {
     private final RevisionSuggestionRepository suggestionRepository;
     private final RevisionAi ai;
     private final TransactionTemplate transactionTemplate;
+    private final RevisionJobs jobs;
+    private final ApplicationEventPublisher events;
 
     /**
      * 실험 하나에서 한 번 읽어 두는 값. 트랜잭션 안에서 다 읽어 두고 밖에서 쓴다 (AI 호출 동안 DB 연결을 잡지 않으려고)
@@ -83,8 +94,19 @@ public class RevisionSuggestionService {
 
     private record GuideInfo(Long id, String filename, Long version) {}
 
+    /** 작업이 만든 제안 (저장 전). guide 는 외래 키로만 쓴다 */
+    record Generated(
+            Document guide,
+            Integer page,
+            String originalText,
+            String revised,
+            String reason,
+            ChangeType changeType,
+            String notes) {}
+
     public RevisionListResponse list(Long memberId, Long experimentId) {
         Context ctx = context(memberId, experimentId);
+        Map<Long, RevisionJobState> states = jobs.states(experimentId);
         List<RevisionListResponse.Item> items = ctx.report().questions().stream()
                 .map(q -> {
                     RevisionSuggestion s = ctx.saved().get(q.questionId());
@@ -99,7 +121,8 @@ public class RevisionSuggestionService {
                             q.evidence() != null,
                             ctx.warningQuestionIds().contains(q.questionId()),
                             s != null,
-                            s == null ? null : s.getChangeType());
+                            s == null ? null : s.getChangeType(),
+                            states.get(q.questionId()));
                 })
                 .toList();
         return new RevisionListResponse(experimentId, ctx.report().summary().personaCount(), items);
@@ -109,12 +132,51 @@ public class RevisionSuggestionService {
         Context ctx = context(memberId, experimentId);
         QuestionReport q = question(ctx, questionId);
         return detail(
-                ctx, q, source(ctx, q, keyPhrases(questionId)), ctx.saved().get(questionId));
+                ctx,
+                q,
+                source(ctx, q, keyPhrases(questionId)),
+                ctx.saved().get(questionId),
+                generation(experimentId, questionId));
     }
 
-    /** 제안을 만들고 저장한다. 이미 있으면 새 내용으로 바꾼다 (다시 만들기) */
-    public RevisionDetailResponse generate(Long memberId, Long experimentId, Long questionId) {
+    /**
+     * 제안 만들기를 접수한다 (다시 만들기 포함). 바로 알 수 있는 오류는 여기서 던진다: 소유자·완료(REPORT_NOT_READY)·문항(NOT_FOUND)·근거
+     * 문장(REVISION_SOURCE_UNAVAILABLE). 같은 문항에 진행 중 작업이 있으면 새로 넣지 않고 그 작업을 돌려준다 (버튼 두 번, 이슈 #98)
+     */
+    public RevisionJobResponse submit(Long memberId, Long experimentId, Long questionId) {
         Context ctx = context(memberId, experimentId);
+        QuestionReport q = question(ctx, questionId);
+        if (source(ctx, q, keyPhrases(questionId)) == null) {
+            throw new BusinessException(ErrorCode.REVISION_SOURCE_UNAVAILABLE);
+        }
+        UUID jobId = UUID.randomUUID();
+        RevisionJobs.Status existing;
+        try {
+            existing = transactionTemplate.execute(status -> {
+                var current = jobs.status(experimentId, questionId);
+                if (current.isPresent() && current.get().state().active()) {
+                    return current.get();
+                }
+                jobs.insert(jobId, experimentId, questionId, memberId);
+                return null;
+            });
+        } catch (DuplicateKeyException race) {
+            // 동시에 들어온 다른 요청이 먼저 넣었다
+            existing = jobs.status(experimentId, questionId).orElseThrow(() -> race);
+        }
+        if (existing != null) {
+            return new RevisionJobResponse(existing.jobId(), questionId, existing.state());
+        }
+        events.publishEvent(new RevisionJobRequested(jobId));
+        return new RevisionJobResponse(jobId, questionId, RevisionJobState.PENDING);
+    }
+
+    /** 작업 실행: 읽고 AI 로 만들고 코드로 검사한다 (트랜잭션 없이). 저장은 {@link #save} */
+    @Override
+    public Generated generate(RevisionJobs.Job job) {
+        Long experimentId = job.experimentId();
+        Long questionId = job.questionId();
+        Context ctx = context(job.memberId(), experimentId);
         QuestionReport q = question(ctx, questionId);
         List<String> keyPhrases = keyPhrases(questionId);
         Source source = source(ctx, q, keyPhrases);
@@ -136,37 +198,43 @@ public class RevisionSuggestionService {
                 warningAllowed);
 
         Draft draft = draft(input, experimentId, questionId);
-        String revised = draft.revised().strip();
         String notes = draft.changes() == null ? null : String.join("\n", draft.changes());
-        RevisionSuggestion saved = ctx.saved().get(questionId);
-        if (saved == null) {
-            saved = RevisionSuggestion.builder()
-                    .document(ctx.guide())
-                    .question(questionRepository.getReferenceById(questionId))
-                    .experiment(experimentRepository.getReferenceById(experimentId))
-                    .sourcePage(source.page())
-                    .originalText(source.text())
-                    .suggestedText(revised)
-                    .revisionReason(draft.reason())
-                    .changeType(draft.changeType())
-                    .changeNotes(notes)
-                    .build();
-        } else {
-            saved.replace(source.page(), source.text(), revised, draft.reason(), draft.changeType(), notes);
-        }
-        return detail(ctx, q, source, save(saved));
+        return new Generated(
+                ctx.guide(),
+                source.page(),
+                source.text(),
+                draft.revised().strip(),
+                draft.reason(),
+                draft.changeType(),
+                notes);
     }
 
-    /**
-     * 같은 문항을 동시에 만들면 (버튼 두 번 등) 둘 다 "제안 없음"으로 읽고 새 행을 넣으려 한다.
-     * 늦은 쪽은 (실험, 질문) 유니크 제약에 걸리므로 원인 없는 500 대신 409 SUGGESTION_ALREADY_EXISTS 로 알린다 (이슈 #98)
-     */
-    private RevisionSuggestion save(RevisionSuggestion suggestion) {
-        try {
-            return suggestionRepository.save(suggestion);
-        } catch (DataIntegrityViolationException e) {
-            throw new BusinessException(ErrorCode.SUGGESTION_ALREADY_EXISTS);
+    /** 작업 완료와 같은 트랜잭션에서 저장한다. 이미 있으면 새 내용으로 바꾼다 (실험 x 질문에 하나) */
+    @Override
+    public void save(RevisionJobs.Job job, Generated g) {
+        var saved = suggestionRepository.findByExperimentIdAndQuestionId(job.experimentId(), job.questionId());
+        if (saved.isPresent()) {
+            saved.get().replace(g.page(), g.originalText(), g.revised(), g.reason(), g.changeType(), g.notes());
+            suggestionRepository.save(saved.get());
+            return;
         }
+        suggestionRepository.save(RevisionSuggestion.builder()
+                .document(g.guide())
+                .question(questionRepository.getReferenceById(job.questionId()))
+                .experiment(experimentRepository.getReferenceById(job.experimentId()))
+                .sourcePage(g.page())
+                .originalText(g.originalText())
+                .suggestedText(g.revised())
+                .revisionReason(g.reason())
+                .changeType(g.changeType())
+                .changeNotes(g.notes())
+                .build());
+    }
+
+    private Generation generation(Long experimentId, Long questionId) {
+        return jobs.status(experimentId, questionId)
+                .map(j -> new Generation(j.jobId(), j.state(), j.failureCode()))
+                .orElse(null);
     }
 
     /** AI 에게 받고 코드로 검사한다. 걸리면 문제를 알려 주고 다시 만든다 */
@@ -316,7 +384,8 @@ public class RevisionSuggestionService {
         };
     }
 
-    private static RevisionDetailResponse detail(Context ctx, QuestionReport q, Source source, RevisionSuggestion s) {
+    private static RevisionDetailResponse detail(
+            Context ctx, QuestionReport q, Source source, RevisionSuggestion s, Generation generation) {
         Suggestion suggestion = s == null
                 ? null
                 : new Suggestion(
@@ -342,6 +411,7 @@ public class RevisionSuggestionService {
                 ctx.report().summary().personaCount(),
                 ctx.warningQuestionIds().contains(q.questionId()),
                 source,
-                suggestion);
+                suggestion,
+                generation);
     }
 }

@@ -1,8 +1,6 @@
 package com.sona.api.experiment;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.doReturn;
-import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -11,16 +9,16 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.sona.api.revision.domain.RevisionSuggestionRepository;
 import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -40,8 +38,8 @@ class ExperimentFlowTest {
     @Autowired
     ObjectMapper objectMapper;
 
-    @MockitoSpyBean
-    RevisionSuggestionRepository suggestions;
+    @Autowired
+    JdbcTemplate jdbc;
 
     @Test
     void 페르소나_선택부터_실험_완료까지() throws Exception {
@@ -170,7 +168,7 @@ class ExperimentFlowTest {
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
     }
 
-    /** 09 수정 제안 (이슈 #56): 목록 → 만들기 → 조회 → 다시 만들기. mock 이라 AI 는 MockRevisionAi */
+    /** 09 수정 제안 (이슈 #56, 비동기 #114): 목록 → 만들기(202) → 폴링 → 조회 → 다시 만들기. mock 이라 AI 는 MockRevisionAi */
     private void revisionSuggestions(long experimentId) throws Exception {
         String base = "/api/v1/experiments/" + experimentId;
         JsonNode list = objectMapper
@@ -186,51 +184,56 @@ class ExperimentFlowTest {
         int made = 0;
         for (JsonNode q : list.get("questions")) {
             assertThat(q.get("suggested").asBoolean()).isFalse();
-            String path = base + "/questions/" + q.get("questionId").asLong() + "/revision";
+            assertThat(q.get("generationStatus").isNull()).isTrue();
+            long questionId = q.get("questionId").asLong();
+            String path = base + "/questions/" + questionId + "/revision";
             if (!q.get("sourceAvailable").asBoolean()) {
+                // 바로 알 수 있는 오류는 접수하지 않고 동기로 거절한다
                 mockMvc.perform(post(path))
                         .andExpect(status().isConflict())
                         .andExpect(jsonPath("$.code").value("REVISION_SOURCE_UNAVAILABLE"));
                 continue;
             }
-            // 만들기 전: 근거 문장은 있고 제안은 없다
+            // 만들기 전: 근거 문장은 있고 제안·작업은 없다
             mockMvc.perform(get(path))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.source.text").isNotEmpty())
-                    .andExpect(jsonPath("$.data.suggestion").doesNotExist());
+                    .andExpect(jsonPath("$.data.suggestion").doesNotExist())
+                    .andExpect(jsonPath("$.data.generation").doesNotExist());
 
-            JsonNode made1 = objectMapper
-                    .readTree(mockMvc.perform(post(path))
-                            .andExpect(status().isOk())
-                            .andReturn()
-                            .getResponse()
-                            .getContentAsString())
-                    .at("/data/suggestion");
+            String firstJob = accepted(path);
+            JsonNode made1 = waitForRevision(path, firstJob).get("suggestion");
             assertThat(made1.get("text").asText()).isNotBlank();
             assertThat(made1.get("originalText").asText()).isNotBlank();
             assertThat(made1.get("changeType").asText()).isIn("UNHIDE", "SPLIT", "REWORD");
             assertThat(made1.get("changes")).isNotEmpty();
 
-            // 조회하면 같은 제안, 다시 만들면 같은 행을 바꾼다 (실험 x 질문에 하나)
-            mockMvc.perform(get(path))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.suggestion.suggestionId")
-                            .value(made1.get("suggestionId").asLong()));
-            mockMvc.perform(post(path))
-                    .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.suggestion.suggestionId")
-                            .value(made1.get("suggestionId").asLong()));
+            // 다시 만들면 새 작업, 같은 제안 행을 바꾼다 (실험 x 질문에 하나)
+            String secondJob = accepted(path);
+            assertThat(secondJob).isNotEqualTo(firstJob);
+            JsonNode again = waitForRevision(path, secondJob);
+            assertThat(again.at("/suggestion/suggestionId").asLong())
+                    .isEqualTo(made1.get("suggestionId").asLong());
 
-            // 같은 문항을 동시에 만들면 늦은 쪽은 "제안 없음"으로 읽고 새 행을 넣다가 유니크 제약에 걸린다 (이슈 #98).
-            // 그 상황을 만들어 500 이 아니라 409 SUGGESTION_ALREADY_EXISTS 인지 본다
-            doReturn(List.of()).when(suggestions).findByExperimentId(experimentId);
-            try {
-                mockMvc.perform(post(path))
-                        .andExpect(status().isConflict())
-                        .andExpect(jsonPath("$.code").value("SUGGESTION_ALREADY_EXISTS"));
-            } finally {
-                reset(suggestions);
-            }
+            // 진행 중 작업이 있으면 (버튼 두 번, 이슈 #98) 새로 넣지 않고 그 작업을 돌려준다
+            String running = UUID.randomUUID().toString();
+            jdbc.update(
+                    "UPDATE revision_suggestion_jobs SET id = ?, state = 'RUNNING', run_attempt = ?,"
+                            + " lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '10' MINUTE"
+                            + " WHERE experiment_id = ? AND question_id = ?",
+                    UUID.fromString(running),
+                    UUID.randomUUID(),
+                    experimentId,
+                    questionId);
+            mockMvc.perform(post(path))
+                    .andExpect(status().isAccepted())
+                    .andExpect(jsonPath("$.data.jobId").value(running))
+                    .andExpect(jsonPath("$.data.status").value("RUNNING"));
+            mockMvc.perform(get(base + "/revisions"))
+                    .andExpect(jsonPath("$.data.questions[?(@.questionId == " + questionId + ")].generationStatus")
+                            .value("RUNNING"));
+            jdbc.update(
+                    "UPDATE revision_suggestion_jobs SET state = 'SUCCEEDED' WHERE id = ?", UUID.fromString(running));
             mockMvc.perform(get(path))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.suggestion.suggestionId")
@@ -245,6 +248,44 @@ class ExperimentFlowTest {
         mockMvc.perform(get(base + "/questions/999/revision"))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+        mockMvc.perform(post(base + "/questions/999/revision"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+    }
+
+    /** POST 가 202 + PENDING 작업을 주는지 보고 jobId 를 돌려준다 */
+    private String accepted(String path) throws Exception {
+        String body = mockMvc.perform(post(path))
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.jobId").isNotEmpty())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        return objectMapper.readTree(body).at("/data/jobId").asText();
+    }
+
+    /** 상세 GET 을 폴링해 작업이 SUCCEEDED 가 되면 상세 data 를 돌려준다 */
+    private JsonNode waitForRevision(String path, String jobId) throws Exception {
+        JsonNode data = null;
+        for (int i = 0; i < 100; i++) {
+            data = objectMapper
+                    .readTree(mockMvc.perform(get(path))
+                            .andExpect(status().isOk())
+                            .andReturn()
+                            .getResponse()
+                            .getContentAsString())
+                    .get("data");
+            String status = data.at("/generation/status").asText();
+            assertThat(data.at("/generation/jobId").asText()).isEqualTo(jobId);
+            if (!List.of("PENDING", "QUEUED", "RUNNING").contains(status)) {
+                break;
+            }
+            Thread.sleep(50);
+        }
+        assertThat(data.at("/generation/status").asText()).isEqualTo("SUCCEEDED");
+        assertThat(data.at("/generation/failureCode").isNull()).isTrue();
+        return data;
     }
 
     @Test

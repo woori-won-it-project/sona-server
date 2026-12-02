@@ -6,10 +6,12 @@ import com.sona.api.revision.application.RevisionSuggestionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @Tag(name = "8. 수정 제안", description = "09 설명문 수정: 문항별 AI 수정 제안 조회 · 생성")
@@ -34,12 +36,15 @@ public class RevisionController {
     }
 
     @Operation(
-            summary = "문항 수정 제안 만들기",
-            description = "AI 로 만들고 코드로 검사해 저장한다 (다시 부르면 새 제안으로 바꾼다). 원본 문서는 바뀌지 않는다. "
-                    + "근거 문장이 없으면 REVISION_SOURCE_UNAVAILABLE, 검사를 3번 통과하지 못하면 REVISION_GENERATION_FAILED")
+            summary = "문항 수정 제안 만들기 (비동기)",
+            description =
+                    "작업을 접수하고 202 + jobId 를 준다 (이슈 #114). 결과는 상세 GET 의 generation.status 가 SUCCEEDED·FAILED 가 될 때까지 "
+                            + "폴링한다. 다시 부르면 새 제안으로 바꾼다. 같은 문항에 진행 중 작업이 있으면 그 작업을 돌려준다. 원본 문서는 바뀌지 않는다. "
+                            + "근거 문장이 없으면 바로 REVISION_SOURCE_UNAVAILABLE")
     @PostMapping("/questions/{questionId}/revision")
-    public ApiResponse<RevisionDetailResponse> generate(
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public ApiResponse<RevisionJobResponse> generate(
             @LoginMember Long memberId, @PathVariable Long experimentId, @PathVariable Long questionId) {
-        return ApiResponse.of(revisionSuggestionService.generate(memberId, experimentId, questionId));
+        return ApiResponse.of(revisionSuggestionService.submit(memberId, experimentId, questionId));
     }
 }

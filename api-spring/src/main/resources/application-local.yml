@@ -27,6 +27,9 @@ sona:
   experiment:
     # rabbit = 실험을 RabbitMQ 큐로 실행 (이슈 #93), thread = 앱 안 스레드 풀 (RabbitMQ 없이 띄울 때)
     queue: ${SONA_EXPERIMENT_QUEUE:rabbit}
+  revision:
+    # rabbit = 수정 제안 생성을 RabbitMQ 큐로 실행 (이슈 #114), thread = 앱 안 스레드 풀 (RabbitMQ 없이 띄울 때)
+    queue: ${SONA_REVISION_QUEUE:rabbit}
   cors:
     allowed-origins: ${SONA_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
 
