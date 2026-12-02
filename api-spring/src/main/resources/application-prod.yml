@@ -24,6 +24,8 @@ sona:
       queue: rabbit
   experiment:
     queue: rabbit   # 실험을 RabbitMQ 큐로 실행 (이슈 #93)
+  revision:
+    queue: rabbit   # 수정 제안 생성을 RabbitMQ 큐로 실행 (이슈 #114)
 
 # 운영 로그는 JSON(ECS) 한 줄 형식 (Grafana Loki 수집용). MDC 의 requestId·memberId 가 필드로 들어간다. local/mock 은 사람이 읽는 기본 형식
 logging:

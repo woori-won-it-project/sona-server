@@ -3,14 +3,17 @@ package com.sona.api.revision.api;
 import com.sona.api.experiment.api.ExperimentReportResponse.Causes;
 import com.sona.api.experiment.application.ReportCalculator.Level;
 import com.sona.api.revision.domain.ChangeType;
+import com.sona.api.revision.domain.RevisionJobState;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * 문항 하나의 수정 제안 (이슈 #56). 바꾸기 전/후 비교 표시는 프론트가 source.text 와 suggestion.text 로 계산한다.
  *
  * @param source 고칠 근거 문장. 설명서에서 찾지 못하면 null
  * @param suggestion 저장된 제안. 아직 만들지 않았으면 null
+ * @param generation 이 문항의 최근 만들기 작업 (이슈 #114). 한 번도 요청하지 않았으면 null
  */
 public record RevisionDetailResponse(
         Long experimentId,
@@ -25,7 +28,8 @@ public record RevisionDetailResponse(
         int personaCount,
         boolean warningAllowed,
         Source source,
-        Suggestion suggestion) {
+        Suggestion suggestion,
+        Generation generation) {
 
     /**
      * @param page 근거 문장이 있는 설명서 쪽. 찾지 못하면 null
@@ -58,4 +62,13 @@ public record RevisionDetailResponse(
             ChangeType changeType,
             List<String> changes,
             LocalDateTime createdAt) {}
+
+    /**
+     * 수정 제안 만들기 작업 (이슈 #114). 프론트는 status 가 SUCCEEDED·FAILED 가 될 때까지 상세를 폴링한다.
+     *
+     * @param status PENDING·QUEUED·RUNNING = 만드는 중, SUCCEEDED = suggestion 에 새 제안, FAILED = 실패 (이전 제안은 그대로)
+     * @param failureCode FAILED 일 때 이유: REVISION_GENERATION_FAILED(검사 3번 실패)·AI_CALL_FAILED·REVISION_SOURCE_UNAVAILABLE·
+     *     RECOVERY_EXHAUSTED(실행이 3번 끊김)·INTERRUPTED(서버 재시작)·INTERNAL_ERROR. 아니면 null
+     */
+    public record Generation(UUID jobId, RevisionJobState status, String failureCode) {}
 }
