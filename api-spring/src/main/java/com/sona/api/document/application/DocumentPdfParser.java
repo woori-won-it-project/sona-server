@@ -27,6 +27,11 @@ public class DocumentPdfParser {
         return new ParsedDocuments(parseFile(valid.terms()), parseFile(valid.productGuide()));
     }
 
+    /** 10 수정본 등록 (이슈 #90): 파일 하나를 최초 등록과 같은 기준(크기·PDF 구조)으로 검사한다 */
+    public PdfUpload parseRevised(Collection<Part> parts) {
+        return parseFile(validator.validateRevised(parts));
+    }
+
     private PdfUpload parseFile(Part part) {
         Path temporary = null;
         try {

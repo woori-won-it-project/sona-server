@@ -1,0 +1,169 @@
+package com.sona.api.experiment.application;
+
+import com.sona.api.document.application.DocumentStorage;
+import com.sona.api.document.application.DocumentUploadValidator;
+import com.sona.api.document.application.GuidePageSelector;
+import com.sona.api.document.application.GuidePdfText;
+import com.sona.api.document.domain.Clause;
+import com.sona.api.document.domain.ClauseRepository;
+import com.sona.api.document.domain.Document;
+import com.sona.api.document.domain.DocumentRepository;
+import com.sona.api.document.domain.DocumentType;
+import com.sona.api.global.error.BusinessException;
+import com.sona.api.global.error.ErrorCode;
+import com.sona.api.question.application.QuestionApprovalChecker;
+import com.sona.api.question.domain.Question;
+import com.sona.api.question.domain.QuestionEvidence;
+import com.sona.api.question.domain.QuestionEvidenceRepository;
+import com.sona.api.review.application.ReviewFinder;
+import java.io.IOException;
+import java.util.Comparator;
+import java.util.List;
+import java.util.TreeSet;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+/**
+ * 실험 직전에, 최신 상품설명서에 페르소나가 읽을 글(조항)이 없으면 PDF 에서 만들어 저장한다 (이슈 #90).
+ *
+ * <ul>
+ *   <li>첫 버전: 승인 문항의 상품설명서 근거 쪽 + 가까운 쪽을 분량 한도까지 ({@link GuidePageSelector})
+ *   <li>수정본: 이전 버전과 같은 쪽 번호. V1·V2 가 같은 범위를 읽어야 전후 비교가 공정하다
+ * </ul>
+ *
+ * 문서 저장소가 없는 환경(mock·test, S3 없는 로컬)에서는 아무것도 하지 않는다. 조항은 시드 데이터나 스크립트가 넣는다.
+ * PDF 를 받는 동안 DB 트랜잭션을 열지 않는다.
+ */
+@Slf4j
+@Component
+public class GuideTextPreparer {
+
+    static final String GUIDE_EVIDENCE_PREFIX = "[상품설명서 근거]";
+
+    private final ReviewFinder reviewFinder;
+    private final DocumentRepository documents;
+    private final ClauseRepository clauses;
+    private final QuestionApprovalChecker approvals;
+    private final QuestionEvidenceRepository evidences;
+    private final ObjectProvider<DocumentStorage> storages;
+    private final TransactionTemplate transaction;
+    private final int budget;
+
+    public GuideTextPreparer(
+            ReviewFinder reviewFinder,
+            DocumentRepository documents,
+            ClauseRepository clauses,
+            QuestionApprovalChecker approvals,
+            QuestionEvidenceRepository evidences,
+            ObjectProvider<DocumentStorage> storages,
+            PlatformTransactionManager transactionManager,
+            @Value("${sona.experiment.guide-chars:15000}") int budget) {
+        this.reviewFinder = reviewFinder;
+        this.documents = documents;
+        this.clauses = clauses;
+        this.approvals = approvals;
+        this.evidences = evidences;
+        this.storages = storages;
+        this.transaction = new TransactionTemplate(transactionManager);
+        this.budget = budget;
+    }
+
+    public void prepare(Long memberId, Long reviewId) {
+        DocumentStorage storage = storages.getIfAvailable();
+        if (storage == null) {
+            return;
+        }
+        Plan plan = transaction.execute(status -> plan(memberId, reviewId));
+        if (plan == null) {
+            return;
+        }
+        List<String> pages = GuidePdfText.pages(read(storage, plan.s3Path()));
+        List<Integer> chosen = plan.previousPages() != null
+                ? plan.previousPages().stream()
+                        .filter(p -> p <= pages.size() && !pages.get(p - 1).isBlank())
+                        .toList()
+                : GuidePageSelector.select(pages, plan.evidencePages(), budget);
+        if (chosen.isEmpty()) {
+            throw GuidePdfText.textPdfRequired();
+        }
+        transaction.executeWithoutResult(status -> save(plan.guideId(), pages, chosen));
+        log.info(
+                "설명서 글 저장 review={} guide={} pages={} chars={}",
+                reviewId,
+                plan.guideId(),
+                chosen,
+                chosen.stream().mapToInt(p -> pages.get(p - 1).length()).sum());
+    }
+
+    private Plan plan(Long memberId, Long reviewId) {
+        reviewFinder.getOwned(memberId, reviewId);
+        Document guide = documents
+                .findTopByReviewIdAndDocumentTypeOrderByVersionDesc(reviewId, DocumentType.PRODUCT_GUIDE)
+                .orElse(null);
+        if (guide == null
+                || !clauses.findByDocumentIdOrderBySequenceAsc(guide.getId()).isEmpty()) {
+            return null;
+        }
+        // 승인이 끝나야 근거 쪽이 정해진다. 덜 끝났으면 여기서 실험 시작과 같은 오류를 낸다
+        List<Question> approved = approvals.requireApproved(reviewId);
+        List<Integer> previousPages = documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(reviewId).stream()
+                .filter(d -> d.getDocumentType() == DocumentType.PRODUCT_GUIDE && d.getVersion() < guide.getVersion())
+                .sorted(Comparator.comparing(Document::getVersion).reversed())
+                .map(d -> clauses.findByDocumentIdOrderBySequenceAsc(d.getId()))
+                .filter(list -> !list.isEmpty())
+                .findFirst()
+                .map(list -> List.copyOf(
+                        new TreeSet<>(list.stream().map(Clause::getStartPage).toList())))
+                .orElse(null);
+        List<Integer> evidencePages =
+                evidences
+                        .findByQuestionIdIn(
+                                approved.stream().map(Question::getId).toList())
+                        .stream()
+                        .filter(e ->
+                                e.getSourcePage() != null && e.getEvidenceText().startsWith(GUIDE_EVIDENCE_PREFIX))
+                        .map(QuestionEvidence::getSourcePage)
+                        .distinct()
+                        .toList();
+        return new Plan(guide.getId(), guide.getS3Path(), previousPages, evidencePages);
+    }
+
+    private void save(Long guideId, List<String> pages, List<Integer> chosen) {
+        // 동시에 두 번 시작해도 한 번만 넣는다
+        if (!clauses.findByDocumentIdOrderBySequenceAsc(guideId).isEmpty()) {
+            return;
+        }
+        Document guide = documents.getReferenceById(guideId);
+        int sequence = 1;
+        for (int page : chosen) {
+            clauses.save(Clause.builder()
+                    .document(guide)
+                    .clauseNumber("p" + page)
+                    .content(pages.get(page - 1))
+                    .startPage(page)
+                    .endPage(page)
+                    .sequence(sequence++)
+                    .build());
+        }
+    }
+
+    private static byte[] read(DocumentStorage storage, String key) {
+        try (var input = storage.get(key).orElseThrow(() -> new BusinessException(ErrorCode.INTERNAL_ERROR))) {
+            byte[] bytes = input.readNBytes(DocumentUploadValidator.MAX_FILE_SIZE + 1);
+            if (bytes.length > DocumentUploadValidator.MAX_FILE_SIZE) {
+                throw new BusinessException(ErrorCode.FILE_TOO_LARGE);
+            }
+            return bytes;
+        } catch (IOException failure) {
+            var exception = new BusinessException(ErrorCode.INTERNAL_ERROR);
+            exception.initCause(failure);
+            throw exception;
+        }
+    }
+
+    private record Plan(Long guideId, String s3Path, List<Integer> previousPages, List<Integer> evidencePages) {}
+}
