@@ -1,5 +1,6 @@
 package com.sona.api.experiment.api;
 
+import com.sona.api.experiment.application.ExperimentComparisonService;
 import com.sona.api.experiment.application.ExperimentReportService;
 import com.sona.api.experiment.application.ExperimentService;
 import com.sona.api.experiment.application.GuideTextPreparer;
@@ -16,6 +17,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -28,6 +30,7 @@ public class ExperimentController {
     private final ExperimentService experimentService;
     private final ExperimentReportService experimentReportService;
     private final GuideTextPreparer guideTextPreparer;
+    private final ExperimentComparisonService experimentComparisonService;
 
     @Operation(summary = "실험 시작 · 재실험 (20, 28)", description = "202 로 바로 응답하고 백그라운드에서 실행한다. 끝났는지는 21번으로 확인")
     @PostMapping("/reviews/{reviewId}/experiments")
@@ -60,6 +63,21 @@ public class ExperimentController {
     @GetMapping("/experiments/{experimentId}/report")
     public ApiResponse<ExperimentReportResponse> report(@LoginMember Long memberId, @PathVariable Long experimentId) {
         return ApiResponse.of(experimentReportService.report(memberId, experimentId));
+    }
+
+    @Operation(
+            summary = "실험 전후 비교 (13)",
+            description = "같은 검수의 완료된 두 실험을 비교한다. baseline 회차 < target 회차. "
+                    + "응답 분포(정답·일반 오답·치명적 오답·판단 불가)와 문항별 수정 전 → 수정 후 오답률. "
+                    + "끝나지 않은 실험이면 COMPARISON_NOT_AVAILABLE")
+    @GetMapping("/reviews/{reviewId}/experiments/compare")
+    public ApiResponse<ExperimentComparisonResponse> compare(
+            @LoginMember Long memberId,
+            @PathVariable Long reviewId,
+            @RequestParam Long baselineExperimentId,
+            @RequestParam Long targetExperimentId) {
+        return ApiResponse.of(
+                experimentComparisonService.compare(memberId, reviewId, baselineExperimentId, targetExperimentId));
     }
 
     @Operation(summary = "실험 목록 (23)", description = "COMPLETED 실험만, roundNumber 오름차순")
