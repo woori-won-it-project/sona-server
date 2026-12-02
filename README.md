@@ -58,7 +58,7 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-`.env`를 열어 `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`에 **로컬용 아무 값**이나 채웁니다. 값이 비어 있으면 compose가 실행되지 않습니다. 임베딩(OpenAI)을 쓸 때만 `OPENAI_API_KEY`를 채우면 됩니다.
+`.env`를 열어 `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`에 **로컬용 아무 값**이나 채웁니다. `SONA_AUTH_JWT_KEY`, `SONA_AUTH_CSRF_KEY`에는 `openssl rand -base64 32`로 만든 서로 다른 값을 하나씩 넣습니다. 이 네 값 중 하나라도 비어 있으면 compose가 실행되지 않습니다(인프라만 띄울 때도 같습니다). 임베딩(OpenAI)을 쓸 때만 `OPENAI_API_KEY`를 채우면 됩니다.
 
 > `.env`는 절대 커밋하지 않습니다. `.gitignore`에 등록되어 있습니다.
 
@@ -106,6 +106,32 @@ docker compose -f infra/docker-compose.yml --env-file .env --profile app up -d -
 | Swagger UI | http://localhost:8080/swagger-ui/index.html |
 | RabbitMQ 관리 화면 | http://localhost:15672 (`.env`의 RABBITMQ_USER / PASSWORD) |
 | PostgreSQL | localhost:5432 (`.env` 값) |
+
+## 테스트 실행 (`./gradlew build`)
+
+통합 테스트는 테스트 전용 DB `sona_test`(사용자·비밀번호도 `sona_test`)에 연결합니다. 위 compose 의 개발용 DB(`sona`)에는 이 계정이 없어서, 그대로 `./gradlew build` 를 돌리면 `password authentication failed for user "sona_test"` 로 테스트 대부분이 실패합니다. 공용 DB 에는 연결하지 않습니다.
+
+CI 와 같은 설정의 테스트 DB 를 빈 포트(예: 55432)에 잠깐 띄우고, 접속 정보를 환경변수로 넘겨 실행합니다.
+
+```bash
+# 테스트 DB 띄우기 (값은 테스트 전용, 실제 비밀번호 아님)
+docker run -d --rm --name sona-test-db -p 55432:5432 \
+  -e POSTGRES_DB=sona_test -e POSTGRES_USER=sona_test -e POSTGRES_PASSWORD=sona_test \
+  pgvector/pgvector:pg16
+```
+
+```powershell
+# Windows PowerShell
+$env:TEST_DB_URL="jdbc:postgresql://localhost:55432/sona_test"; $env:TEST_DB_USER="sona_test"; $env:TEST_DB_PASSWORD="sona_test"
+cd api-spring; .\gradlew.bat build
+```
+
+```bash
+# Mac
+cd api-spring && TEST_DB_URL=jdbc:postgresql://localhost:55432/sona_test TEST_DB_USER=sona_test TEST_DB_PASSWORD=sona_test ./gradlew build
+```
+
+끝나면 `docker rm -f sona-test-db` 로 지웁니다(`--rm` 이라 데이터는 남지 않습니다). 환경변수를 주지 않으면 `localhost:5432/sona_test` 로 연결합니다(`src/test/resources/application-test.yml`).
 
 ## 데이터 받기 (지식 dump 복원)
 

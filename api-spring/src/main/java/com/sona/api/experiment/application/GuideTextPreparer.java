@@ -75,6 +75,7 @@ public class GuideTextPreparer {
     public void prepare(Long memberId, Long reviewId) {
         DocumentStorage storage = storages.getIfAvailable();
         if (storage == null) {
+            // 저장소가 없으면 글을 만들 수 없다. 실험 시작 검사를 모두 통과한 뒤 ExperimentService 가 거절한다 (이슈 #82)
             return;
         }
         Plan plan = transaction.execute(status -> plan(memberId, reviewId));

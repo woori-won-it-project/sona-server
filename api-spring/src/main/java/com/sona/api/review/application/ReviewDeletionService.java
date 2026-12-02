@@ -42,7 +42,7 @@ public class ReviewDeletionService {
         if (!keys.isEmpty()) {
             DocumentStorage storage = storageProvider.getIfAvailable();
             if (storage == null) {
-                throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+                throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE);
             }
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override

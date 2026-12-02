@@ -2,6 +2,7 @@ package com.sona.api.global.config;
 
 import com.sona.api.global.auth.AuthCookies;
 import com.sona.api.global.auth.CsrfTokenService;
+import com.sona.api.global.auth.LoginMember;
 import com.sona.api.global.error.ErrorResponse;
 import io.swagger.v3.core.converter.ModelConverters;
 import io.swagger.v3.oas.models.Components;
@@ -21,6 +22,7 @@ import io.swagger.v3.oas.models.security.SecurityScheme;
 import java.util.List;
 import java.util.Set;
 import org.springdoc.core.customizers.OpenApiCustomizer;
+import org.springdoc.core.utils.SpringDocUtils;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.Environment;
@@ -28,6 +30,12 @@ import org.springframework.http.HttpHeaders;
 
 @Configuration
 public class OpenApiConfig {
+
+    static {
+        // 로그인 회원 ID 는 쿠키에서 서버가 채운다. 파라미터마다 @Parameter(hidden = true) 를 붙이지 않아도
+        // Swagger 에 요청 파라미터(memberId)로 보이지 않게 한다 (이슈 #98)
+        SpringDocUtils.getConfig().addAnnotationsToIgnore(LoginMember.class);
+    }
 
     private static final String BEARER = "bearerAuth";
     private static final String COOKIE = "cookieAuth";

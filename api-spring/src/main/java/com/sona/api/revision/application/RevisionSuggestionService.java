@@ -37,6 +37,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -153,7 +154,19 @@ public class RevisionSuggestionService {
         } else {
             saved.replace(source.page(), source.text(), revised, draft.reason(), draft.changeType(), notes);
         }
-        return detail(ctx, q, source, suggestionRepository.save(saved));
+        return detail(ctx, q, source, save(saved));
+    }
+
+    /**
+     * 같은 문항을 동시에 만들면 (버튼 두 번 등) 둘 다 "제안 없음"으로 읽고 새 행을 넣으려 한다.
+     * 늦은 쪽은 (실험, 질문) 유니크 제약에 걸리므로 원인 없는 500 대신 409 SUGGESTION_ALREADY_EXISTS 로 알린다 (이슈 #98)
+     */
+    private RevisionSuggestion save(RevisionSuggestion suggestion) {
+        try {
+            return suggestionRepository.save(suggestion);
+        } catch (DataIntegrityViolationException e) {
+            throw new BusinessException(ErrorCode.SUGGESTION_ALREADY_EXISTS);
+        }
     }
 
     /** AI 에게 받고 코드로 검사한다. 걸리면 문제를 알려 주고 다시 만든다 */
