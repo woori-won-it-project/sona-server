@@ -39,11 +39,13 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -83,7 +85,16 @@ class ReviewAnalysisServiceTest {
     @Autowired
     private ObjectMapper mapper;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     private final DocumentStorage storage = mock(DocumentStorage.class);
+    private ReviewAnalysisLease lease;
+
+    @BeforeEach
+    void setUpLease() {
+        lease = new ReviewAnalysisLease(jdbc, false);
+    }
 
     @Test
     void commitsReservationAndRejectsDuplicateAndDeletionThenRecoversForRetry() throws Exception {
@@ -223,7 +234,9 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 requestTimeout,
-                limited ? Duration.ofSeconds(120) : null);
+                limited ? Duration.ofSeconds(120) : null,
+                Runnable::run,
+                lease);
 
         var result = workflow.analyze(1L, id);
 
@@ -341,7 +354,9 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 null,
-                scenario.equals("short-budget") ? Duration.ofSeconds(15) : null);
+                scenario.equals("short-budget") ? Duration.ofSeconds(15) : null,
+                Runnable::run,
+                lease);
 
         var result = workflow.analyze(1L, review.getId());
         var question = questions.findByReviewIdOrderByIdAsc(review.getId()).getFirst();

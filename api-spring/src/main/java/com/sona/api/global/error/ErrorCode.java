@@ -28,6 +28,7 @@ public enum ErrorCode {
     REVIEW_LOCKED(HttpStatus.CONFLICT, "첫 실험 이후에는 질문, 기준답안, 페르소나를 바꿀 수 없습니다."),
 
     // 문서
+    REVIEW_ANALYSIS_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "문서 분석 요청이 많습니다. 잠시 후 다시 시도해 주세요."),
     FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "파일은 20MB 이하만 올릴 수 있습니다."),
     INVALID_FILE_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PDF 파일만 올릴 수 있습니다."),
     ONLY_PRODUCT_GUIDE_ALLOWED(HttpStatus.CONFLICT, "첫 실험 이후에는 상품설명서만 다시 올릴 수 있습니다."),

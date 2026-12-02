@@ -14,18 +14,42 @@ import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.review.domain.ReviewRepository;
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.Executor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.transaction.PlatformTransactionManager;
 
 @Slf4j
 @Configuration(proxyBeanMethods = false)
 class ReviewQuestionAnalysisConfiguration {
     static final String UNAVAILABLE_REASON = "REVIEW_ANALYSIS_AI_UNAVAILABLE";
+
+    @Bean
+    @Profile("!mock & !test")
+    ReviewAnalysisLease reviewAnalysisLease(JdbcTemplate jdbc, Environment environment) {
+        return new ReviewAnalysisLease(
+                jdbc, environment.getProperty("sona.question.analysis.recover-legacy", Boolean.class, false));
+    }
+
+    @Bean
+    @Profile("!mock & !test")
+    ThreadPoolTaskExecutor reviewAnalysisExecutor() {
+        var executor = new ThreadPoolTaskExecutor();
+        executor.setThreadNamePrefix("review-analysis-");
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(2);
+        executor.setQueueCapacity(4);
+        executor.setWaitForTasksToCompleteOnShutdown(true);
+        executor.setAwaitTerminationSeconds(30);
+        return executor;
+    }
 
     /**
      * 분석 모델(sona.question.analysis.model, 없으면 sona.question.validation.model)과 OPENAI_API_KEY 가 모두 있어야 실제 분석을 한다.
@@ -44,7 +68,9 @@ class ReviewQuestionAnalysisConfiguration {
             ObjectMapper mapper,
             Environment environment,
             PlatformTransactionManager transactions,
-            ObjectProvider<LlmMetrics> metrics) {
+            ObjectProvider<LlmMetrics> metrics,
+            @Qualifier("reviewAnalysisExecutor") Executor executor,
+            ReviewAnalysisLease lease) {
         // application.yml 에 빈 기본값이 있어 getProperty(이름, 기본값) 의 기본값이 쓰이지 않으므로 빈 값을 직접 건너뛴다
         var model = firstNonBlank(
                 environment.getProperty("sona.question.analysis.model", ""),
@@ -76,7 +102,9 @@ class ReviewQuestionAnalysisConfiguration {
                 mapper,
                 model,
                 timeout,
-                totalTimeout);
+                totalTimeout,
+                executor,
+                lease);
     }
 
     private static String firstNonBlank(String first, String second) {

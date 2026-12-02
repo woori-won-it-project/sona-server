@@ -1,7 +1,7 @@
 package com.sona.api.document.api;
 
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -19,7 +19,15 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.json.JsonCompareMode;
 import org.springframework.test.web.servlet.MockMvc;
 
-@SpringBootTest
+@SpringBootTest(
+        properties = {
+            "spring.datasource.url=jdbc:h2:mem:sona-analysis-http;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
+            "spring.datasource.username=sa",
+            "spring.datasource.password=",
+            "spring.flyway.enabled=false",
+            "spring.sql.init.mode=always",
+            "spring.sql.init.schema-locations=classpath:mock/schema.sql"
+        })
 @ActiveProfiles("test")
 class ReviewQuestionAnalysisHttpTest extends AuthenticatedMockMvcTest {
     private static final String ANALYSIS = "/api/v1/reviews/{reviewId}/analysis";
@@ -31,19 +39,19 @@ class ReviewQuestionAnalysisHttpTest extends AuthenticatedMockMvcTest {
     ReviewQuestionAnalysis analysis;
 
     @Test
-    void returnsOnlyTheReviewStateAfterAnalysisCompletes() throws Exception {
+    void returnsOnlyTheAcceptedReviewState() throws Exception {
         mvc.perform(withCsrf(post(ANALYSIS, 15L).cookie(accessCookie(7L))))
-                .andExpect(status().isOk())
+                .andExpect(status().isAccepted())
                 .andExpect(content().json("""
-                                {"data":{"reviewId":15,"status":"IN_PROGRESS","currentStep":"QUESTION_SELECT"}}
+                                {"data":{"reviewId":15,"currentStep":"ANALYZING"}}
                                 """, JsonCompareMode.STRICT));
 
-        verify(analysis).analyze(7L, 15L);
+        verify(analysis).submit(7L, 15L);
     }
 
     @Test
-    void returnsTheAnalysisErrorWhenAnalysisFails() throws Exception {
-        when(analysis.analyze(7L, 15L)).thenThrow(new BusinessException(ErrorCode.AI_CALL_FAILED));
+    void returnsTheAnalysisErrorWhenAnalysisIsUnavailable() throws Exception {
+        doThrow(new BusinessException(ErrorCode.AI_CALL_FAILED)).when(analysis).submit(7L, 15L);
 
         mvc.perform(withCsrf(post(ANALYSIS, 15L).cookie(accessCookie(7L))))
                 .andExpect(status().isBadGateway())

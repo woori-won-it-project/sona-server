@@ -16,6 +16,7 @@ import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.review.domain.ReviewRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /**
@@ -34,6 +35,7 @@ class ReviewQuestionAnalysisConfigurationTest {
             .withBean(QuestionEvidenceRepository.class, () -> mock(QuestionEvidenceRepository.class))
             .withBean(QuestionOptionRepository.class, () -> mock(QuestionOptionRepository.class))
             .withBean(ObjectMapper.class, ObjectMapper::new)
+            .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
             .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
 
     @Test
@@ -89,7 +91,7 @@ class ReviewQuestionAnalysisConfigurationTest {
 
     private static void assertUnavailable(ReviewQuestionAnalysis analysis) {
         assertThat(analysis).isNotInstanceOf(ReviewQuestionAnalysisService.class);
-        assertThatThrownBy(() -> analysis.analyze(1L, 1L)).isInstanceOfSatisfying(BusinessException.class, e -> {
+        assertThatThrownBy(() -> analysis.submit(1L, 1L)).isInstanceOfSatisfying(BusinessException.class, e -> {
             assertThat(e.getErrorCode()).isEqualTo(ErrorCode.AI_CALL_FAILED);
             assertThat(e.getDetails()).containsEntry("reason", "REVIEW_ANALYSIS_AI_UNAVAILABLE");
         });

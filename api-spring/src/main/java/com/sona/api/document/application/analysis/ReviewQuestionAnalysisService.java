@@ -31,6 +31,9 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -58,6 +61,8 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
     private final QuestionEvidenceRepository evidences;
     private final QuestionOptionRepository options;
     private final TransactionTemplate transaction;
+    private final Executor executor;
+    private final ReviewAnalysisLease lease;
     private final String model;
     private final Duration requestTimeout;
     private final Duration totalTimeout;
@@ -76,7 +81,9 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             ObjectMapper mapper,
             String model,
             Duration requestTimeout,
-            Duration totalTimeout) {
+            Duration totalTimeout,
+            Executor executor,
+            ReviewAnalysisLease lease) {
         this.reviews = reviews;
         this.documents = documents;
         this.analyzer = analyzer;
@@ -91,20 +98,56 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
         this.model = model;
         this.requestTimeout = requestTimeout;
         this.totalTimeout = totalTimeout;
+        this.executor = executor;
+        this.lease = lease;
         this.transaction = new TransactionTemplate(transactionManager);
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
     @Override
-    public Result analyze(Long memberId, Long reviewId) {
+    public void submit(Long memberId, Long reviewId) {
+        UUID attempt = UUID.randomUUID();
+        DocumentKeys keys = reserveAnalysis(memberId, reviewId, attempt);
+        lease.track(reviewId, attempt);
+        try {
+            executor.execute(() -> {
+                try {
+                    if (lease.renew(reviewId, attempt)) {
+                        runAnalysis(memberId, reviewId, keys, attempt);
+                    }
+                } catch (RuntimeException failure) {
+                    log.error("Background review analysis failed: reviewId={}", reviewId, failure);
+                } finally {
+                    lease.untrack(attempt);
+                }
+            });
+        } catch (RejectedExecutionException rejection) {
+            try {
+                release(reviewId, attempt, rejection);
+                throw new BusinessException(ErrorCode.REVIEW_ANALYSIS_BUSY);
+            } finally {
+                lease.untrack(attempt);
+            }
+        }
+    }
+
+    Result analyze(Long memberId, Long reviewId) {
+        UUID attempt = UUID.randomUUID();
+        return runAnalysis(memberId, reviewId, reserveAnalysis(memberId, reviewId, attempt), attempt);
+    }
+
+    private DocumentKeys reserveAnalysis(Long memberId, Long reviewId, UUID attempt) {
         if (TransactionSynchronizationManager.isActualTransactionActive()) {
             throw new IllegalStateException("Review analysis must run outside a transaction");
         }
+        return transaction.execute(status -> reserve(memberId, reviewId, attempt));
+    }
+
+    private Result runAnalysis(Long memberId, Long reviewId, DocumentKeys keys, UUID attempt) {
         long started = System.nanoTime();
-        DocumentKeys keys = transaction.execute(status -> reserve(memberId, reviewId));
         Map<String, Long> timings = new LinkedHashMap<>();
-        long stageStarted = finishStage(timings, "RESERVATION", started);
+        long stageStarted = started;
         boolean persisted = false;
         Throwable failure = null;
         String stage = "PRODUCT_ANALYSIS";
@@ -165,7 +208,8 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             }
             stage = "QUESTION_SAVE";
             var readyToSave = generated;
-            List<CreatedQuestion> saved = transaction.execute(status -> persist(memberId, reviewId, readyToSave));
+            List<CreatedQuestion> saved =
+                    transaction.execute(status -> persist(memberId, reviewId, readyToSave, attempt));
             persisted = true;
             log.info("Review analysis saved: reviewId={}, questions={}", reviewId, saved.size());
             return new Result(product, saved);
@@ -201,7 +245,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             long completed = finishStage(timings, stage, stageStarted);
             try {
                 if (!persisted) {
-                    release(memberId, reviewId, failure);
+                    release(reviewId, attempt, failure);
                     finishStage(timings, "RECOVERY", completed);
                 }
             } finally {
@@ -307,7 +351,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
         return results;
     }
 
-    private DocumentKeys reserve(Long memberId, Long reviewId) {
+    private DocumentKeys reserve(Long memberId, Long reviewId, UUID attempt) {
         Review review = lock(memberId, reviewId);
         if (review.isAnalyzing()) {
             throw new BusinessException(ErrorCode.REVIEW_PROCESSING);
@@ -316,13 +360,13 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             throw new BusinessException(ErrorCode.INVALID_REVIEW_STATUS);
         }
         var keys = new DocumentKeys(key(reviewId, DocumentType.TERMS), key(reviewId, DocumentType.PRODUCT_GUIDE));
-        review.moveTo(ReviewStep.ANALYZING);
+        lease.start(reviewId, attempt);
         return keys;
     }
 
-    private List<CreatedQuestion> persist(Long memberId, Long reviewId, List<Draft> generated) {
+    private List<CreatedQuestion> persist(Long memberId, Long reviewId, List<Draft> generated, UUID attempt) {
         Review review = lock(memberId, reviewId);
-        if (!review.isAnalyzing()) {
+        if (!lease.finish(reviewId, attempt, true)) {
             throw new BusinessException(ErrorCode.REVIEW_PROCESSING);
         }
         var result = new ArrayList<CreatedQuestion>();
@@ -382,7 +426,6 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             result.add(new CreatedQuestion(
                     question.getId(), question.getQuestionText(), question.getSourceType(), savedOptions));
         }
-        review.moveTo(ReviewStep.QUESTION_SELECT);
         return List.copyOf(result);
     }
 
@@ -400,15 +443,10 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
         return reference.append("\n").append(evidence.quote().text()).toString();
     }
 
-    private void release(Long memberId, Long reviewId, Throwable failure) {
+    private void release(Long reviewId, UUID attempt, Throwable failure) {
         boolean interrupted = Thread.interrupted();
         try {
-            transaction.executeWithoutResult(status -> {
-                Review review = lock(memberId, reviewId);
-                if (review.isAnalyzing()) {
-                    review.moveTo(ReviewStep.DOC_UPLOAD);
-                }
-            });
+            transaction.executeWithoutResult(status -> lease.finish(reviewId, attempt, false));
         } catch (RuntimeException recoveryFailure) {
             if (failure != null) {
                 recoveryFailure.addSuppressed(failure);
