@@ -1,6 +1,8 @@
 package com.sona.api.experiment;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.reset;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -9,6 +11,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.revision.domain.RevisionSuggestionRepository;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -16,6 +20,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
@@ -34,6 +39,9 @@ class ExperimentFlowTest {
 
     @Autowired
     ObjectMapper objectMapper;
+
+    @MockitoSpyBean
+    RevisionSuggestionRepository suggestions;
 
     @Test
     void 페르소나_선택부터_실험_완료까지() throws Exception {
@@ -209,6 +217,21 @@ class ExperimentFlowTest {
                     .andExpect(jsonPath("$.data.suggestion.suggestionId")
                             .value(made1.get("suggestionId").asLong()));
             mockMvc.perform(post(path))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.suggestion.suggestionId")
+                            .value(made1.get("suggestionId").asLong()));
+
+            // 같은 문항을 동시에 만들면 늦은 쪽은 "제안 없음"으로 읽고 새 행을 넣다가 유니크 제약에 걸린다 (이슈 #98).
+            // 그 상황을 만들어 500 이 아니라 409 SUGGESTION_ALREADY_EXISTS 인지 본다
+            doReturn(List.of()).when(suggestions).findByExperimentId(experimentId);
+            try {
+                mockMvc.perform(post(path))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("SUGGESTION_ALREADY_EXISTS"));
+            } finally {
+                reset(suggestions);
+            }
+            mockMvc.perform(get(path))
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data.suggestion.suggestionId")
                             .value(made1.get("suggestionId").asLong()));
