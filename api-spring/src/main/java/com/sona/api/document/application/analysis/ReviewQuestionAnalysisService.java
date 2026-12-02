@@ -13,6 +13,7 @@ import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.openai.ResponsesClient;
 import com.sona.api.global.openai.ResponsesClient.Completed;
+import com.sona.api.global.openai.ResponsesUsage;
 import com.sona.api.question.domain.Question;
 import com.sona.api.question.domain.QuestionEvidence;
 import com.sona.api.question.domain.QuestionEvidenceRepository;
@@ -69,6 +70,8 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
     private final String model;
     private final Duration requestTimeout;
     private final Duration totalTimeout;
+    private final SectionQuestionPipeline section; // null 이면 pdf 방식
+    private final AnalysisStageMetrics stageMetrics; // null 이면 단계 메트릭을 남기지 않음
 
     public ReviewQuestionAnalysisService(
             ReviewRepository reviews,
@@ -88,6 +91,49 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             Executor executor,
             ReviewAnalysisLease lease,
             ReviewAnalysisJobs jobs) {
+        this(
+                reviews,
+                documents,
+                analyzer,
+                storage,
+                client,
+                disputeSearch,
+                questions,
+                evidences,
+                options,
+                transactionManager,
+                mapper,
+                model,
+                requestTimeout,
+                totalTimeout,
+                executor,
+                lease,
+                jobs,
+                null,
+                null);
+    }
+
+    /** section: null 이면 pdf 방식(기본), 있으면 section 방식으로 질문을 만든다 (이슈 #107). 저장·lease·실패 복구는 두 방식이 같다 */
+    public ReviewQuestionAnalysisService(
+            ReviewRepository reviews,
+            DocumentRepository documents,
+            ReviewProductAnalyzer analyzer,
+            DocumentStorage storage,
+            ResponsesClient client,
+            DisputeSearchService disputeSearch,
+            QuestionRepository questions,
+            QuestionEvidenceRepository evidences,
+            QuestionOptionRepository options,
+            PlatformTransactionManager transactionManager,
+            ObjectMapper mapper,
+            String model,
+            Duration requestTimeout,
+            Duration totalTimeout,
+            Executor executor,
+            ReviewAnalysisLease lease,
+            ReviewAnalysisJobs jobs,
+            SectionQuestionPipeline section,
+            AnalysisStageMetrics stageMetrics) {
         this.reviews = reviews;
         this.documents = documents;
         this.analyzer = analyzer;
@@ -105,6 +151,8 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
         this.executor = executor;
         this.lease = lease;
         this.jobs = jobs;
+        this.section = section;
+        this.stageMetrics = stageMetrics;
         this.transaction = new TransactionTemplate(transactionManager);
         transaction.setIsolationLevel(TransactionDefinition.ISOLATION_READ_COMMITTED);
         transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
@@ -193,7 +241,60 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
         String stage = "PRODUCT_ANALYSIS";
         try {
             if (keys == null) {
+                // 큐 실행(runQueued)은 문서 키를 넘기지 않으므로 여기서 읽는다. pdf·section 방식 공통
                 keys = documentKeys(reviewId);
+            }
+            if (section != null) {
+                // section 방식: 상품요약서만 읽는다. 약관 분석(PRODUCT_ANALYSIS)은 하지 않는다
+                var usage = new ResponsesUsage();
+                stage = "DOCUMENT_READ";
+                var lines = section.read(storage, keys.productGuide(), () -> remaining(started));
+                stageStarted = finishStage(timings, stage, stageStarted);
+                stage = "SECTION_SCOPE";
+                var selected = section.select(lines, remaining(started), usage);
+                stageStarted = finishStage(timings, stage, stageStarted);
+                stage = "QUESTION_GENERATION";
+                var sectionGenerated = section.generate(selected, remaining(started), usage);
+                stageStarted = finishStage(timings, stage, stageStarted);
+                stage = "QUESTION_REVIEW";
+                var reviewed = section.review(sectionGenerated, remaining(started), usage);
+                var candidates = reviewed.reviewed();
+                stageStarted = finishStage(timings, stage, stageStarted);
+                int adopted = 0;
+                if (section.rewriteEnabled()) {
+                    stage = "QUESTION_REWRITE";
+                    var rewrite = section.rewrite(sectionGenerated, reviewed, remaining(started), usage);
+                    candidates = rewrite.reviewed();
+                    adopted = rewrite.adopted();
+                    stageStarted = finishStage(timings, stage, stageStarted);
+                }
+                stage = "EVIDENCE_VALIDATION";
+                var chosen = SectionQuestionPipeline.choose(candidates);
+                List<Draft> sectionDrafts =
+                        SectionDrafts.from(chosen, SectionQuestionPipeline.casesByItem(sectionGenerated), lines);
+                log.info(
+                        "Review section analysis: reviewId={}, generated={}, afterJudge={}, afterGuess={}, rewritten={}, final={}, drafts={}, types={}, usage={}",
+                        reviewId,
+                        reviewed.generated(),
+                        reviewed.passedJudge(),
+                        reviewed.passedGuess(),
+                        adopted,
+                        chosen.size(),
+                        sectionDrafts.size(),
+                        SectionQuestionPipeline.types(chosen),
+                        usage.snapshot());
+                // 최종 고르기 하한(8)보다 적어도 저장한다. 하나도 없을 때만 실패
+                if (sectionDrafts.isEmpty()) {
+                    throw new BusinessException(
+                            ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
+                }
+                stageStarted = finishStage(timings, stage, stageStarted);
+                stage = "QUESTION_SAVE";
+                List<CreatedQuestion> saved =
+                        transaction.execute(status -> persist(memberId, reviewId, sectionDrafts, attempt, jobId));
+                persisted = true;
+                log.info("Review analysis saved: reviewId={}, questions={}", reviewId, saved.size());
+                return new Result(null, saved);
             }
             ProductAnalysis product = analyzer.analyze(keys.terms(), keys.productGuide());
             stageStarted = finishStage(timings, stage, stageStarted);
@@ -293,11 +394,13 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 }
             } finally {
                 log.info(
-                        "Review analysis timing: reviewId={}, saved={}, totalMs={}, stagesMs={}",
+                        "Review analysis timing: reviewId={}, pipeline={}, saved={}, totalMs={}, stagesMs={}",
                         reviewId,
+                        pipeline(),
                         persisted,
                         elapsedMillis(started, System.nanoTime()),
                         timings);
+                recordStageMetrics(timings, persisted ? null : stage);
             }
         }
     }
@@ -307,6 +410,23 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 || failure instanceof Error
                 || failure instanceof DataAccessException
                 || failure instanceof TransactionException;
+    }
+
+    private String pipeline() {
+        return section == null ? AnalysisStageMetrics.PIPELINE_PDF : AnalysisStageMetrics.PIPELINE_SECTION;
+    }
+
+    private void recordStageMetrics(Map<String, Long> timings, String failedStage) {
+        if (stageMetrics == null) {
+            return;
+        }
+        try {
+            stageMetrics.record(pipeline(), timings, failedStage);
+        } catch (RuntimeException failure) {
+            log.warn(
+                    "Review analysis stage metrics failed: {}",
+                    failure.getClass().getSimpleName());
+        }
     }
 
     private long finishStage(Map<String, Long> timings, String stage, long before) {

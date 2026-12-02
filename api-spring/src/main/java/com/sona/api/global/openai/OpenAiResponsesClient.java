@@ -48,11 +48,17 @@ public final class OpenAiResponsesClient implements ResponsesClient {
     }
 
     /** sona.llm.calls·tokens·cost.usd 를 남긴다. prompt 태그는 고정 상수인 schemaName (예: review_product_analysis) */
+    /** 위 메트릭과 함께, 요청에 usage 가 실려 있으면 호출 수와 input·output·reasoning 토큰을 그 작업 건에 더한다 */
     @Override
     public Result respond(Request request) {
         long started = System.nanoTime();
-        long[] tokens = new long[2]; // [input, output]
+        long[] tokens = new long[3]; // [input, output, reasoning]
         Result result = send(request, tokens);
+        var usage = request.usage();
+        if (usage != null) {
+            usage.addCall();
+            usage.addTokens(tokens[0], tokens[1], tokens[2]);
+        }
         if (metrics != null) {
             metrics.record(
                     "openai",
@@ -100,6 +106,9 @@ public final class OpenAiResponsesClient implements ResponsesClient {
         body.put("model", request.model());
         body.put("instructions", request.instructions());
         body.put("store", false);
+        if (request.reasoningEffort() != null && !request.reasoningEffort().isBlank()) {
+            body.putObject("reasoning").put("effort", request.reasoningEffort().strip());
+        }
         var user = body.putArray("input").addObject();
         user.put("role", "user");
         var content = user.putArray("content");
@@ -131,6 +140,8 @@ public final class OpenAiResponsesClient implements ResponsesClient {
             JsonNode usage = mapper.readTree(body).path("usage");
             tokens[0] = usage.path("input_tokens").asLong(0);
             tokens[1] = usage.path("output_tokens").asLong(0);
+            tokens[2] =
+                    usage.path("output_tokens_details").path("reasoning_tokens").asLong(0); // output 에 포함된 양
         } catch (JsonProcessingException ignored) {
             // 응답 해석 실패는 decode 가 INVALID_RESPONSE 로 알린다
         }

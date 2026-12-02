@@ -9,14 +9,51 @@ import java.util.Objects;
 public interface ResponsesClient {
     Result respond(Request request);
 
-    /** A null timeout leaves the request deadline unset. */
+    /**
+     * A null timeout leaves the request deadline unset.
+     *
+     * <p>usage: 이 호출을 기록할 작업 한 건(예: 문서 분석 한 번)의 호출 수·토큰 누적기. null 이면 기록하지 않는다.
+     * {@link OpenAiResponsesClient} 가 응답의 usage 를 더한다. 인터페이스를 메서드 하나로 두려고 요청에 싣는다 (가짜 클라이언트가 그대로 동작)
+     */
     record Request(
             String model,
             String instructions,
             List<Content> content,
             String schemaName,
             ObjectNode schema,
-            Duration timeout) {
+            Duration timeout,
+            ResponsesUsage usage,
+            String reasoningEffort) {
+        public Request(
+                String model,
+                String instructions,
+                List<Content> content,
+                String schemaName,
+                ObjectNode schema,
+                Duration timeout) {
+            this(model, instructions, content, schemaName, schema, timeout, null, null);
+        }
+
+        public Request(
+                String model,
+                String instructions,
+                List<Content> content,
+                String schemaName,
+                ObjectNode schema,
+                Duration timeout,
+                ResponsesUsage usage) {
+            this(model, instructions, content, schemaName, schema, timeout, usage, null);
+        }
+
+        public Request withUsage(ResponsesUsage usage) {
+            return new Request(model, instructions, content, schemaName, schema, timeout, usage, reasoningEffort);
+        }
+
+        /** reasoning.effort (예: none, low, medium). 비어 있으면 보내지 않아 모델 기본값을 쓴다 */
+        public Request withReasoningEffort(String reasoningEffort) {
+            return new Request(model, instructions, content, schemaName, schema, timeout, usage, reasoningEffort);
+        }
+
         public Request {
             if (model.isBlank() || instructions.isBlank() || schemaName.isBlank() || content.isEmpty()) {
                 throw new IllegalArgumentException("Responses request is missing required input");

@@ -154,6 +154,55 @@ class OpenAiResponsesClientTest {
                 .isEqualTo(30);
     }
 
+    @Test
+    void addsCallsAndInputOutputReasoningTokensToTheGivenUsage() {
+        response(200, """
+                {"status":"completed","usage":{"input_tokens":120,"output_tokens":30,
+                  "output_tokens_details":{"reasoning_tokens":12}},
+                 "output":[{"type":"message","role":"assistant","status":"completed",
+                   "content":[{"type":"output_text","text":"{}"}]}]}
+                """);
+        var usage = new ResponsesUsage();
+
+        client.respond(request.withUsage(usage));
+        client.respond(request.withUsage(usage));
+
+        assertThat(usage.snapshot()).isEqualTo(new ResponsesUsage.Snapshot(2, 240, 60, 24));
+    }
+
+    @Test
+    void usageIsExactWhenManyThreadsAddAtOnce() throws Exception {
+        var usage = new ResponsesUsage();
+        try (var pool = java.util.concurrent.Executors.newFixedThreadPool(8)) {
+            for (int i = 0; i < 400; i++) {
+                pool.submit(() -> {
+                    usage.addCall();
+                    usage.addTokens(3, 2, 1);
+                });
+            }
+        }
+        assertThat(usage.snapshot()).isEqualTo(new ResponsesUsage.Snapshot(400, 1200, 800, 400));
+    }
+
+    @Test
+    void sendsReasoningEffortOnlyWhenSet() throws Exception {
+        response(200, """
+                {"status":"completed","output":[{"type":"message","role":"assistant","status":"completed",
+                   "content":[{"type":"output_text","text":"{}"}]}]}
+                """);
+        client.respond(request);
+        client.respond(request.withReasoningEffort("low"));
+
+        var sent = ArgumentCaptor.forClass(HttpRequest.class);
+        verify(transport, org.mockito.Mockito.times(2)).<String>sendAsync(sent.capture(), any());
+        assertThat(mapper.readTree(readBody(sent.getAllValues().get(0))).has("reasoning"))
+                .isFalse();
+        assertThat(mapper.readTree(readBody(sent.getAllValues().get(1)))
+                        .at("/reasoning/effort")
+                        .textValue())
+                .isEqualTo("low");
+    }
+
     private void response(int statusCode, String body) {
         HttpResponse<String> response = mock(HttpResponse.class);
         when(response.statusCode()).thenReturn(statusCode);

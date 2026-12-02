@@ -29,3 +29,5 @@ dumps/*
 *.dump
 *.sql.gz
 data/*.zip
+# 분석 측정 결과 (문서 일부가 들어감)
+bench-results/
