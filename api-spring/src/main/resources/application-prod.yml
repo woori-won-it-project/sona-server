@@ -8,10 +8,17 @@ spring:
     host: rabbitmq
     port: 5672
     username: sona
+    listener:
+      simple:
+        prefetch: 1   # 실험 하나가 몇 분 걸리므로 한 번에 하나씩 받는다 (이슈 #93)
   data:
     redis:
       host: redis
       port: 6379
+
+sona:
+  experiment:
+    queue: rabbit   # 실험을 RabbitMQ 큐로 실행 (이슈 #93)
 
 # 운영 로그는 JSON(ECS) 한 줄 형식 (Grafana Loki 수집용). MDC 의 requestId·memberId 가 필드로 들어간다. local/mock 은 사람이 읽는 기본 형식
 logging:

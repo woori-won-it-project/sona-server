@@ -10,12 +10,18 @@ spring:
     port: ${RABBITMQ_PORT:5672}
     username: ${RABBITMQ_USER:sona}
     password: ${RABBITMQ_PASSWORD:}
+    listener:
+      simple:
+        prefetch: 1   # 실험 하나가 몇 분 걸리므로 한 번에 하나씩 받는다 (이슈 #93)
   data:
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}
 
 sona:
+  experiment:
+    # rabbit = 실험을 RabbitMQ 큐로 실행 (이슈 #93), thread = 앱 안 스레드 풀 (RabbitMQ 없이 띄울 때)
+    queue: ${SONA_EXPERIMENT_QUEUE:rabbit}
   cors:
     allowed-origins: ${SONA_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
 

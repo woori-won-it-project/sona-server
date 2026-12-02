@@ -30,10 +30,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * 실험 백그라운드 실행 (spec 4.7.2).
@@ -41,7 +38,8 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * 2) 페르소나마다: 정보 경로의 글을 규칙대로 덜어 내 읽기 → 메모 → 메모만 보고 보기 고르기 → 코드 채점 → 저장
  * 3) 모두 끝나면 COMPLETED, 하나라도 실패하면 FAILED (응답·메모 삭제)
  *
- * TODO: spec 8장 원칙대로 RabbitMQ 큐로 옮긴다. 지금은 같은 앱 안의 스레드 풀로 실행한다.
+ * 누가 실행을 시작하는지는 {@code sona.experiment.queue} 로 정한다 (이슈 #93).
+ * rabbit = RabbitMQ 큐({@code RabbitExperimentQueue}), thread = 같은 앱의 스레드 풀({@code ThreadExperimentLauncher}).
  */
 @Slf4j
 @Component
@@ -77,10 +75,16 @@ public class ExperimentRunner {
                 .register(registry);
     }
 
-    @Async("experimentExecutor")
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void onStarted(ExperimentStartedEvent event) {
-        run(event.experimentId());
+    /**
+     * 큐에서 받은 실험 실행 (이슈 #93). 이미 끝난 실험이면 건너뛰고, 실행 중이면 반쯤 저장된 결과를 지우고 처음부터 돈다.
+     * 실패는 run 안에서 FAILED 로 저장하고 예외를 밖으로 내지 않는다 (같은 실험을 큐가 계속 다시 주지 않게).
+     */
+    public void runQueued(long experimentId) {
+        if (!steps.claimForRun(experimentId)) {
+            log.info("이미 끝난 실험이라 건너뜀 experimentId={}", experimentId);
+            return;
+        }
+        run(experimentId);
     }
 
     public void run(long experimentId) {

@@ -7,6 +7,7 @@ import com.sona.api.experiment.domain.Experiment;
 import com.sona.api.experiment.domain.ExperimentRepository;
 import com.sona.api.experiment.domain.ExperimentResponse;
 import com.sona.api.experiment.domain.ExperimentResponseRepository;
+import com.sona.api.experiment.domain.ExperimentStatus;
 import com.sona.api.experiment.domain.GradingResult;
 import com.sona.api.experiment.domain.ReadingMemo;
 import com.sona.api.experiment.domain.ReadingMemoRepository;
@@ -234,6 +235,40 @@ public class ExperimentSteps {
         Experiment experiment = experimentRepository.findById(experimentId).orElseThrow();
         experiment.complete();
         experiment.getReview().moveTo(ReviewStep.REPORT);
+    }
+
+    /**
+     * 큐에서 받은 실험을 지금 실행해도 되는지 (이슈 #93). 이미 끝났거나 없는 실험이면 false (같은 메시지가 다시 온 경우).
+     * 실행 중이면 반쯤 저장된 응답·메모를 지우고 true. 앱이 실험 도중 꺼진 뒤 다시 온 메시지는 처음부터 다시 돈다.
+     */
+    @Transactional
+    public boolean claimForRun(long experimentId) {
+        Experiment experiment = experimentRepository.findById(experimentId).orElse(null);
+        if (experiment == null || experiment.getStatus() != ExperimentStatus.RUNNING) {
+            return false;
+        }
+        experimentResponseRepository.deleteByExperimentId(experimentId);
+        readingMemoRepository.deleteByExperimentId(experimentId);
+        return true;
+    }
+
+    /** 아직 실행 중으로 남은 실험만 실패 처리한다 (여러 번 실패해 실패 큐로 간 메시지, 재시작으로 끊긴 실험) */
+    @Transactional
+    public boolean failIfRunning(long experimentId) {
+        Experiment experiment = experimentRepository.findById(experimentId).orElse(null);
+        if (experiment == null || experiment.getStatus() != ExperimentStatus.RUNNING) {
+            return false;
+        }
+        fail(experimentId);
+        return true;
+    }
+
+    /** 실행 중으로 남은 실험 ID (스레드 방식에서 재시작으로 끊긴 실험 정리용) */
+    @Transactional(readOnly = true)
+    public List<Long> runningExperimentIds() {
+        return experimentRepository.findByStatus(ExperimentStatus.RUNNING).stream()
+                .map(Experiment::getId)
+                .toList();
     }
 
     /** 실패: 그 실험의 응답·메모를 지우고, 검수 단계를 실험 전으로 되돌린다 (api.md 20) */
