@@ -46,7 +46,14 @@ class ManualQuestionValidationConfiguration {
                 "sona.question.options.model", environment.getProperty("sona.question.validation.model", ""));
         var key = environment.getProperty("OPENAI_API_KEY", "");
         var storage = storageProvider.getIfAvailable();
-        if (model.isBlank() || key.isBlank() || storage == null) {
+        if (storage == null) {
+            return (text, termsKey, guideKey) -> {
+                throw new BusinessException(
+                        ErrorCode.STORAGE_UNAVAILABLE,
+                        java.util.Map.of("reason", "MANUAL_QUESTION_STORAGE_UNAVAILABLE"));
+            };
+        }
+        if (model.isBlank() || key.isBlank()) {
             return (text, termsKey, guideKey) -> {
                 throw new BusinessException(
                         ErrorCode.AI_CALL_FAILED, java.util.Map.of("reason", "MANUAL_QUESTION_AI_UNAVAILABLE"));

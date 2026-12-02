@@ -56,7 +56,7 @@ public class RevisedDocumentService {
     public RevisedDocument register(Long memberId, Long reviewId, PdfUpload pdf, byte[] bytes) {
         DocumentStorage storage = storages.getIfAvailable();
         if (storage == null) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+            throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE);
         }
         long current = transaction.execute(status -> checkAndCurrentVersion(memberId, reviewId));
         // 글자를 뽑을 수 없는 PDF 는 올리기 전에 거른다 (재실험에서 실패하지 않게)

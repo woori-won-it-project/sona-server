@@ -53,7 +53,8 @@ public class DocumentRegistrationController {
     private static <T> T configured(ObjectProvider<T> provider) {
         T bean = provider.getIfAvailable();
         if (bean == null) {
-            throw new BusinessException(ErrorCode.INTERNAL_ERROR);
+            // 등록 빈은 문서 저장소(S3 버킷) 설정이 있을 때만 만들어진다
+            throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE);
         }
         return bean;
     }

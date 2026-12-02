@@ -25,11 +25,10 @@ import org.springframework.transaction.PlatformTransactionManager;
  */
 class ReviewQuestionAnalysisConfigurationTest {
 
-    private final ApplicationContextRunner runner = new ApplicationContextRunner()
+    private final ApplicationContextRunner withoutStorage = new ApplicationContextRunner()
             .withUserConfiguration(ReviewQuestionAnalysisConfiguration.class)
             .withBean(ReviewRepository.class, () -> mock(ReviewRepository.class))
             .withBean(DocumentRepository.class, () -> mock(DocumentRepository.class))
-            .withBean(DocumentStorage.class, () -> mock(DocumentStorage.class))
             .withBean(DisputeSearchService.class, () -> mock(DisputeSearchService.class))
             .withBean(QuestionRepository.class, () -> mock(QuestionRepository.class))
             .withBean(QuestionEvidenceRepository.class, () -> mock(QuestionEvidenceRepository.class))
@@ -37,6 +36,29 @@ class ReviewQuestionAnalysisConfigurationTest {
             .withBean(ObjectMapper.class, ObjectMapper::new)
             .withBean(JdbcTemplate.class, () -> mock(JdbcTemplate.class))
             .withBean(PlatformTransactionManager.class, () -> mock(PlatformTransactionManager.class));
+
+    private final ApplicationContextRunner runner =
+            withoutStorage.withBean(DocumentStorage.class, () -> mock(DocumentStorage.class));
+
+    @Test
+    void 문서_저장소가_없어도_컨텍스트가_뜨고_분석_요청만_저장소_사용_불가로_거절한다() {
+        withoutStorage
+                .withPropertyValues(
+                        "sona.question.analysis.model=gpt-test",
+                        "sona.question.validation.model=",
+                        "OPENAI_API_KEY=sk-test")
+                .run(context -> {
+                    assertThat(context).hasNotFailed();
+                    var analysis = context.getBean(ReviewQuestionAnalysis.class);
+                    assertThat(analysis).isNotInstanceOf(ReviewQuestionAnalysisService.class);
+                    assertThatThrownBy(() -> analysis.submit(1L, 1L))
+                            .isInstanceOfSatisfying(BusinessException.class, e -> {
+                                assertThat(e.getErrorCode()).isEqualTo(ErrorCode.STORAGE_UNAVAILABLE);
+                                assertThat(e.getDetails())
+                                        .containsEntry("reason", "REVIEW_ANALYSIS_STORAGE_UNAVAILABLE");
+                            });
+                });
+    }
 
     @Test
     void 모델과_키가_없어도_컨텍스트가_뜨고_분석_요청만_AI_사용_불가로_거절한다() {
