@@ -20,11 +20,10 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 class ReviewQuestionDraftsTest {
-    private final ReviewQuestionDrafts drafts =
-            new ReviewQuestionDrafts(new ObjectMapper(), QuestionLimits.DEFAULT, false);
+    private final ReviewQuestionDrafts drafts = new ReviewQuestionDrafts(new ObjectMapper(), QuestionLimits.DEFAULT);
 
     @Test
-    void preparesTheSecondOriginalFileRequestAndValidatesTheStubResponse() throws Exception {
+    void preparesTheCompactRequestAndValidatesTheStubResponse() throws Exception {
         var documents = documents();
         var hit = new DisputeHit(
                 7,
@@ -47,7 +46,7 @@ class ReviewQuestionDraftsTest {
                 drafts.request("stub-model", Duration.ofSeconds(2), documents, null, caseSources, citationSources);
         ResponsesClient stub = second -> {
             assertThat(second.schemaName()).isEqualTo("review_question_drafts");
-            assertThat(second.content()).hasSize(3);
+            assertThat(second.content()).hasSize(2);
             assertThat(((Text) second.content().get(0)).text())
                     .contains(
                             "10",
@@ -60,9 +59,7 @@ class ReviewQuestionDraftsTest {
                             "complaint: Thought proof was optional.",
                             "decisionReason: Proof was required.",
                             "Exact citation catalog");
-            assertThat(((Pdf) second.content().get(1)).bytes())
-                    .isEqualTo(documents.terms().bytes());
-            assertThat(((Pdf) second.content().get(2)).bytes())
+            assertThat(((Pdf) second.content().getLast()).bytes())
                     .isEqualTo(documents.productGuide().bytes());
             assertThat(second.schema().path("properties").has("caseBasedQuestions"))
                     .isTrue();
@@ -95,12 +92,11 @@ class ReviewQuestionDraftsTest {
 
     @Test
     void usesTextWithOriginalPageNumbersForCompactGeneration() throws Exception {
-        var compact = new ReviewQuestionDrafts(new ObjectMapper(), QuestionLimits.DEFAULT, true);
         var documents = documents();
         var sources = new DraftCitationSources(
                 List.of("Terms introduction.", "Claim requires proof.", "Exceptions apply.", "Unrelated appendix."),
                 List.of("Pay after proof."));
-        var request = compact.request(
+        var request = drafts.request(
                 "stub-model", Duration.ofSeconds(2), documents, null, new DisputeCitationSources(List.of()), sources);
 
         assertThat(request.content()).hasSize(2);
@@ -113,7 +109,7 @@ class ReviewQuestionDraftsTest {
                 .isEqualTo(documents.productGuide().bytes());
         assertThat(request.instructions()).contains("1-based");
         var unrelated = new DraftCitationSources(List.of("Cover", "Claims"), List.of("Nothing in common."));
-        var fallback = compact.request(
+        var fallback = drafts.request(
                 "stub-model", Duration.ofSeconds(2), documents, null, new DisputeCitationSources(List.of()), unrelated);
         assertThat(fallback.content()).hasSize(3);
     }

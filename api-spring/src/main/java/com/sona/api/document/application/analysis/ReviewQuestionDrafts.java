@@ -13,15 +13,12 @@ import java.util.List;
 final class ReviewQuestionDrafts {
     private final QuestionDraftOutput output;
     private final QuestionLimits limits;
-    private final boolean compactInput;
     private final String instructions = AnalysisPrompt.read("review_question_drafts_v14.md");
-    private final String compactInstructions;
+    private final String compactInstructions = AnalysisPrompt.read("review_question_terms_context_v1.md");
 
-    ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits, boolean compactInput) {
+    ReviewQuestionDrafts(ObjectMapper mapper, QuestionLimits limits) {
         this.output = new QuestionDraftOutput(mapper);
         this.limits = limits;
-        this.compactInput = compactInput;
-        this.compactInstructions = compactInput ? AnalysisPrompt.read("review_question_terms_context_v1.md") : "";
     }
 
     Request request(
@@ -49,12 +46,10 @@ final class ReviewQuestionDrafts {
                                 product,
                                 caseSources.catalog());
         String text = context + sources.catalog();
-        String selectedTerms = compactInput
-                ? QuestionTermsContext.select(
-                        sources.termsPages(),
-                        sources.guidePages(),
-                        analysis == null ? List.of() : analysis.searchTermCandidates())
-                : "";
+        String selectedTerms = QuestionTermsContext.select(
+                sources.termsPages(),
+                sources.guidePages(),
+                analysis == null ? List.of() : analysis.searchTermCandidates());
         var content = selectedTerms.isEmpty()
                 ? List.<Content>of(new Text(text), documents.terms(), documents.productGuide())
                 : List.<Content>of(new Text(text + selectedTerms), documents.productGuide());

@@ -187,12 +187,18 @@ class ReviewAnalysisServiceTest {
             calls.incrementAndGet();
             if (limited) {
                 assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(2));
+            } else if (request.schemaName().equals(QuestionReasonRewriter.SCHEMA_NAME)) {
+                assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(20));
             } else {
                 assertThat(request.timeout()).isNull();
             }
-            return request.schemaName().equals("review_product_analysis")
-                    ? new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON)
-                    : new Completed(QuestionDraftOutputTest.wrap(QuestionDraftOutputTest.DRAFT));
+            return switch (request.schemaName()) {
+                case "review_product_analysis" -> new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON);
+                case "review_question_drafts" ->
+                    new Completed(QuestionDraftOutputTest.wrap(QuestionDraftOutputTest.DRAFT));
+                case QuestionReasonRewriter.SCHEMA_NAME -> new Completed("{\"Q1\":\"Check the proof requirement.\"}");
+                default -> throw new AssertionError(request.schemaName());
+            };
         };
         var requestTimeout = limited ? Duration.ofSeconds(2) : null;
         var settings = new ReviewProductAnalyzer.Settings(
@@ -217,8 +223,7 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 requestTimeout,
-                limited ? Duration.ofSeconds(120) : null,
-                false);
+                limited ? Duration.ofSeconds(120) : null);
 
         var result = workflow.analyze(1L, id);
 
@@ -227,6 +232,7 @@ class ReviewAnalysisServiceTest {
         assertThat(step(id)).isEqualTo(ReviewStep.QUESTION_SELECT);
         var savedQuestion = questions.findByReviewIdOrderByIdAsc(id).getFirst();
         assertThat(savedQuestion.getStatus().name()).isEqualTo("DRAFT");
+        assertThat(savedQuestion.getGenerationReason()).isEqualTo("Check the proof requirement.");
         assertThat(savedQuestion.getKeyPhrases()).isEqualTo("Pay after proof.");
         var savedOptions = options.findByQuestionIdOrderByOptionKeyAsc(savedQuestion.getId());
         assertThat(savedOptions).hasSize(3);
@@ -234,7 +240,7 @@ class ReviewAnalysisServiceTest {
         assertThat(savedOptions).filteredOn(option -> option.isCorrect()).hasSize(1);
         assertThat(evidences.findByQuestionIdIn(java.util.List.of(savedQuestion.getId())))
                 .hasSize(2);
-        assertThat(calls).hasValue(2);
+        assertThat(calls).hasValue(3);
         assertThat(searchCalls).hasValue(3);
     }
 
@@ -265,6 +271,98 @@ class ReviewAnalysisServiceTest {
             verify(stream).close();
         }
         verifyNoInteractions(fake);
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+            strings = {"success", "timeout", "429", "invalid", "extra-field", "throws", "short-budget", "full-fallback"
+            })
+    void compactReasonPostprocessingPreservesVerifiedQuestions(String scenario) throws Exception {
+        var review = review();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        boolean fullFallback = scenario.equals("full-fallback");
+        byte[] termsPdf = fullFallback
+                ? PdfFixture.pdf("Front", "Article 1 (Benefit)\n1. Remit in 30% by rule.")
+                : PdfFixture.pdf("Cover", "Article 1 (Payment)\n1. Pay in 30% after proof.");
+        byte[] guidePdf = fullFallback
+                ? PdfFixture.pdf("Disclosure", "Notice details.")
+                : PdfFixture.pdf("Cover", "Pay after proof.");
+        when(storage.get(anyString())).thenAnswer(invocation -> {
+            String key = invocation.getArgument(0);
+            return Optional.of(new ByteArrayInputStream(key.equals("TERMS") ? termsPdf : guidePdf));
+        });
+        var calls = new AtomicInteger();
+        var rewriteCalls = new AtomicInteger();
+        ResponsesClient fake = request -> {
+            calls.incrementAndGet();
+            return switch (request.schemaName()) {
+                case "review_product_analysis" -> new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON);
+                case "review_question_drafts" -> {
+                    assertThat(request.content().stream()
+                                    .filter(ResponsesClient.Pdf.class::isInstance)
+                                    .count())
+                            .isEqualTo(fullFallback ? 2 : 1);
+                    yield new Completed(QuestionDraftOutputTest.wrap(QuestionDraftOutputTest.DRAFT));
+                }
+                case QuestionReasonRewriter.SCHEMA_NAME -> {
+                    rewriteCalls.incrementAndGet();
+                    assertThat(TransactionSynchronizationManager.isActualTransactionActive())
+                            .isFalse();
+                    assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(20));
+                    assertThat(request.content()).hasSize(1);
+                    assertThat(((ResponsesClient.Text) request.content().getFirst()).text())
+                            .contains("Potential confusion", "Can I claim?", "Pay after proof.", "30%");
+                    yield switch (scenario) {
+                        case "success" -> new Completed("{\"Q1\":\"The customer may expect payment before proof.\"}");
+                        case "timeout" -> ResponsesClient.Failure.TIMEOUT;
+                        case "429" -> new ResponsesClient.HttpFailure(429);
+                        case "invalid" -> new Completed("{\"Q1\":\" \"}");
+                        case "extra-field" -> new Completed("{\"Q1\":\"Changed\",\"questionText\":\"Do not accept\"}");
+                        case "throws" -> throw new IllegalStateException("upstream transport error");
+                        default -> throw new AssertionError("Unexpected rewrite in " + scenario);
+                    };
+                }
+                default -> throw new AssertionError(request.schemaName());
+            };
+        };
+        var settings = new ReviewProductAnalyzer.Settings("test-model", null, null);
+        var workflow = new ReviewQuestionAnalysisService(
+                reviews,
+                documents,
+                new ReviewProductAnalyzer(storage, fake, mapper, settings),
+                storage,
+                fake,
+                query -> java.util.List.of(),
+                questions,
+                evidences,
+                options,
+                transactions,
+                mapper,
+                "test-model",
+                null,
+                scenario.equals("short-budget") ? Duration.ofSeconds(15) : null);
+
+        var result = workflow.analyze(1L, review.getId());
+        var question = questions.findByReviewIdOrderByIdAsc(review.getId()).getFirst();
+        assertThat(question.getQuestionText()).isEqualTo("Can I claim?");
+        assertThat(question.getGenerationReason())
+                .isEqualTo(
+                        scenario.equals("success")
+                                ? "The customer may expect payment before proof."
+                                : "Potential confusion");
+        assertThat(question.getSourceType().name()).isEqualTo("MISUNDERSTANDING");
+        assertThat(result.questions().getFirst().options()).hasSize(3);
+        assertThat(options.findByQuestionIdOrderByOptionKeyAsc(question.getId()))
+                .filteredOn(option -> option.isCorrect())
+                .extracting(option -> option.getOptionText())
+                .containsExactly("1");
+        assertThat(evidences.findByQuestionIdIn(java.util.List.of(question.getId())))
+                .hasSize(2);
+        assertThat(step(review.getId())).isEqualTo(ReviewStep.QUESTION_SELECT);
+        boolean skipped = fullFallback || scenario.equals("short-budget");
+        assertThat(calls).hasValue(skipped ? 2 : 3);
+        assertThat(rewriteCalls).hasValue(skipped ? 0 : 1);
     }
 
     private ReviewAnalysisService service(ResponsesClient fake) {

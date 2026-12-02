@@ -1,11 +1,12 @@
 package com.sona.api.document.api;
 
 import com.sona.api.document.application.analysis.ReviewQuestionAnalysis;
-import com.sona.api.document.application.analysis.ReviewQuestionAnalysisService;
 import com.sona.api.global.auth.LoginMember;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.response.ApiResponse;
+import com.sona.api.review.domain.ReviewStatus;
+import com.sona.api.review.domain.ReviewStep;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import lombok.RequiredArgsConstructor;
@@ -26,12 +27,15 @@ public class ReviewQuestionAnalysisController {
     @Operation(summary = "등록 문서 분석 및 숫자형 검증 질문·보기 생성 (9)")
     @PostMapping("/{reviewId}/analysis")
     @ResponseStatus(HttpStatus.OK)
-    public ApiResponse<ReviewQuestionAnalysisService.Result> analyze(
+    public ApiResponse<AnalysisCompleted> analyze(
             @Parameter(hidden = true) @LoginMember Long memberId, @PathVariable Long reviewId) {
         ReviewQuestionAnalysis analysis = analysisProvider.getIfAvailable();
         if (analysis == null) {
             throw new BusinessException(ErrorCode.AI_CALL_FAILED);
         }
-        return ApiResponse.of(analysis.analyze(memberId, reviewId));
+        analysis.analyze(memberId, reviewId);
+        return ApiResponse.of(new AnalysisCompleted(reviewId, ReviewStatus.IN_PROGRESS, ReviewStep.QUESTION_SELECT));
     }
+
+    public record AnalysisCompleted(Long reviewId, ReviewStatus status, ReviewStep currentStep) {}
 }

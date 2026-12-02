@@ -41,6 +41,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalysis {
     private static final Logger log = LoggerFactory.getLogger(ReviewQuestionAnalysisService.class);
+    private static final Duration REASON_REWRITE_TIMEOUT = Duration.ofSeconds(20);
+    private static final Duration REASON_REWRITE_SAVE_RESERVE = Duration.ofSeconds(2);
     private static final Duration SEARCH_RETRY_MIN_REMAINING = Duration.ofSeconds(85);
     private static final List<String> OPTION_KEYS = List.of("A", "B", "C");
     private static final Pattern NUMERIC_SEARCH = Pattern.compile("\\d+\\s*(?:영업일|일|년|개월|회|세|퍼센트|%|만원|원)");
@@ -51,6 +53,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
     private final ResponsesClient client;
     private final DisputeSearchService disputeSearch;
     private final ReviewQuestionDrafts drafts;
+    private final QuestionReasonRewriter reasonRewriter;
     private final QuestionRepository questions;
     private final QuestionEvidenceRepository evidences;
     private final QuestionOptionRepository options;
@@ -73,15 +76,15 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             ObjectMapper mapper,
             String model,
             Duration requestTimeout,
-            Duration totalTimeout,
-            boolean compactInput) {
+            Duration totalTimeout) {
         this.reviews = reviews;
         this.documents = documents;
         this.analyzer = analyzer;
         this.storage = storage;
         this.client = client;
         this.disputeSearch = disputeSearch;
-        this.drafts = new ReviewQuestionDrafts(mapper, QuestionLimits.DEFAULT, compactInput);
+        this.drafts = new ReviewQuestionDrafts(mapper, QuestionLimits.DEFAULT);
+        this.reasonRewriter = new QuestionReasonRewriter(mapper, client);
         this.questions = questions;
         this.evidences = evidences;
         this.options = options;
@@ -150,8 +153,19 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                         ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
             }
             stageStarted = finishStage(timings, stage, stageStarted);
+            if (pdfsInRequest.size() == 1) {
+                stage = "REASON_REWRITE";
+                var timeout = reasonRewriteTimeout(started);
+                if (timeout == null) {
+                    log.info("Review reason rewrite skipped: reviewId={}, reason=INSUFFICIENT_TIME", reviewId);
+                } else {
+                    generated = reasonRewriter.rewrite(reviewId, model, timeout, generated);
+                }
+                stageStarted = finishStage(timings, stage, stageStarted);
+            }
             stage = "QUESTION_SAVE";
-            List<CreatedQuestion> saved = transaction.execute(status -> persist(memberId, reviewId, generated));
+            var readyToSave = generated;
+            List<CreatedQuestion> saved = transaction.execute(status -> persist(memberId, reviewId, readyToSave));
             persisted = true;
             log.info("Review analysis saved: reviewId={}, questions={}", reviewId, saved.size());
             return new Result(product, saved);
@@ -417,6 +431,19 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 .findTopByReviewIdAndDocumentTypeOrderByVersionDesc(reviewId, type)
                 .orElseThrow(() -> new BusinessException(ErrorCode.REQUIRED_DOCUMENT_MISSING))
                 .getS3Path();
+    }
+
+    private Duration reasonRewriteTimeout(long started) {
+        var limit = requestTimeout == null || requestTimeout.compareTo(REASON_REWRITE_TIMEOUT) > 0
+                ? REASON_REWRITE_TIMEOUT
+                : requestTimeout;
+        if (Thread.currentThread().isInterrupted()
+                || (totalTimeout != null
+                        && totalTimeout.toNanos() - (System.nanoTime() - started)
+                                < limit.plus(REASON_REWRITE_SAVE_RESERVE).toNanos())) {
+            return null;
+        }
+        return limit;
     }
 
     private Duration remaining(long started) {
