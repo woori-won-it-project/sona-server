@@ -279,6 +279,7 @@ LIMIT 50;
 | 2026-12-01 | 응답시간 p95 는 고정 SLO 버킷(http 25ms~30s 10개, LLM 1s~300s 9개, 실험 10s~2h 10개)으로 근사. Micrometer 기본 히스토그램은 켜지 않음 (이슈 #76) | 기본 히스토그램은 예상 시계열이 Grafana Cloud 무료 한도의 42~94%, 고정 버킷은 14~22% |
 | 2026-12-02 | 페르소나가 읽을 상품설명서 글(clauses)은 실험 시작 때 PDF 에서 만든다. 첫 버전은 승인 문항의 상품설명서 근거 쪽 + 가까운 쪽을 15,000자까지(`sona.experiment.guide-chars`), 수정본은 이전 버전과 같은 쪽. PDFBox 쪽별, 위치 정렬 끔. 10 수정본 등록 `POST /reviews/{id}/documents` (documentType=PRODUCT_GUIDE, files 1개, 첫 실험 완료 후, 버전 +1, REUPLOAD) (이슈 #90) | 문항은 설명서 전체로 만들어 근거가 어디든 있을 수 있고, 전체를 읽히면 메모가 앞에서 차서 뒷부분 근거를 아무도 기억 못 함(파일럿 8-21). V1·V2 같은 쪽이어야 전후 비교가 공정. 정렬하면 표 칸이 섞임 |
 | 2026-12-02 | 실험 실행은 RabbitMQ quorum 큐 `sona.experiment.run`(prefetch 1, 동시 2, `sona.experiment.queue-concurrency`). 실험 시작 커밋 후 넣고, 처리 끝나야 ack. 다시 온 메시지는 반쯤 저장된 응답·메모를 지우고 처음부터, 끝난 실험은 건너뜀. 전달 3번 초과 → 실패 큐 `sona.experiment.run.dead` → FAILED. 큐에 못 넣으면 FAILED. RabbitMQ 없는 mock·test 는 `sona.experiment.queue=thread`(앱 스레드 풀, 시작 때 실행 중 실험 FAILED 정리) (이슈 #93) | 배포·재시작 때 돌던 실험이 끊기지 않게. RabbitMQ 인프라는 이미 로컬·운영에 있음. 결과를 지우고 다시 돌아 응답 중복 없음. 같은 메시지가 앱을 계속 죽이지 않게 전달 한도 |
+| 2026-12-03 | 13 전후 비교 `GET /reviews/{id}/experiments/compare?baselineExperimentId&targetExperimentId`. 같은 검수의 완료된 두 실험, baseline 회차 < target 회차. 응답 분포(정답·일반 오답·치명적 오답·판단 불가, 비율 %)와 문항별 수정 전 → 수정 후 오답률. 문항 원문·수정문은 수정 전 실험의 09 수정 제안, 없으면 상품설명서 근거 문장. 오답률 20% 이하로 내려가면 오해 해소 (이슈 #109) | 프론트 13 화면 계약에 맞춤. 치명적 오답은 실제보다 더 받는다고 믿는 보기 |
 
 ## 10. 아직 정하지 않은 것
 

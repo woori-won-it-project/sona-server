@@ -111,6 +111,41 @@ class RevisedDocumentFlowTest {
         assertThat(saved).extracting(Clause::getStartPage).containsExactly(2, 3, 4);
         assertThat(saved.get(0).getContent()).startsWith("Page 2 revised");
 
+        // 13 전후 비교: V1 → V2 응답 분포와 문항별 오답률
+        String compare =
+                "/api/v1/reviews/3/experiments/compare?baselineExperimentId=" + first + "&targetExperimentId=" + rerun;
+        mockMvc.perform(get(compare))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.reviewId").value(3))
+                .andExpect(jsonPath("$.data.baseline.experimentId").value(first))
+                .andExpect(jsonPath("$.data.baseline.roundNumber").value(1))
+                .andExpect(jsonPath("$.data.baseline.documentVersion").value(1))
+                .andExpect(jsonPath("$.data.target.roundNumber").value(2))
+                .andExpect(jsonPath("$.data.target.documentVersion").value(2))
+                .andExpect(jsonPath("$.data.baseline.responseCount").value(6))
+                .andExpect(jsonPath("$.data.target.rates.correctCount").isNumber())
+                .andExpect(jsonPath("$.data.rows.length()").value(3))
+                .andExpect(jsonPath("$.data.rows[0].number").value(1))
+                .andExpect(jsonPath("$.data.rows[0].result.metric").value("오답률"));
+        int counted = objectMapper
+                .readTree(
+                        mockMvc.perform(get(compare)).andReturn().getResponse().getContentAsString())
+                .at("/data/target")
+                .path("correctCount")
+                .asInt();
+        assertThat(counted).isBetween(0, 6);
+        // 회차가 거꾸로이거나 같은 실험이면 비교하지 않는다
+        mockMvc.perform(get("/api/v1/reviews/3/experiments/compare?baselineExperimentId=" + rerun
+                        + "&targetExperimentId=" + first))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        mockMvc.perform(get("/api/v1/reviews/3/experiments/compare?baselineExperimentId=" + first
+                        + "&targetExperimentId=" + first))
+                .andExpect(status().isBadRequest());
+        // 다른 검수의 실험은 찾을 수 없다
+        mockMvc.perform(get("/api/v1/reviews/1/experiments/compare?baselineExperimentId=1&targetExperimentId=" + rerun))
+                .andExpect(status().isNotFound());
+
         // 같은 문서로 또 재실험하려면 새 수정본이 필요하다
         start(3, "RERUN", rerun)
                 .andExpect(status().isConflict())
