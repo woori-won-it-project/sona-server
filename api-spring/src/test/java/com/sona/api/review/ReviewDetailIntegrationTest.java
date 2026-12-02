@@ -2,6 +2,8 @@ package com.sona.api.review;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -116,8 +118,8 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
     void returnsDocumentByteLengthsAndDoesNotExposeStorageKeys() throws Exception {
         Long guideId = insertDocument("PRODUCT_GUIDE", 2, "guide.pdf");
         Long termsId = insertDocument("TERMS", 1, "terms.pdf");
-        when(storage.head("test/guide.pdf")).thenReturn(Optional.of(new Metadata(320, Optional.empty())));
-        when(storage.head("test/terms.pdf")).thenReturn(Optional.of(new Metadata(0, Optional.empty())));
+        when(storage.head(eq("test/guide.pdf"), any())).thenReturn(Optional.of(new Metadata(320, Optional.empty())));
+        when(storage.head(eq("test/terms.pdf"), any())).thenReturn(Optional.of(new Metadata(0, Optional.empty())));
 
         mvc.perform(authenticatedDetail(memberId))
                 .andExpect(status().isOk())
@@ -140,13 +142,15 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
     }
 
     @Test
-    void returnsAServerErrorWhenStoredDocumentMetadataCannotBeRead() throws Exception {
+    void returnsDetailWithUnknownSizeWhenStoredDocumentMetadataCannotBeRead() throws Exception {
         insertDocument("TERMS", 1, "terms.pdf");
-        when(storage.head("test/terms.pdf")).thenThrow(new StorageException(FailureReason.ACCESS_DENIED, null));
+        when(storage.head(eq("test/terms.pdf"), any()))
+                .thenThrow(new StorageException(FailureReason.ACCESS_DENIED, null));
 
         mvc.perform(authenticatedDetail(memberId))
-                .andExpect(status().isInternalServerError())
-                .andExpect(jsonPath("$.code").value("INTERNAL_ERROR"));
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentStep").value("ANSWER_APPROVE"))
+                .andExpect(jsonPath("$.data.documents[0].fileSize").value(org.hamcrest.Matchers.nullValue()));
     }
 
     @Test

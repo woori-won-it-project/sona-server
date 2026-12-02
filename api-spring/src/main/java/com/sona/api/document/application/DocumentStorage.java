@@ -2,6 +2,7 @@ package com.sona.api.document.application;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -23,6 +24,11 @@ public interface DocumentStorage {
 
     /** 객체 부재가 확인된 경우에만 빈 Optional을 반환한다. 0바이트는 유효한 객체 길이다. */
     Optional<Metadata> head(String key) throws StorageException;
+
+    /** 원격 저장소 구현은 재시도를 포함한 메타데이터 요청 전체에 시간 상한을 적용한다. */
+    default Optional<Metadata> head(String key, Duration timeout) throws StorageException {
+        return head(key);
+    }
 
     /** 정상 반환하면 키로 객체를 더 이상 조회할 수 없다. 이미 없는 키도 정상 처리한다. */
     void delete(String key) throws StorageException;

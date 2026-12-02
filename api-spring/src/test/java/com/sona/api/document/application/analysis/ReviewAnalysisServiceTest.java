@@ -26,6 +26,7 @@ import com.sona.api.question.domain.QuestionEvidenceRepository;
 import com.sona.api.question.domain.QuestionOptionRepository;
 import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.review.application.ReviewDeletionService;
+import com.sona.api.review.application.ReviewQueryService;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStep;
@@ -33,19 +34,27 @@ import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.net.SocketTimeoutException;
 import java.time.Duration;
+import java.util.ArrayDeque;
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 @SpringBootTest(
@@ -78,12 +87,24 @@ class ReviewAnalysisServiceTest {
     private ReviewDeletionService deletion;
 
     @Autowired
+    private ReviewQueryService reviewQuery;
+
+    @Autowired
     private PlatformTransactionManager transactions;
 
     @Autowired
     private ObjectMapper mapper;
 
+    @Autowired
+    private JdbcTemplate jdbc;
+
     private final DocumentStorage storage = mock(DocumentStorage.class);
+    private ReviewAnalysisLease lease;
+
+    @BeforeEach
+    void setUpLease() {
+        lease = new ReviewAnalysisLease(jdbc, false);
+    }
 
     @Test
     void commitsReservationAndRejectsDuplicateAndDeletionThenRecoversForRetry() throws Exception {
@@ -169,8 +190,9 @@ class ReviewAnalysisServiceTest {
     }
 
     @ParameterizedTest
-    @ValueSource(booleans = {true, false})
-    void analyzesDocumentsSearchesCasesAndAtomicallySavesNumericQuestionOptions(boolean limited) throws Exception {
+    @CsvSource({"true, false", "false, false", "false, true"})
+    void analyzesDocumentsSearchesCasesAndAtomicallySavesNumericQuestionOptions(boolean limited, boolean saveFails)
+            throws Exception {
         var review = review();
         saveDocument(review, DocumentType.TERMS);
         saveDocument(review, DocumentType.PRODUCT_GUIDE);
@@ -203,6 +225,13 @@ class ReviewAnalysisServiceTest {
         var requestTimeout = limited ? Duration.ofSeconds(2) : null;
         var settings = new ReviewProductAnalyzer.Settings(
                 "test-model", requestTimeout, limited ? Duration.ofSeconds(15) : null);
+        var queued = new ArrayDeque<Runnable>();
+        var optionWriter = options;
+        if (saveFails) {
+            optionWriter = mock(QuestionOptionRepository.class);
+            when(optionWriter.save(org.mockito.ArgumentMatchers.any()))
+                    .thenThrow(new IllegalStateException("option save failed"));
+        }
         var workflow = new ReviewQuestionAnalysisService(
                 reviews,
                 documents,
@@ -218,19 +247,37 @@ class ReviewAnalysisServiceTest {
                 },
                 questions,
                 evidences,
-                options,
+                optionWriter,
                 transactions,
                 mapper,
                 "test-model",
                 requestTimeout,
-                limited ? Duration.ofSeconds(120) : null);
+                limited ? Duration.ofSeconds(120) : null,
+                queued::add,
+                lease);
 
-        var result = workflow.analyze(1L, id);
+        workflow.submit(1L, id);
+        assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+        assertThat(calls).hasValue(0);
+        assertThat(questions.findByReviewIdOrderByIdAsc(id)).isEmpty();
+        assertThatThrownBy(() -> workflow.submit(1L, id))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.REVIEW_PROCESSING));
+        assertThat(queued).hasSize(1);
+        queued.remove().run();
 
-        assertThat(result.questions()).hasSize(1);
-        assertThat(result.questions().getFirst().options()).hasSize(3);
-        assertThat(step(id)).isEqualTo(ReviewStep.QUESTION_SELECT);
-        var savedQuestion = questions.findByReviewIdOrderByIdAsc(id).getFirst();
+        var detail = reviewQuery.getDetailSnapshot(1L, id);
+        var savedQuestions = questions.findByReviewIdOrderByIdAsc(id);
+        if (saveFails) {
+            assertThat(detail.currentStep()).isEqualTo(ReviewStep.DOC_UPLOAD);
+            assertThat(detail.documents()).hasSize(2);
+            assertThat(savedQuestions).isEmpty();
+            return;
+        }
+        assertThat(detail.currentStep()).isEqualTo(ReviewStep.QUESTION_SELECT);
+        assertThat(savedQuestions).hasSize(1);
+        var savedQuestion = savedQuestions.getFirst();
         assertThat(savedQuestion.getStatus().name()).isEqualTo("DRAFT");
         assertThat(savedQuestion.getGenerationReason()).isEqualTo("Check the proof requirement.");
         assertThat(savedQuestion.getKeyPhrases()).isEqualTo("Pay after proof.");
@@ -341,7 +388,9 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 null,
-                scenario.equals("short-budget") ? Duration.ofSeconds(15) : null);
+                scenario.equals("short-budget") ? Duration.ofSeconds(15) : null,
+                Runnable::run,
+                lease);
 
         var result = workflow.analyze(1L, review.getId());
         var question = questions.findByReviewIdOrderByIdAsc(review.getId()).getFirst();
@@ -369,6 +418,157 @@ class ReviewAnalysisServiceTest {
         var settings = new ReviewProductAnalyzer.Settings("test-model", Duration.ofSeconds(2), Duration.ofSeconds(15));
         return new ReviewAnalysisService(
                 reviews, documents, transactions, new ReviewProductAnalyzer(storage, fake, mapper, settings));
+    }
+
+    @Test
+    void recoversAfterBackgroundFailureWithoutRemovingDocuments() throws StorageException {
+        var review = review();
+        var id = review.getId();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        var queued = new ArrayDeque<Runnable>();
+        when(storage.get("TERMS")).thenThrow(new IllegalStateException("storage unavailable"));
+
+        questionWorkflow(transactions, queued::add).submit(1L, id);
+        assertThat(reviewQuery.getDetailSnapshot(1L, id).currentStep()).isEqualTo(ReviewStep.ANALYZING);
+        queued.remove().run();
+
+        var detail = reviewQuery.getDetailSnapshot(1L, id);
+        assertThat(detail.currentStep()).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(questions.findByReviewIdOrderByIdAsc(id)).isEmpty();
+        assertThat(detail.documents()).hasSize(2);
+    }
+
+    @Test
+    void recoversAfterExecutorRejectionWithoutStartingAnalysis() {
+        var review = review();
+        var id = review.getId();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        var workflow = questionWorkflow(transactions, job -> {
+            assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+            throw new RejectedExecutionException();
+        });
+
+        assertThatThrownBy(() -> workflow.submit(1L, id))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.REVIEW_ANALYSIS_BUSY));
+
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(id)).hasSize(2);
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void doesNotSubmitIfReservationTransactionFailsToCommit() {
+        var review = review();
+        var id = review.getId();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        var failingTransactions = mock(PlatformTransactionManager.class);
+        when(failingTransactions.getTransaction(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(call -> transactions.getTransaction(call.getArgument(0)));
+        org.mockito.Mockito.doAnswer(call -> {
+                    transactions.rollback(call.getArgument(0));
+                    throw new TransactionSystemException("reservation commit failed");
+                })
+                .when(failingTransactions)
+                .commit(org.mockito.ArgumentMatchers.any());
+        var worker = mock(Executor.class);
+
+        assertThatThrownBy(() -> questionWorkflow(failingTransactions, worker).submit(1L, id))
+                .isInstanceOf(TransactionSystemException.class);
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+        verifyNoInteractions(worker, storage);
+    }
+
+    private ReviewQuestionAnalysisService questionWorkflow(PlatformTransactionManager manager, Executor executor) {
+        var fake = mock(ResponsesClient.class);
+        var settings = new ReviewProductAnalyzer.Settings("test-model", null, null);
+        return new ReviewQuestionAnalysisService(
+                reviews,
+                documents,
+                new ReviewProductAnalyzer(storage, fake, mapper, settings),
+                storage,
+                fake,
+                query -> java.util.List.of(),
+                questions,
+                evidences,
+                options,
+                manager,
+                mapper,
+                "test-model",
+                null,
+                null,
+                executor,
+                lease);
+    }
+
+    @Test
+    void renewsLiveQueuedWorkAndRecoversAnExpiredAttemptWithoutStartingIt() {
+        var review = review();
+        var id = review.getId();
+        saveDocument(review, DocumentType.TERMS);
+        saveDocument(review, DocumentType.PRODUCT_GUIDE);
+        var queued = new ArrayDeque<Runnable>();
+        questionWorkflow(transactions, queued::add).submit(1L, id);
+        jdbc.update("""
+                UPDATE reviews SET analysis_lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '15' SECOND
+                WHERE id = ?
+                """, id);
+        lease.maintain();
+        assertThat(jdbc.queryForObject("""
+                SELECT analysis_lease_expires_at > CURRENT_TIMESTAMP + INTERVAL '1' MINUTE
+                FROM reviews WHERE id = ?
+                """, Boolean.class, id)).isTrue();
+
+        expireLease(id);
+        new ReviewAnalysisLease(jdbc, false).maintain();
+        queued.remove().run();
+
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(id)).hasSize(2);
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void oldWorkerCannotRenewSaveOrResetANewerAttempt() {
+        var id = review().getId();
+        var oldAttempt = UUID.randomUUID();
+        var newAttempt = UUID.randomUUID();
+        lease.start(id, oldAttempt);
+        expireLease(id);
+        lease.maintain();
+        lease.start(id, newAttempt);
+
+        assertThat(lease.renew(id, oldAttempt)).isFalse();
+        assertThat(lease.finish(id, oldAttempt, true)).isFalse();
+        assertThat(lease.finish(id, oldAttempt, false)).isFalse();
+        assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+        assertThat(lease.finish(id, newAttempt, true)).isTrue();
+        assertThat(step(id)).isEqualTo(ReviewStep.QUESTION_SELECT);
+    }
+
+    @Test
+    void recoversLegacyRowsOnlyWhenEnabledAfterDrain() {
+        var id = review().getId();
+        jdbc.update("""
+                UPDATE reviews SET current_step = 'ANALYZING', updated_at = CURRENT_TIMESTAMP - INTERVAL '6' MINUTE
+                WHERE id = ?
+                """, id);
+
+        lease.maintain();
+        assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+        new ReviewAnalysisLease(jdbc, true).maintain();
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+    }
+
+    private void expireLease(Long reviewId) {
+        jdbc.update("""
+                UPDATE reviews SET analysis_lease_expires_at = CURRENT_TIMESTAMP - INTERVAL '1' SECOND
+                WHERE id = ?
+                """, reviewId);
     }
 
     private Review review() {

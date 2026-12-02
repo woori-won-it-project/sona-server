@@ -14,11 +14,13 @@ import com.sona.api.document.application.DocumentStorage.StorageException;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.mockito.ArgumentCaptor;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -42,6 +44,21 @@ class S3DocumentStorageTest {
     private static final String KEY = PREFIX + "review-documents/request/terms.pdf";
     private final S3Client client = mock(S3Client.class);
     private final S3DocumentStorage storage = new S3DocumentStorage(client, BUCKET, PREFIX);
+
+    @Test
+    void appliesTheProvidedTimeoutToTheHeadRequest() throws IOException {
+        var timeout = Duration.ofMillis(450);
+        when(client.headObject(any(HeadObjectRequest.class)))
+                .thenReturn(HeadObjectResponse.builder().contentLength(12L).build());
+
+        assertThat(storage.head(KEY, timeout).orElseThrow().contentLength()).isEqualTo(12);
+
+        var request = ArgumentCaptor.forClass(HeadObjectRequest.class);
+        verify(client).headObject(request.capture());
+        var configuration = request.getValue().overrideConfiguration().orElseThrow();
+        assertThat(configuration.apiCallTimeout()).contains(timeout);
+        assertThat(configuration.apiCallAttemptTimeout()).contains(timeout);
+    }
 
     @Test
     void 조건부_Put은_정확한_길이와_표식을_보내고_재개방한_스트림을_닫는다() throws IOException {

@@ -6,5 +6,5 @@ package com.sona.api.document.application.analysis;
  */
 public interface ReviewQuestionAnalysis {
 
-    ReviewQuestionAnalysisService.Result analyze(Long memberId, Long reviewId);
+    void submit(Long memberId, Long reviewId);
 }

@@ -4,6 +4,7 @@ import com.sona.api.document.application.DocumentStorage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import software.amazon.awssdk.core.exception.SdkClientException;
@@ -76,10 +77,19 @@ class S3DocumentStorage implements DocumentStorage {
 
     @Override
     public Optional<Metadata> head(String key) throws StorageException {
+        return head(key, null);
+    }
+
+    @Override
+    public Optional<Metadata> head(String key, Duration timeout) throws StorageException {
         requireManagedKey(key);
+        var request = HeadObjectRequest.builder().bucket(bucket).key(key);
+        if (timeout != null) {
+            request.overrideConfiguration(
+                    config -> config.apiCallTimeout(timeout).apiCallAttemptTimeout(timeout));
+        }
         try {
-            var response = client.headObject(
-                    HeadObjectRequest.builder().bucket(bucket).key(key).build());
+            var response = client.headObject(request.build());
             Long length = response.contentLength();
             if (length == null || length < 0) {
                 throw new StorageException(FailureReason.FAILED, null);
