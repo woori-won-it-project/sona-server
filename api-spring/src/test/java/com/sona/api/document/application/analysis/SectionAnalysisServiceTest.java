@@ -23,6 +23,7 @@ import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStep;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -197,9 +198,64 @@ class SectionAnalysisServiceTest {
                 .isNull();
     }
 
+    @Test
+    void 큐_실행_경로에서도_section_방식으로_문항을_만들어_저장하고_작업을_성공으로_끝낸다() {
+        long id = reviewWithDocuments();
+        var terms = mock(ResponsesClient.class);
+        var jobs = new ReviewAnalysisJobs(jdbc);
+        var workflow = service(
+                SectionBench.mockServices().client(), terms, SectionPipelineTest.neverCorrect(), List.of("카드"), jobs);
+
+        workflow.submit(1L, id);
+        assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
+        var jobId = jdbc.queryForObject("SELECT id FROM review_analysis_jobs WHERE review_id = ?", UUID.class, id);
+        workflow.runQueued(jobId);
+
+        assertThat(jdbc.queryForObject("SELECT state FROM review_analysis_jobs WHERE id = ?", String.class, jobId))
+                .isEqualTo("SUCCEEDED");
+        assertThat(step(id)).isEqualTo(ReviewStep.QUESTION_SELECT);
+        assertThat(questions.findByReviewIdOrderByIdAsc(id)).singleElement();
+        verifyNoInteractions(terms);
+        assertThat(registry.get(AnalysisStageMetrics.NAME)
+                        .tags("pipeline", "section", "stage", "QUESTION_SAVE", "outcome", "success")
+                        .timer()
+                        .count())
+                .isEqualTo(1);
+    }
+
+    @Test
+    void 큐_실행_경로에서_section_방식이_실패하면_작업을_실패로_끝내고_문서_업로드_단계로_돌아간다() {
+        long id = reviewWithDocuments();
+        var jobs = new ReviewAnalysisJobs(jdbc);
+        var workflow = service(
+                SectionBench.mockServices().client(),
+                mock(ResponsesClient.class),
+                SectionPipelineTest.alwaysCorrect(),
+                List.of("카드"),
+                jobs);
+
+        workflow.submit(1L, id);
+        var jobId = jdbc.queryForObject("SELECT id FROM review_analysis_jobs WHERE review_id = ?", UUID.class, id);
+        workflow.runQueued(jobId);
+
+        assertThat(jdbc.queryForObject("SELECT state FROM review_analysis_jobs WHERE id = ?", String.class, jobId))
+                .isEqualTo("FAILED");
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(questions.findByReviewIdOrderByIdAsc(id)).isEmpty();
+    }
+
     private ReviewQuestionAnalysisService service(
             ResponsesClient sectionClient, ResponsesClient pdfClient, PersonaAi persona, List<String> cards) {
-        return service(sectionClient, pdfClient, persona, cards, false);
+        return service(sectionClient, pdfClient, persona, cards, false, null);
+    }
+
+    private ReviewQuestionAnalysisService service(
+            ResponsesClient sectionClient,
+            ResponsesClient pdfClient,
+            PersonaAi persona,
+            List<String> cards,
+            ReviewAnalysisJobs jobs) {
+        return service(sectionClient, pdfClient, persona, cards, false, jobs);
     }
 
     private ReviewQuestionAnalysisService service(
@@ -208,6 +264,17 @@ class SectionAnalysisServiceTest {
             PersonaAi persona,
             List<String> cards,
             boolean rewrite) {
+        return service(sectionClient, pdfClient, persona, cards, rewrite, null);
+    }
+
+    /** jobs 가 있으면 RabbitMQ 모드(#108): submit 은 작업만 저장하고, 실행은 runQueued 가 한다 */
+    private ReviewQuestionAnalysisService service(
+            ResponsesClient sectionClient,
+            ResponsesClient pdfClient,
+            PersonaAi persona,
+            List<String> cards,
+            boolean rewrite,
+            ReviewAnalysisJobs jobs) {
         var services = SectionBench.mockServices();
         var section = new SectionQuestionPipeline(
                 sectionClient,
@@ -235,7 +302,7 @@ class SectionAnalysisServiceTest {
                 null,
                 Runnable::run,
                 new ReviewAnalysisLease(jdbc, false),
-                null,
+                jobs,
                 section,
                 new AnalysisStageMetrics(registry));
     }
