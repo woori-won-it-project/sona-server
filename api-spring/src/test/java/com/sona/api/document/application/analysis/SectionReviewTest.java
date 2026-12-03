@@ -58,6 +58,35 @@ class SectionReviewTest {
     }
 
     @Test
+    void 보장개시일이_기준_시점으로만_쓰인_문항은_남긴다() {
+        // 실속플러스하나로암보험 (이슈 #121): 장해 납입면제·알릴 의무·사기 취소는 근거에 보장개시일이 나오지만 묻는 것은 다른 숫자다
+        var items = List.of(
+                item(1, "A", QuestionType.NUMERIC, "50%", "보장개시일 이후에 동일한 재해로 장해지급률을 더하여 50% 이상", "50%", "30%", "80%"),
+                item(2, "A", QuestionType.NUMERIC, "2년", "보장개시일부터 보험금 지급사유가 발생하지 않고 2년이 지났을 때", "2년", "1년", "5년"),
+                item(3, "A", QuestionType.NUMERIC, "5년", "보장개시일로부터 5년 이내에 계약을 취소할 수 있습니다", "5년", "2년", "3년"),
+                item(
+                        4,
+                        "A",
+                        QuestionType.NUMERIC,
+                        "180일",
+                        "계약일로부터 180일 경과 이전에 진단 시 10%, 90일 이후",
+                        "180일",
+                        "90일",
+                        "365일"),
+                item(5, "A", QuestionType.NUMERIC, "다음날", "90일이 지난날의 다음날을 보장개시일로 합니다", "다음날", "당일", "30일 뒤"),
+                item(6, "A", QuestionType.CONDITION, "부활일부터", "보장개시일이 부활일부터 계산됩니다", "부활일부터", "계약일부터", "청약일부터"));
+
+        var stage = SectionQuestionReview.codeChecks(items, Set.of("90일"));
+
+        assertThat(stage.kept()).extracting(Item::id).containsExactly(1, 2, 3, 4);
+        assertThat(stage.dropped())
+                .extracting(Drop::id, Drop::reason)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(5, "COMMON_TOPIC"),
+                        org.assertj.core.groups.Tuple.tuple(6, "COMMON_TOPIC"));
+    }
+
+    @Test
     void 정답_대상이_같고_근거가_겹치거나_질문_낱말이_절반_이상_같으면_앞_것만_남기고_정답_노출도_뺀다() {
         var first = item(1, "-. 암수술특약", QuestionType.NUMERIC, "1회", "수술 1회당 지급", "1회", "2회", "3회");
         var sameQuote = item(2, "-. 암수술특약", QuestionType.NUMERIC, "1회", "수술 1회당", "1회", "4회", "5회");
