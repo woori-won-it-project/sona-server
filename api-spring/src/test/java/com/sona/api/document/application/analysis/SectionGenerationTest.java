@@ -87,14 +87,29 @@ class SectionGenerationTest {
     }
 
     @Test
-    void 숫자는_고른_글_안에서만_센다() {
+    void 숫자_반복은_구간_안에서만_센다() {
+        // 이슈 #128: 특약마다 반복되는 표 숫자(25%)도 그 구간 안에서 3번 이하면 후보다
         var always = new Block(Kind.CHAPTER, 1, "1.", "1.", 1, 1, "1년 미만 25%를 지급합니다.");
         var rider = new Block(Kind.RIDER, 2, "2.", "-. 무배당A특약", 2, 2, "-. 무배당A특약\n감액 25%를 지급합니다.");
+        var other = new Block(Kind.RIDER, 2, "2.", "-. 무배당B특약", 3, 3, "-. 무배당B특약\n25%를 지급합니다. 25% 25% 25%");
 
-        var plan = SectionQuestionGeneration.plan(List.of(always, rider), Set.of("90일"));
+        var plan = SectionQuestionGeneration.plan(List.of(always, rider, other), Set.of("90일"));
 
-        assertThat(plan.segments()).hasSize(2);
-        assertThat(plan.candidates()).isEqualTo(2); // 25% 는 고른 글 안에서 2번
+        assertThat(plan.segments()).hasSize(3);
+        // 앞 두 구간은 25% 가 구간 안에서 1번 → 후보. 셋째 구간은 구간 안에서 4번 → 후보 아님
+        assertThat(plan.toGenerate())
+                .extracting(SectionQuestionGeneration.Segment::blockTitle)
+                .containsExactly("1.", "-. 무배당A특약");
+    }
+
+    @Test
+    void 숫자형만_쓰기면_GPT_지시문에_숫자형만_만들라고_붙인다() {
+        // 이슈 #133: 붙이지 않으면 조건형·대상형만 만들어져 숫자형만 쓰기에서 모두 빠졌다
+        var numeric = new SectionQuestionGeneration(request -> null, query -> List.of(), mapper, "m", null, null, true);
+        var mixed = new SectionQuestionGeneration(request -> null, query -> List.of(), mapper, "m", null, null);
+
+        assertThat(numeric.instructions()).endsWith(SectionQuestionGeneration.NUMERIC_ONLY_NOTE);
+        assertThat(mixed.instructions()).doesNotContain("숫자형만");
     }
 
     @Test

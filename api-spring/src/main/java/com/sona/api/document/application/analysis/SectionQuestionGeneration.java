@@ -48,7 +48,21 @@ final class SectionQuestionGeneration {
     private final String model;
     private final Duration requestTimeout;
     private final String reasoningEffort;
-    private final String instructions = AnalysisPrompt.read("section_question_generation_v2.md");
+    private final String instructions;
+
+    /**
+     * 숫자형만 쓰기(이슈 #131)일 때 프롬프트 끝에 붙인다. 붙이지 않으면 GPT 가 숫자 후보가 있는 구간에서도 조건형·대상형을 만들어, 코드 검사에서 모두
+     * 빠지고 분석이 실패했다 (이슈 #133, 검수 43: 생성 3 → 숫자형 0)
+     */
+    static final String NUMERIC_ONLY_NOTE = """
+
+
+            ## 이번 요청: 숫자형만
+
+            - 질문 유형은 **NUMERIC(숫자형)만** 만든다. CONDITION·TARGET 은 만들지 않는다.
+            - 정답은 후보 목록의 "숫자:" 항목에 있는 숫자로만 만들고, 세 보기 모두 정답과 같은 단위의 숫자로 쓴다.
+            - 조건·예외 문장도 그 안의 숫자(기간·비율·금액·횟수)를 묻는 숫자형으로 만들 수 있으면 그렇게 만든다.
+            """;
 
     SectionQuestionGeneration(
             ResponsesClient client,
@@ -57,12 +71,30 @@ final class SectionQuestionGeneration {
             String model,
             Duration requestTimeout,
             String reasoningEffort) {
+        this(client, search, mapper, model, requestTimeout, reasoningEffort, false);
+    }
+
+    SectionQuestionGeneration(
+            ResponsesClient client,
+            DisputeSearchService search,
+            ObjectMapper mapper,
+            String model,
+            Duration requestTimeout,
+            String reasoningEffort,
+            boolean numericOnly) {
         this.client = client;
         this.search = search;
         this.mapper = mapper;
         this.model = model;
         this.requestTimeout = requestTimeout;
         this.reasoningEffort = reasoningEffort;
+        String base = AnalysisPrompt.read("section_question_generation_v2.md");
+        this.instructions = numericOnly ? base + NUMERIC_ONLY_NOTE : base;
+    }
+
+    /** GPT 에 보내는 지시문 (테스트용) */
+    String instructions() {
+        return instructions;
     }
 
     /** 문항 유형 (3-2 v2): 숫자형, 조건·예외형(어떤 경우 지급되지 않나·감액되나), 대상형(어떤 특약·대상에 적용되나) */
@@ -151,15 +183,18 @@ final class SectionQuestionGeneration {
         }
     }
 
-    /** 고른 블록을 구간으로 나누고 후보 사실을 뽑는다 (GPT·검색 없음). 숫자 반복 수는 고른 글 전체 안에서 센다 */
+    /**
+     * 고른 블록을 구간으로 나누고 후보 사실을 뽑는다 (GPT·검색 없음). 숫자 반복 수는 그 구간 안에서 센다 (이슈 #128). 글 전체에서 세면 특약마다
+     * 반복되는 표 숫자(1년 미만 50% 등) 때문에 대부분 구간이 후보 없음으로 빠졌다. 다른 문항에 정답이 드러나는 것은 합치기·정답 노출 검사가 거른다.
+     */
     static Plan plan(List<Block> selected, Set<String> commonNumbers) {
-        String compactSelected = SectionSegments.compact(
-                String.join("\n", selected.stream().map(Block::text).toList()));
         var segments = new ArrayList<Segment>();
         for (Block block : selected) {
             for (String text : SectionSegments.splitForGeneration(block.text())) {
                 segments.add(new Segment(
-                        block.title(), text, SectionAnswerCandidates.extract(text, compactSelected, commonNumbers)));
+                        block.title(),
+                        text,
+                        SectionAnswerCandidates.extract(text, SectionSegments.compact(text), commonNumbers)));
             }
         }
         return new Plan(segments);
