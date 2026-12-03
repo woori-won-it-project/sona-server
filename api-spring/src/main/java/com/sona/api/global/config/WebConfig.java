@@ -49,9 +49,10 @@ public class WebConfig implements WebMvcConfigurer {
         config.setAllowedOrigins(origins);
         config.setAllowCredentials(!mock);
         config.setAllowedMethods(List.of("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        config.setAllowedHeaders(mock ? List.of("*") : List.of(HttpHeaders.CONTENT_TYPE, CsrfTokenService.HEADER));
+        config.setAllowedHeaders(
+                mock ? List.of("*") : List.of(HttpHeaders.CONTENT_TYPE, CsrfTokenService.HEADER, "Prefer"));
         // 프론트가 오류를 알릴 때 요청 ID 를 읽을 수 있게
-        config.setExposedHeaders(List.of(RequestIdFilter.HEADER));
+        config.setExposedHeaders(List.of(RequestIdFilter.HEADER, HttpHeaders.LOCATION, "Preference-Applied"));
         var source = new UrlBasedCorsConfigurationSource();
         source.registerCorsConfiguration("/api/**", config);
         var registration = new FilterRegistrationBean<>(new CorsFilter(source));

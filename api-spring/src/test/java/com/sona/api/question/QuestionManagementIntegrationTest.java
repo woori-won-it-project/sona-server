@@ -23,6 +23,7 @@ import com.sona.api.global.auth.AuthSessionService;
 import com.sona.api.global.auth.CsrfTokenService;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import com.sona.api.question.application.ManualQuestionJobService;
 import com.sona.api.question.application.ManualQuestionValidator;
 import jakarta.persistence.EntityManager;
 import jakarta.servlet.http.Cookie;
@@ -31,6 +32,7 @@ import java.time.LocalDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
@@ -54,7 +56,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
-@SpringBootTest
+@SpringBootTest(properties = "sona.question.manual-queue=off")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 class QuestionManagementIntegrationTest {
@@ -75,6 +77,9 @@ class QuestionManagementIntegrationTest {
 
     @Autowired
     CsrfTokenService csrf;
+
+    @Autowired
+    ManualQuestionJobService manualJobs;
 
     @MockitoBean
     AuthSessionService sessions;
@@ -212,6 +217,82 @@ class QuestionManagementIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.evidences[0].filename").value("terms.pdf"))
                 .andExpect(jsonPath("$.data.evidences[1].filename").value(nullValue()));
+    }
+
+    @Test
+    void acceptsAsyncCreateDeduplicatesDeliveryAndRestrictsJobVisibility() throws Exception {
+        var submit = write(post(LIST, review), owner)
+                .header("Prefer", "respond-async")
+                .content(body(ORIGINAL));
+        String location = mvc.perform(submit)
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.status").value("PENDING"))
+                .andReturn()
+                .getResponse()
+                .getHeader("Location");
+        UUID jobId = UUID.fromString(location.substring(location.lastIndexOf('/') + 1));
+        mvc.perform(submit)
+                .andExpect(status().isAccepted())
+                .andExpect(jsonPath("$.data.jobId").value(jobId.toString()));
+        mvc.perform(auth(get(location), other)).andExpect(status().isNotFound());
+        verifyNoInteractions(validator);
+
+        manualJobs.run(jobId);
+        manualJobs.run(jobId);
+        Number questionId = JsonPath.read(
+                mvc.perform(auth(get(location), owner))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data.status").value("SUCCEEDED"))
+                        .andReturn()
+                        .getResponse()
+                        .getContentAsString(),
+                "$.data.questionId");
+        assertThat(jdbc.queryForObject("select count(*) from questions where review_id = ?", Long.class, review))
+                .isEqualTo(1L);
+        assertThat(jdbc.queryForObject(
+                        "select count(*) from question_options where question_id = ?",
+                        Long.class,
+                        questionId.longValue()))
+                .isEqualTo(3L);
+        assertThat(evidenceCount(questionId.longValue())).isEqualTo(1);
+    }
+
+    @Test
+    void asyncEditFailureKeepsPreviousQuestionAndSuccessfulRetryReplacesIt() throws Exception {
+        Long questionId = question("MANUAL", "DRAFT");
+        jdbc.update("update questions set question_text = ? where id = ?", ORIGINAL, questionId);
+        doThrow(new BusinessException(ErrorCode.QUESTION_VALIDATION_FAILED, Map.of("reason", "YES_NO_ANSWER")))
+                .when(validator)
+                .validate(eq(CHANGED), any());
+        var request = write(patch(ITEM, questionId), owner)
+                .header("Prefer", "respond-async")
+                .content(body(CHANGED));
+        String failed = mvc.perform(request)
+                .andExpect(status().isAccepted())
+                .andReturn()
+                .getResponse()
+                .getHeader("Location");
+        manualJobs.run(UUID.fromString(failed.substring(failed.lastIndexOf('/') + 1)));
+        mvc.perform(auth(get(failed), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("FAILED"))
+                .andExpect(jsonPath("$.data.failure.code").value("QUESTION_VALIDATION_FAILED"));
+        mvc.perform(auth(get(ITEM, questionId), owner))
+                .andExpect(jsonPath("$.data.questionText").value(ORIGINAL));
+
+        org.mockito.Mockito.reset(validator);
+        String retried = mvc.perform(request)
+                .andExpect(status().isAccepted())
+                .andReturn()
+                .getResponse()
+                .getHeader("Location");
+        manualJobs.run(UUID.fromString(retried.substring(retried.lastIndexOf('/') + 1)));
+        mvc.perform(auth(get(retried), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.data.questionId").value(questionId));
+        mvc.perform(auth(get(ITEM, questionId), owner))
+                .andExpect(jsonPath("$.data.questionText").value(CHANGED));
     }
 
     @Test

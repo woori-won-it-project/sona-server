@@ -22,6 +22,7 @@ spring:
 
 sona:
   question:
+    manual-queue: rabbit
     analysis:
       queue: rabbit
   experiment:

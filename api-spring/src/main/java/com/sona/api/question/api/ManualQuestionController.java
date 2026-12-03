@@ -7,6 +7,7 @@ import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.error.ErrorResponse;
 import com.sona.api.global.response.ApiResponse;
 import com.sona.api.global.response.MessageResponse;
+import com.sona.api.question.application.ManualQuestionJobService;
 import com.sona.api.question.application.ManualQuestionService;
 import com.sona.api.question.application.ManualQuestionService.InvalidQuestionStatus;
 import com.sona.api.question.application.QuestionQueryService;
@@ -14,11 +15,14 @@ import com.sona.api.question.application.QuestionQueryService.Item;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.media.Schema;
+import java.net.URI;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.ExceptionHandler;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -32,6 +36,7 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class ManualQuestionController {
     private final ManualQuestionService questions;
+    private final ManualQuestionJobService jobs;
     private final QuestionQueryService questionQuery;
 
     @Operation(summary = "숫자형 3지선다 검증 질문 직접 작성 (12)")
@@ -54,6 +59,46 @@ public class ManualQuestionController {
         return ApiResponse.of(questionQuery.item(memberId, questions.update(memberId, questionId, request.text())));
     }
 
+    @Operation(summary = "직접 작성 검증 질문 비동기 생성 접수")
+    @PostMapping(path = "/reviews/{reviewId}/questions", headers = "Prefer=respond-async")
+    public ResponseEntity<ApiResponse<JobResponse>> createAsync(
+            @Parameter(hidden = true) @LoginMember Long memberId,
+            @PathVariable Long reviewId,
+            @RequestBody Input request) {
+        return accepted(jobs.submit(memberId, reviewId, null, request.text()));
+    }
+
+    @Operation(summary = "직접 작성 검증 질문 비동기 수정 접수")
+    @PatchMapping(path = "/questions/{questionId}", headers = "Prefer=respond-async")
+    public ResponseEntity<ApiResponse<JobResponse>> updateAsync(
+            @Parameter(hidden = true) @LoginMember Long memberId,
+            @PathVariable Long questionId,
+            @RequestBody Input request) {
+        return accepted(jobs.submit(memberId, null, questionId, request.text()));
+    }
+
+    @Operation(summary = "직접 작성 검증 질문 작업 상태 조회")
+    @GetMapping("/questions/jobs/{jobId}")
+    public ApiResponse<JobResponse> job(
+            @Parameter(hidden = true) @LoginMember Long memberId, @PathVariable UUID jobId) {
+        return ApiResponse.of(jobResponse(jobs.status(memberId, jobId)));
+    }
+
+    private ResponseEntity<ApiResponse<JobResponse>> accepted(ManualQuestionJobService.Status status) {
+        return ResponseEntity.accepted()
+                .location(URI.create("/api/v1/questions/jobs/" + status.jobId()))
+                .header("Preference-Applied", "respond-async")
+                .body(ApiResponse.of(jobResponse(status)));
+    }
+
+    private JobResponse jobResponse(ManualQuestionJobService.Status status) {
+        ErrorResponse failure =
+                status.failureCode() == null ? null : errorResponse(status.failureCode(), status.failureDetails());
+        return new JobResponse(status.jobId(), status.state(), status.questionId(), failure);
+    }
+
+    public record JobResponse(UUID jobId, String status, Long questionId, ErrorResponse failure) {}
+
     @Operation(summary = "직접 작성 검증 질문 삭제 (14)")
     @DeleteMapping("/questions/{questionId}")
     public MessageResponse delete(@Parameter(hidden = true) @LoginMember Long memberId, @PathVariable Long questionId) {
@@ -64,11 +109,12 @@ public class ManualQuestionController {
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> businessError(BusinessException error) {
         var code = error.getErrorCode();
-        var details = error.getDetails();
+        return ResponseEntity.status(code.getStatus()).body(errorResponse(code, error.getDetails()));
+    }
+
+    private ErrorResponse errorResponse(ErrorCode code, java.util.Map<String, Object> details) {
         String message = validationMessage(code, details);
-        var response =
-                message == null ? ErrorResponse.of(code, details) : new ErrorResponse(code.name(), message, details);
-        return ResponseEntity.status(code.getStatus()).body(response);
+        return message == null ? ErrorResponse.of(code, details) : new ErrorResponse(code.name(), message, details);
     }
 
     private String validationMessage(ErrorCode code, java.util.Map<String, Object> details) {
