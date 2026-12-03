@@ -211,7 +211,13 @@ final class SectionQuestionPipeline {
                     .toList());
         }
         var generated = new SectionQuestionGeneration(
-                        client, search, mapper, settings.model(), requestTimeout, settings.generationReasoningEffort())
+                        client,
+                        search,
+                        mapper,
+                        settings.model(),
+                        requestTimeout,
+                        settings.generationReasoningEffort(),
+                        settings.numericOnly())
                 .generate(plan, usage);
         long failedSegments =
                 generated.segments().stream().filter(s -> s.error() != null).count();
