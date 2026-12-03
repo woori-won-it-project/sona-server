@@ -31,14 +31,16 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 /**
  * section 방식 3-3: 구간별로 만든 문항을 검사·합치기·심사·찍기 검사로 거르고 최종 8~10개를 고른다 (이슈 #84).
  *
  * <ol>
- *   <li>코드 검사: 보기 길이 균형(가장 긴 ÷ 가장 짧은 > {@value #MAX_OPTION_LENGTH_RATIO} 이면 OPTION_LENGTH), 업계 공통 주제(정답·근거 문구에
- *       공통 숫자나 "보장개시일" 이면 COMMON_TOPIC)
+ *   <li>코드 검사: 보기 길이 균형(가장 긴 ÷ 가장 짧은 > {@value #MAX_OPTION_LENGTH_RATIO} 이면 OPTION_LENGTH), 업계 공통 주제(정답에
+ *       공통 숫자나 "보장개시일"이 있거나, 근거 문구가 보장개시일을 정의하면 COMMON_TOPIC. "보장개시일 이후", "보장개시일부터 2년"처럼
+ *       기준 시점으로만 쓰이면 남긴다, 이슈 #121)
  *   <li>같은 사실 합치기(DUPLICATE)와 정답 노출(ANSWER_LEAK): 앞 문항을 남긴다
  *   <li>품질 심사: GPT 문항당 1회(병렬 {@value #PARALLEL}), 5항목 1~5점. 명확성 또는 근거 충분성이 2점 이하면 탈락
  *   <li>찍기 검사: 페르소나 답변(설명서·메모 없이 질문+보기만), 회차마다 페르소나·보기 순서를 바꿔 {@value #GUESS_TRIALS}회 병렬. 찍기율 80% 초과
@@ -49,6 +51,9 @@ import java.util.stream.Collectors;
 final class SectionQuestionReview {
     static final double MAX_OPTION_LENGTH_RATIO = 2.0;
     static final String COMMON_TOPIC_WORD = "보장개시일";
+    /** 근거 문구가 보장개시일 자체를 정의하는 경우 (공백을 뺀 글 기준). "이후"·"로부터"는 기준 시점이라 제외 */
+    static final Pattern COMMON_TOPIC_DEFINITION = Pattern.compile("보장개시일(은|는|까지|이(?!후)|로(?!부터))");
+
     static final int MIN_LEAK_ANSWER_CHARS = 3;
     static final int PARALLEL = 6;
     static final int MIN_PASSING_SCORE = 3;
@@ -118,9 +123,10 @@ final class SectionQuestionReview {
         }
         String answer = SectionSegments.compact(q.answer());
         String quote = SectionSegments.compact(q.evidenceQuote());
+        // 묻는 것(정답)이 업계 공통이거나 근거가 보장개시일을 정의할 때만 뺀다. 근거에 기준 시점으로 나온 것만으로는 빼지 않는다 (#121)
         boolean common = answer.contains(COMMON_TOPIC_WORD)
-                || quote.contains(COMMON_TOPIC_WORD)
-                || commonNumbers.stream().anyMatch(n -> answer.contains(n) || quote.contains(n));
+                || COMMON_TOPIC_DEFINITION.matcher(quote).find()
+                || commonNumbers.stream().anyMatch(answer::contains);
         return common ? "COMMON_TOPIC" : null;
     }
 
