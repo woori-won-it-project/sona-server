@@ -30,7 +30,7 @@ public enum ErrorCode {
     // 문서
     REVIEW_ANALYSIS_BUSY(HttpStatus.SERVICE_UNAVAILABLE, "문서 분석 요청이 많습니다. 잠시 후 다시 시도해 주세요."),
     STORAGE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE, "문서 저장소가 설정되지 않아 이 작업을 할 수 없습니다. 관리자에게 문의해 주세요."),
-    FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "파일은 20MB 이하만 올릴 수 있습니다."),
+    FILE_TOO_LARGE(HttpStatus.PAYLOAD_TOO_LARGE, "파일은 50MB 이하만 올릴 수 있습니다."),
     INVALID_FILE_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PDF 파일만 올릴 수 있습니다."),
     ONLY_PRODUCT_GUIDE_ALLOWED(HttpStatus.CONFLICT, "첫 실험 이후에는 상품설명서만 다시 올릴 수 있습니다."),
     REQUIRED_DOCUMENT_MISSING(HttpStatus.CONFLICT, "보험약관과 상품설명서를 모두 올려 주세요."),
