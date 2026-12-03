@@ -1,6 +1,5 @@
 package com.sona.api.review.api;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.sona.api.document.domain.DocumentType;
 import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStatus;
@@ -14,7 +13,7 @@ public record ReviewListItemResponse(
         DocumentType documentType,
         ReviewStatus status,
         ReviewStep currentStep,
-        @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime updatedAt) {
+        LocalDateTime updatedAt) {
 
     static ReviewListItemResponse from(ReviewRepository.ListItem item) {
         return new ReviewListItemResponse(

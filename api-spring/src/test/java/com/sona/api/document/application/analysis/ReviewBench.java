@@ -14,6 +14,7 @@ import com.sona.api.document.application.analysis.SectionQuestionReview.Item;
 import com.sona.api.document.application.analysis.SectionQuestionReview.Reviewed;
 import com.sona.api.document.application.analysis.SectionText.Line;
 import com.sona.api.global.llm.LlmMetrics;
+import com.sona.api.global.llm.LlmRetry;
 import com.sona.api.global.llm.OpenAiLlmClient;
 import com.sona.api.global.llm.PromptTemplates;
 import com.sona.api.global.openai.ResponsesUsage;
@@ -108,7 +109,7 @@ final class ReviewBench {
         if (cards.isEmpty()) {
             throw new IllegalStateException("로컬 DB 에 페르소나(나이 있는 고정 패널)가 없습니다");
         }
-        return new Personas(new LlmPersonaAi(llm, new PromptTemplates()), cards, registry);
+        return new Personas(new LlmPersonaAi(llm, new PromptTemplates(), new LlmRetry(registry)), cards, registry);
     }
 
     /** --mock: 늘 A 를 고르는 페르소나 */

@@ -73,6 +73,10 @@ sona:
     # 운영에서 잠시 끄려면 환경변수 SONA_DOCUMENT_PRODUCTCHECK_MODE=warn
     product-check:
       mode: block
+  experiment:
+    # 페르소나 GPT 를 동시에 부르는 수 (이슈 #136). 실험이 여러 개면 실험마다 돌아가며 나눠 쓴다. 운영은 Parameter Store
+    # /sona/prd/sona.experiment.persona-concurrency 로 바꾼다
+    persona-concurrency: 4
   embedding:
     model: text-embedding-3-small
     dimensions: 1536        # db/migration/V1__init.sql 의 vector(1536)과 맞출 것

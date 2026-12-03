@@ -1,6 +1,5 @@
 package com.sona.api.question.application;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.question.domain.Question;
@@ -81,6 +80,6 @@ public class QuestionApprovalService {
             Long questionId,
             String correctOptionKey,
             QuestionStatus status,
-            @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime approvedAt,
+            LocalDateTime approvedAt,
             List<Long> pendingQuestionIds) {}
 }
