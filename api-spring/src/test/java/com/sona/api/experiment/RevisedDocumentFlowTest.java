@@ -190,7 +190,7 @@ class RevisedDocumentFlowTest {
         return mockMvc.perform(multipart("/api/v1/reviews/" + reviewId + "/documents")
                 .part(
                         new MockPart("documentType", documentType.getBytes(StandardCharsets.UTF_8)),
-                        new MockPart("files", "guide_v2.pdf", content)));
+                        new MockPart("files", "상품설명서_v2.pdf", content)));
     }
 
     private ResultActions start(long reviewId, String type, Long parent) throws Exception {

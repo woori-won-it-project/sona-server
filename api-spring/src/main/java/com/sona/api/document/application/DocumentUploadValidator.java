@@ -32,8 +32,8 @@ public class DocumentUploadValidator {
         Part productGuide = files.get(PRODUCT_GUIDE);
         validateFile(terms);
         validateFile(productGuide);
-        // 약관 칸과 상품설명서 칸에 서로 바뀐 파일이 들어오면 막는다
-        if (looksLikeGuide(terms.getSubmittedFileName()) || looksLikeTerms(productGuide.getSubmittedFileName())) {
+        // 약관 칸은 이름에 "약관", 상품설명서 칸은 "설명서"·"요약서"가 있어야 한다. 바뀐 칸·보험 문서가 아닌 파일을 막는다
+        if (!isTermsName(terms.getSubmittedFileName()) || !isGuideName(productGuide.getSubmittedFileName())) {
             throw new BusinessException(ErrorCode.DOCUMENT_SLOT_MISMATCH);
         }
         return new ValidatedParts(terms, productGuide);
@@ -56,26 +56,21 @@ public class DocumentUploadValidator {
             file = part;
         }
         validateFile(file);
-        // 수정본은 상품설명서만 받는다. 약관 파일은 막는다
-        if (looksLikeTerms(file.getSubmittedFileName())) {
+        // 수정본은 상품설명서만 받는다. 이름에 "설명서"·"요약서"가 있어야 한다
+        if (!isGuideName(file.getSubmittedFileName())) {
             throw new BusinessException(ErrorCode.DOCUMENT_SLOT_MISMATCH);
         }
         return file;
     }
 
-    /**
-     * 파일명이 약관으로만 보이면 true (설명서·요약서라는 말도 있으면 판단하지 않는다). 맥 파일명은 자모가 나뉘어 올 수
-     * 있어(NFD) 합쳐서 본다.
-     */
-    static boolean looksLikeTerms(String filename) {
-        String name = nfc(filename);
-        return name.contains("약관") && !mentionsGuide(name);
+    /** 약관 칸에 올릴 수 있는 이름: "약관"이 들어 있다. 맥 파일명은 자모가 나뉘어 올 수 있어(NFD) 합쳐서 본다 */
+    static boolean isTermsName(String filename) {
+        return nfc(filename).contains("약관");
     }
 
-    /** 파일명이 상품설명서·상품요약서로만 보이면 true (약관이라는 말도 있으면 판단하지 않는다). */
-    static boolean looksLikeGuide(String filename) {
-        String name = nfc(filename);
-        return mentionsGuide(name) && !name.contains("약관");
+    /** 상품설명서 칸·수정본에 올릴 수 있는 이름: "설명서" 또는 "요약서"가 들어 있다 */
+    static boolean isGuideName(String filename) {
+        return mentionsGuide(nfc(filename));
     }
 
     private static boolean mentionsGuide(String name) {
