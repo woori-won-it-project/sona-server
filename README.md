@@ -107,6 +107,21 @@ docker compose -f infra/docker-compose.yml --env-file .env --profile app up -d -
 | RabbitMQ 관리 화면 | http://localhost:15672 (`.env`의 RABBITMQ_USER / PASSWORD) |
 | PostgreSQL | localhost:5432 (`.env` 값) |
 
+### 직접 작성 검증 문항 비동기 API
+
+`POST /api/v1/reviews/{reviewId}/questions`와 `PATCH /api/v1/questions/{questionId}`에
+`Prefer: respond-async`를 보내면 기존 `{ "questionText": "..." }`를 접수한 뒤
+`202 Accepted`, `Location`, `data.jobId`를 반환합니다. 헤더를 보내지 않는 클라이언트에는 기존 동기 응답을 제공합니다.
+
+`GET /api/v1/questions/jobs/{jobId}`는 작업 소유자에게 `data.status`를 반환합니다.
+`PENDING`, `QUEUED`, `RUNNING`이면 조회를 계속합니다. `SUCCEEDED`이면
+`data.questionId`로 `GET /api/v1/questions/{questionId}`에서 결과를 조회할 수 있습니다.
+`FAILED`이면 `data.failure`에 `code`, `message`, `details`가 포함됩니다.
+같은 검수에 동일한 작업이 진행 중이면 기존 작업 ID를 반환하고, 다른 생성·수정 작업은 `REVIEW_PROCESSING`으로 거절합니다.
+
+local·prod에서는 전용 RabbitMQ 큐 `sona.question.manual.run`을 사용하고,
+mock·test에서는 프로세스 내 워커가 같은 DB 작업을 실행합니다.
+
 ## 테스트 실행 (`./gradlew build`)
 
 통합 테스트는 테스트 전용 DB `sona_test`(사용자·비밀번호도 `sona_test`)에 연결합니다. 위 compose 의 개발용 DB(`sona`)에는 이 계정이 없어서, 그대로 `./gradlew build` 를 돌리면 `password authentication failed for user "sona_test"` 로 테스트 대부분이 실패합니다. 공용 DB 에는 연결하지 않습니다.

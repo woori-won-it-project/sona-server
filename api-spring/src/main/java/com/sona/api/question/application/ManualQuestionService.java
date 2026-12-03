@@ -24,6 +24,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Consumer;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -73,9 +74,27 @@ public class ManualQuestionService {
     }
 
     public Question create(Long memberId, Long reviewId, String text) {
+        return create(memberId, reviewId, text, null, question -> {});
+    }
+
+    void executeJob(ManualQuestionJobs.Job job, Consumer<Question> onSaved) {
+        if (job.questionId() == null) {
+            create(job.memberId(), job.reviewId(), job.text(), job.reviewUpdatedAt(), onSaved);
+        } else {
+            update(job.memberId(), job.questionId(), job.text(), job.reviewUpdatedAt(), onSaved);
+        }
+    }
+
+    private Question create(
+            Long memberId,
+            Long reviewId,
+            String text,
+            LocalDateTime expectedReviewUpdatedAt,
+            Consumer<Question> onSaved) {
         requireOutsideTransaction();
         var snapshot = read.execute(status -> {
             var review = editableReview(memberId, reviewId);
+            requireJobContext(review, expectedReviewUpdatedAt, null);
             var existingQuestionTexts = questions.findByReviewIdOrderByIdAsc(reviewId).stream()
                     .map(Question::getQuestionText)
                     .toList();
@@ -99,15 +118,26 @@ public class ManualQuestionService {
                     .build());
             saveGenerated(question, generated);
             touchReview(reviewId);
+            onSaved.accept(question);
             return question;
         });
     }
 
     public Question update(Long memberId, Long questionId, String text) {
+        return update(memberId, questionId, text, null, question -> {});
+    }
+
+    private Question update(
+            Long memberId,
+            Long questionId,
+            String text,
+            LocalDateTime expectedReviewUpdatedAt,
+            Consumer<Question> onSaved) {
         requireOutsideTransaction();
         var snapshot = read.execute(status -> {
             var reviewId = ownedReviewId(memberId, questionId);
             var review = editableReview(memberId, reviewId);
+            requireJobContext(review, expectedReviewUpdatedAt, questionId);
             var current = editableQuestion(questionId);
             var terms = current.getQuestionText().equals(text) ? null : terms(reviewId);
             var existingQuestionTexts = questions.findByReviewIdOrderByIdAsc(reviewId).stream()
@@ -119,11 +149,13 @@ public class ManualQuestionService {
         });
         if (snapshot.question().text().equals(text)) {
             return write.execute(status -> {
-                lockEditableReview(memberId, snapshot.reviewId());
+                var review = lockEditableReview(memberId, snapshot.reviewId());
+                requireJobContext(review, expectedReviewUpdatedAt, questionId);
                 var current = lockQuestion(snapshot.reviewId(), questionId);
                 if (!current.getQuestionText().equals(text)) {
                     throw conflict("QUESTION_CHANGED", questionId);
                 }
+                onSaved.accept(current);
                 return current;
             });
         }
@@ -148,6 +180,7 @@ public class ManualQuestionService {
             options.flush();
             saveGenerated(question, generated);
             touchReview(snapshot.reviewId());
+            onSaved.accept(question);
             return question;
         });
     }
@@ -160,7 +193,7 @@ public class ManualQuestionService {
         touchReview(reviewId);
     }
 
-    private Long ownedReviewId(Long memberId, Long questionId) {
+    Long ownedReviewId(Long memberId, Long questionId) {
         return jdbc.queryForList("""
                 select q.review_id from questions q join reviews r on r.id = q.review_id
                 where q.id = ? and r.member_id = ?
@@ -169,7 +202,7 @@ public class ManualQuestionService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
     }
 
-    private Question lockQuestion(Long reviewId, Long questionId) {
+    Question lockQuestion(Long reviewId, Long questionId) {
         if (jdbc.queryForList(
                         "select id from questions where id = ? and review_id = ? for update",
                         Long.class,
@@ -191,7 +224,7 @@ public class ManualQuestionService {
         return question;
     }
 
-    private Review lockEditableReview(Long memberId, Long reviewId) {
+    Review lockEditableReview(Long memberId, Long reviewId) {
         // Use the same review row lock as review deletion before checking the mutable stage.
         if (jdbc.queryForList(
                         "select id from reviews where id = ? and member_id = ? for update",
@@ -299,6 +332,12 @@ public class ManualQuestionService {
                 .evidenceText((generated.evidenceDocument() == DocumentType.TERMS ? "[약관 근거]" : "[상품설명서 근거]") + "\n"
                         + generated.evidenceText())
                 .build());
+    }
+
+    private void requireJobContext(Review review, LocalDateTime expectedUpdatedAt, Long questionId) {
+        if (expectedUpdatedAt != null && !expectedUpdatedAt.equals(review.getUpdatedAt())) {
+            throw conflict("REVIEW_CHANGED", questionId);
+        }
     }
 
     private void requireFreshContext(Snapshot snapshot, Review review) {
