@@ -15,6 +15,7 @@ import com.sona.api.persona.domain.InfoPath;
 import com.sona.api.persona.engine.ContentUnit;
 import com.sona.api.persona.engine.PersonaReader;
 import com.sona.api.persona.engine.ReadResult;
+import com.sona.api.persona.engine.SentenceSplitter;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -106,9 +107,13 @@ public class ExperimentRunner {
                                     .map(o -> new OptionView(o.key(), o.text()))
                                     .toList()))
                     .toList();
+            // 문구가 설명서 줄을 넘어 이어져도 찾도록 설명서 문장을 보고 맞춘다 (이슈 #135)
+            List<String> guideSentences = SentenceSplitter.split(plan.guideText());
             List<ContentUnit> units = plan.questions().stream()
-                    .map(q -> new ContentUnit(
-                            String.valueOf(q.questionId()), keyPhrases.getOrDefault(q.questionId(), List.of())))
+                    .map(q -> ContentUnit.of(
+                            String.valueOf(q.questionId()),
+                            keyPhrases.getOrDefault(q.questionId(), List.of()),
+                            guideSentences))
                     .filter(u -> !u.phrases().isEmpty())
                     .toList();
             List<String> hardTerms = ai.extractHardTerms(plan.guideText());

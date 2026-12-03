@@ -561,7 +561,10 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 question.assignKeyPhrases(String.join(
                         "\n",
                         draft.productGuideEvidence().stream()
-                                .map(QuestionDraftOutput.Quote::text)
+                                // 핵심 문구는 줄마다 하나다. 발췌 안의 줄바꿈은 공백으로 바꿔 조각나지 않게 한다 (이슈 #135)
+                                .map(quote ->
+                                        quote.text().replaceAll("\\s+", " ").strip())
+                                .filter(text -> !text.isEmpty())
                                 .toList()));
             }
             for (var evidence : draft.termsEvidence()) {

@@ -104,27 +104,35 @@ public final class ReportCalculator {
         if (guideText == null || keyPhrases == null || keyPhrases.isEmpty()) {
             return null;
         }
-        ContentUnit unit = new ContentUnit("evidence", keyPhrases);
         List<String> sentences = SentenceSplitter.split(guideText);
-        for (int i = 0; i < sentences.size(); i++) {
-            if (!unit.appearsIn(sentences.get(i))) {
+        ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences);
+        // 설명서 글에서 문구 자리를 찾았으면 그 자리부터 본다. 못 찾았으면 문장마다 (긴 문구 겹침) 찾는다 (이슈 #135)
+        int from = Math.max(unit.anchor(), 0);
+        for (int i = from; i < sentences.size(); i++) {
+            if (unit.anchor() < 0 && !unit.appearsIn(sentences.get(i))) {
                 continue;
             }
+            // 여러 줄에 걸친 문구(표 칸 등)가 줄 처음·끝에 딱 맞으면 그쪽으로 더 잇지 않는다. 한 줄 문구는 #129 규칙 그대로
+            boolean spans = unit.anchor() >= 0 && unit.anchorEnd() > unit.anchor();
             int start = i;
-            while (start > 0
+            while (!(spans && unit.anchorAtLineStart())
+                    && start > 0
                     && i - start < MAX_JOINED_LINES
                     && !SENTENCE_END.matcher(sentences.get(start - 1)).find()) {
                 start--;
             }
+            // 문구가 여러 줄에 걸쳐 있으면 걸친 줄까지 넣는다 (이슈 #135)
+            int end = unit.anchor() < 0 ? i : Math.max(i, unit.anchorEnd());
             StringBuilder text = new StringBuilder();
-            for (int k = start; k <= i; k++) {
+            for (int k = start; k <= end; k++) {
                 if (!text.isEmpty()) {
                     text.append(' ');
                 }
                 text.append(sentences.get(k));
             }
-            for (int j = i + 1;
-                    j < Math.min(sentences.size(), i + 1 + MAX_JOINED_LINES)
+            for (int j = end + 1;
+                    j < Math.min(sentences.size(), end + 1 + MAX_JOINED_LINES)
+                            && !(spans && unit.anchorAtLineEnd())
                             && (unclosed(text) || !SENTENCE_END.matcher(text).find());
                     j++) {
                 text.append(' ').append(sentences.get(j));
