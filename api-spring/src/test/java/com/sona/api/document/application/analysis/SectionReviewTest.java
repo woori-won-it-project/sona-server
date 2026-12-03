@@ -208,6 +208,12 @@ class SectionReviewTest {
                 reviewed(2, "-. B", QuestionType.CONDITION, 18, 0.6));
 
         assertThat(SectionQuestionReview.select(list)).hasSize(2);
+
+        // 특약 구분 없는 문서 (이슈 #124): 6개가 모두 같은 대상이어도 특약당 2개 제한 없이 모두
+        var sameTarget = java.util.stream.IntStream.rangeClosed(1, 6)
+                .mapToObj(i -> reviewed(i, "나. 보험금 지급사유", QuestionType.NUMERIC, 20 - i, 0.1 * i))
+                .toList();
+        assertThat(SectionQuestionReview.select(sameTarget)).hasSize(6);
     }
 
     @Test

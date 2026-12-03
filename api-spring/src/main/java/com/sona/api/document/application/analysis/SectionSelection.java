@@ -50,4 +50,43 @@ final class SectionSelection {
         }
         return new Selected(always, chosen, total, riders);
     }
+
+    /** 지급사유 장을 찾았는지. 못 찾으면 장 구조가 없는 문서로 보고 {@link #byPage} 로 대신 고른다 (이슈 #124) */
+    static boolean hasPayoutChapter(SectionScope.Result scope) {
+        return scope.with(Decision.ALWAYS).stream()
+                .anyMatch(j -> j.block().chapterTitle().contains(SectionBlocks.PAYOUT_CHAPTER_KEYWORD));
+    }
+
+    /**
+     * 장 구조가 없는 문서(예: 4쪽짜리 상품설명서)용 대체 경로. 쪽마다 블록 하나로 만들어 앞쪽부터 한도까지 넣는다. 쪽이 블록 단위라 최종 고르기의 "특약당 최대 개수"도
+     * 쪽 기준으로 나뉜다.
+     */
+    static List<Block> byPage(List<SectionText.Line> lines, int budget) {
+        var pages = new java.util.LinkedHashMap<Integer, StringBuilder>();
+        for (var line : lines) {
+            var text = pages.computeIfAbsent(line.page(), p -> new StringBuilder());
+            if (!text.isEmpty()) {
+                text.append('\n');
+            }
+            text.append(line.text());
+        }
+        var blocks = new ArrayList<Block>();
+        int total = 0;
+        for (var page : pages.entrySet()) {
+            var block = new Block(
+                    SectionBlocks.Kind.CHAPTER,
+                    0,
+                    "",
+                    page.getKey() + "쪽",
+                    page.getKey(),
+                    page.getKey(),
+                    page.getValue().toString());
+            if (total + block.chars() > budget) {
+                break;
+            }
+            blocks.add(block);
+            total += block.chars();
+        }
+        return List.copyOf(blocks);
+    }
 }

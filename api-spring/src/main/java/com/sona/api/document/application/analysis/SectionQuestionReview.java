@@ -421,6 +421,10 @@ final class SectionQuestionReview {
                 .reversed()
                 .thenComparingDouble(r -> r.guess().rate())
                 .thenComparingInt(r -> r.item().id());
+        if (candidates.size() < FINAL_MIN) {
+            // 하한보다 적으면 특약당 제한 없이 모두 (이슈 #124: 특약 구분 없는 문서에서 6개 중 3개만 남던 문제)
+            return candidates.stream().sorted(order).toList();
+        }
         var queues = new LinkedHashMap<Difficulty, ArrayList<Reviewed>>();
         for (Difficulty d : Difficulty.values()) {
             queues.put(

@@ -166,6 +166,15 @@ final class SectionQuestionPipeline {
                 selected.riders().size(),
                 selected.total(),
                 scores.searchFailures());
+        if (!SectionSelection.hasPayoutChapter(scope)) {
+            // 장 구조를 못 찾았다 (형식이 다른 문서). 쪽 순서대로 한도까지 읽는다 (이슈 #124)
+            var pages = SectionSelection.byPage(lines, SectionSelection.CHAR_BUDGET);
+            log.info(
+                    "Section scope fallback: pages={}, selectedChars={}",
+                    pages.size(),
+                    pages.stream().mapToInt(Block::chars).sum());
+            return pages;
+        }
         return List.copyOf(blocks);
     }
 
