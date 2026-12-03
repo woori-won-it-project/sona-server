@@ -30,6 +30,8 @@ import com.sona.api.question.application.QuestionApprovalChecker;
 import com.sona.api.question.domain.Question;
 import com.sona.api.question.domain.QuestionOption;
 import com.sona.api.question.domain.QuestionOptionRepository;
+import com.sona.api.question.domain.QuestionRepository;
+import com.sona.api.question.domain.QuestionStatus;
 import com.sona.api.review.application.ReviewFinder;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewStep;
@@ -57,6 +59,7 @@ public class ExperimentService {
     private final ReviewPersonaRepository reviewPersonaRepository;
     private final DocumentRepository documentRepository;
     private final QuestionOptionRepository questionOptionRepository;
+    private final QuestionRepository questionRepository;
     private final QuestionApprovalChecker questionApprovalChecker;
     private final ReviewFinder reviewFinder;
     private final ApplicationEventPublisher events;
@@ -142,8 +145,26 @@ public class ExperimentService {
     @Transactional(readOnly = true)
     public ExperimentStatusResponse status(Long memberId, Long experimentId) {
         Experiment e = getOwned(memberId, experimentId);
+        Long reviewId = e.getReview().getId();
+        // 진행 화면용 (이슈 #151). 2초마다 불리므로 인덱스로 끝나는 가벼운 조회만 한다
+        List<Long> personaIds = reviewPersonaRepository.findByReviewId(reviewId).stream()
+                .map(rp -> rp.getPersona().getId())
+                .sorted()
+                .toList();
+        int questions = questionRepository
+                .findByReviewIdAndStatusOrderByIdAsc(reviewId, QuestionStatus.APPROVED)
+                .size();
         return new ExperimentStatusResponse(
-                e.getId(), e.getReview().getId(), type(e), e.getRoundNumber(), e.getStatus(), e.getCreatedAt());
+                e.getId(),
+                reviewId,
+                type(e),
+                e.getRoundNumber(),
+                e.getStatus(),
+                e.getCreatedAt(),
+                (int) experimentResponseRepository.countByExperimentId(experimentId),
+                personaIds.size() * questions,
+                personaIds,
+                experimentResponseRepository.findCompletedPersonaIds(experimentId));
     }
 
     @Transactional(readOnly = true)
