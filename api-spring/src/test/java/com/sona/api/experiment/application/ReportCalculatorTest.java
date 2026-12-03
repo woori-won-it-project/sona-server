@@ -73,6 +73,29 @@ class ReportCalculatorTest {
     }
 
     @Test
+    void 줄에서_끊긴_근거_문장은_앞뒤_줄을_이어_온전한_문장으로_만든다() {
+        // 이슈 #129: PDF 줄 단위라 "정한 “암” 중 … 질병을 말합" 처럼 끊겨 보였다
+        String guide = "③ 이 특약에서 \"암\"이라 함은 제4항에서 규\n"
+                + "정한 \"암\" 중 제5항에서 정한 \"전립선암\"을 제외하고, 제2항에\n"
+                + "서 정한 \"기타피부암\"을 포함한 질병을 말합\n"
+                + "니다.\n"
+                + "④ 다음 항목입니다.";
+        var e = ReportCalculator.evidence(guide, List.of("전립선암\"을 제외하고"));
+        assertThat(e).isNotNull();
+        assertThat(e.text()).startsWith("③ 이 특약에서").endsWith("니다.").doesNotContain("④");
+    }
+
+    @Test
+    void section_방식처럼_근거_문장_전체를_핵심_문구로_저장해도_찾는다() {
+        // 이슈 #129: 여러 줄짜리 근거 문장이 핵심 문구면 한 줄 안에 통째로 들어갈 수 없었다
+        String guide = "주계약 안내입니다.\n" + "최초계약의 계약일부터 1년 미만에 암으로 진단확정된 경우\n" + "암주요치료비의 50%를 지급합니다.";
+        String quote = "최초계약의 계약일부터 1년 미만에 암으로 진단확정된 경우 암주요치료비의 50%를 지급합니다.";
+        var e = ReportCalculator.evidence(guide, List.of(quote));
+        assertThat(e).isNotNull();
+        assertThat(e.text()).startsWith("최초계약의").endsWith("지급합니다.");
+    }
+
+    @Test
     void 핵심_문구가_없거나_설명서에_없으면_근거_문장도_없다() {
         assertThat(ReportCalculator.evidence("암진단비를 지급합니다.", List.of())).isNull();
         assertThat(ReportCalculator.evidence("암진단비를 지급합니다.", List.of("요양병원"))).isNull();

@@ -88,9 +88,17 @@ public final class ReportCalculator {
     /** 정답 근거 문장: 핵심 문구가 처음 나오는 문장과 그 문장이 괄호·주석인지 */
     public record EvidenceSentence(String text, boolean aside) {}
 
+    /** 문장이 끝난 줄: "~다." "~요." "~음/함/됨/임" 이나 마침표·물음표·닫는 괄호로 끝난다 */
+    private static final java.util.regex.Pattern SENTENCE_END =
+            java.util.regex.Pattern.compile("(?:[다요음함됨임]\\.?|[.?!)」』])\\s*$");
+
+    /** 근거 문장을 잇는 최대 줄 수 (앞뒤 각각) */
+    static final int MAX_JOINED_LINES = 3;
+
     /**
-     * 핵심 문구가 처음 나오는 설명서 문장. PDF 줄바꿈으로 괄호 문장이 끊겼으면 닫는 괄호가 나올 때까지 다음 문장을 3개까지 잇는다.
-     * 핵심 문구가 없거나 설명서에 없으면 null
+     * 핵심 문구가 처음 나오는 설명서 문장. 설명서 글은 PDF 줄 단위라 문장이 줄에서 끊기므로, 앞줄이 문장 끝이 아니면 앞으로, 이 줄이 문장 끝이
+     * 아니거나 괄호가 안 닫혔으면 뒤로 각각 {@value #MAX_JOINED_LINES}줄까지 이어 온전한 문장을 만든다 (이슈 #129). 핵심 문구가 없거나
+     * 설명서에 없으면 null
      */
     public static EvidenceSentence evidence(String guideText, List<String> keyPhrases) {
         if (guideText == null || keyPhrases == null || keyPhrases.isEmpty()) {
@@ -102,8 +110,23 @@ public final class ReportCalculator {
             if (!unit.appearsIn(sentences.get(i))) {
                 continue;
             }
-            StringBuilder text = new StringBuilder(sentences.get(i));
-            for (int j = i + 1; j < Math.min(sentences.size(), i + 4) && unclosed(text); j++) {
+            int start = i;
+            while (start > 0
+                    && i - start < MAX_JOINED_LINES
+                    && !SENTENCE_END.matcher(sentences.get(start - 1)).find()) {
+                start--;
+            }
+            StringBuilder text = new StringBuilder();
+            for (int k = start; k <= i; k++) {
+                if (!text.isEmpty()) {
+                    text.append(' ');
+                }
+                text.append(sentences.get(k));
+            }
+            for (int j = i + 1;
+                    j < Math.min(sentences.size(), i + 1 + MAX_JOINED_LINES)
+                            && (unclosed(text) || !SENTENCE_END.matcher(text).find());
+                    j++) {
                 text.append(' ').append(sentences.get(j));
             }
             return new EvidenceSentence(text.toString(), ReadingRules.isAside(sentences.get(i)));
