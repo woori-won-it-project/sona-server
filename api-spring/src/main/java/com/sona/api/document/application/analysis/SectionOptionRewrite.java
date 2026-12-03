@@ -29,7 +29,7 @@ import java.util.concurrent.Future;
 import java.util.function.Function;
 
 /**
- * section 방식 오답 다시 쓰기 (이슈 #107, 설정 sona.question.section.rewrite.enabled, 기본 꺼짐).
+ * section 방식 오답 다시 쓰기 (이슈 #107, 설정 sona.question.section.rewrite.enabled, 기본 켜짐 #131).
  *
  * <p>설명서를 읽지 않아도 꽤 맞히는 문항(찍기율 {@value #MIN_RATE} 초과 {@value SectionQuestionReview#MAX_GUESS_RATE} 이하)의 오답 보기만
  * 다시 쓴다. 질문 글·정답·근거는 그대로다.

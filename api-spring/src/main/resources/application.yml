@@ -59,9 +59,11 @@ sona:
       review-reasoning-effort: ${SONA_SECTION_REVIEW_REASONING_EFFORT:}
       # 정답 후보에서 뺄 업계 공통 숫자 (콤마로 여러 개, 공백 없이 예: 90일)
       common-numbers: ${SONA_SECTION_COMMON_NUMBERS:90일}
-      # 오답 다시 쓰기: 찍기율 40% 초과 80% 이하 문항의 오답만 다시 쓰고 찍기·품질을 다시 검사 (기본 꺼짐)
+      # 오답 다시 쓰기: 찍기율 40% 초과 80% 이하 문항의 오답만 다시 쓰고 찍기·품질을 다시 검사 (기본 켜짐, 이슈 #131)
       rewrite:
-        enabled: ${SONA_SECTION_REWRITE_ENABLED:false}
+        enabled: ${SONA_SECTION_REWRITE_ENABLED:true}
+      # 숫자형 문항만 쓰기: 조건형·대상형(문장 보기)은 빼고 숫자 후보 없는 구간은 만들지 않음 (기본 켜짐, 이슈 #131)
+      numeric-only: ${SONA_SECTION_NUMERIC_ONLY:true}
     analysis:
       model: ${SONA_QUESTION_ANALYSIS_MODEL:}     # 문서 분석·질문 생성 모델. 비면 validation.model
     validation:
