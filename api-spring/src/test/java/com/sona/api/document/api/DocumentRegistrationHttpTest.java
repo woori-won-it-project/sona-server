@@ -66,14 +66,12 @@ class DocumentRegistrationHttpTest extends AuthenticatedMockMvcTest {
     @Test
     void registersTwoPdfsForTheAuthenticatedMember() throws Exception {
         when(registration.register(eq(7L), any(), any()))
-                .thenReturn(new Registration(
-                        15L, "product-guide.pdf", ReviewStatus.IN_PROGRESS, ReviewStep.DOC_UPLOAD, List.of()));
+                .thenReturn(
+                        new Registration(15L, "상품설명서.pdf", ReviewStatus.IN_PROGRESS, ReviewStep.DOC_UPLOAD, List.of()));
         byte[] pdf = pdf();
 
         mvc.perform(withCsrf(multipart("/api/v1/reviews")
-                        .part(
-                                new MockPart("terms", "terms.pdf", pdf),
-                                new MockPart("productGuide", "product-guide.pdf", pdf))
+                        .part(new MockPart("terms", "약관.pdf", pdf), new MockPart("productGuide", "상품설명서.pdf", pdf))
                         .cookie(accessCookie(7L))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.reviewId").value(15))
@@ -94,9 +92,7 @@ class DocumentRegistrationHttpTest extends AuthenticatedMockMvcTest {
                 .check(isNull(), any(), any());
 
         mvc.perform(withCsrf(multipart("/api/v1/reviews")
-                        .part(
-                                new MockPart("terms", "terms.pdf", pdf()),
-                                new MockPart("productGuide", "product-guide.pdf", pdf()))
+                        .part(new MockPart("terms", "약관.pdf", pdf()), new MockPart("productGuide", "상품설명서.pdf", pdf()))
                         .cookie(accessCookie(7L))))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("DOCUMENT_PRODUCT_MISMATCH"))
@@ -111,7 +107,7 @@ class DocumentRegistrationHttpTest extends AuthenticatedMockMvcTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
         mvc.perform(withCsrf(multipart("/api/v1/reviews")
-                        .part(new MockPart("terms", "terms.pdf", pdf()))
+                        .part(new MockPart("terms", "약관.pdf", pdf()))
                         .cookie(accessCookie(7L))))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("REQUIRED_DOCUMENT_MISSING"));

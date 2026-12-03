@@ -72,6 +72,9 @@ class DocumentUploadValidatorTest {
         "보험약관.pdf, 통합약관_무배당우리WON하는암보험.pdf",
         "상품요약서_암보험.pdf, 상품설명서_암보험.pdf",
         "상품설명서.pdf, 상품요약서.pdf",
+        "terms.pdf, guide.pdf",
+        "[고급인공지능] 11주차 강의 자료.pdf, 상품설명서.pdf",
+        "통합약관.pdf, 2_최종결과물_소상공인을 위한 성장 신용 대출.pdf",
     })
     void 약관과_상품설명서가_바뀐_칸에_오면_거절한다(String termsName, String guideName) {
         assertError(ErrorCode.DOCUMENT_SLOT_MISMATCH, file("terms", termsName, 1), file("productGuide", guideName, 1));
@@ -81,10 +84,9 @@ class DocumentUploadValidatorTest {
     @CsvSource({
         "통합약관_암보험.pdf, 상품요약서_암보험.pdf",
         "약관.pdf, 상품설명서.pdf",
-        "terms.pdf, guide.pdf",
-        "상품설명서_약관포함.pdf, 상품설명서_약관포함.pdf",
+        "약관_상품설명서포함.pdf, 상품설명서_약관포함.pdf",
     })
-    void 맞는_칸이거나_판단할_수_없는_이름은_허용한다(String termsName, String guideName) {
+    void 칸에_맞는_단어가_이름에_있으면_허용한다(String termsName, String guideName) {
         var result = validator.validate(List.of(file("terms", termsName, 1), file("productGuide", guideName, 1)));
         assertThat(result.terms().getSubmittedFileName()).isEqualTo(termsName);
     }
