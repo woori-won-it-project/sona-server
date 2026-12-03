@@ -17,6 +17,8 @@ import com.sona.api.persona.domain.FinancialLiteracy;
 import com.sona.api.persona.engine.ContentUnit;
 import com.sona.api.persona.engine.SentenceSplitter;
 import com.sona.api.question.domain.Question;
+import com.sona.api.question.domain.QuestionEvidence;
+import com.sona.api.question.domain.QuestionEvidenceRepository;
 import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.revision.ai.RevisionAi;
 import com.sona.api.revision.ai.RevisionAi.Draft;
@@ -72,6 +74,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
     private final GuideTextReader guideTextReader;
     private final ClauseRepository clauseRepository;
     private final QuestionRepository questionRepository;
+    private final QuestionEvidenceRepository evidenceRepository;
     private final ExperimentRepository experimentRepository;
     private final RevisionSuggestionRepository suggestionRepository;
     private final RevisionAi ai;
@@ -118,7 +121,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                             q.level(),
                             q.accuracy(),
                             q.level() != Level.GOOD,
-                            q.evidence() != null,
+                            q.evidence() != null || savedGuideQuote(q.questionId()) != null,
                             ctx.warningQuestionIds().contains(q.questionId()),
                             s != null,
                             s == null ? null : s.getChangeType(),
@@ -309,10 +312,44 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 : Arrays.stream(raw.split("\n")).filter(s -> !s.isBlank()).toList();
     }
 
-    /** 리포트의 근거 문장에 앞뒤 문장과 쪽 번호를 붙인다. 근거가 없으면 null */
+    /** 문항 생성 때 저장한 상품설명서 근거 문장 머리말 ({@code ReviewQuestionAnalysisService}) */
+    static final String GUIDE_EVIDENCE_PREFIX = "[상품설명서 근거]";
+
+    /** 문항 생성 때 저장한 상품설명서 근거 (글자 그대로 옮긴 발췌). 없으면 null */
+    private QuestionEvidence savedGuideQuote(Long questionId) {
+        return evidenceRepository.findByQuestionIdIn(List.of(questionId)).stream()
+                .filter(e -> e.getEvidenceText() != null && e.getEvidenceText().startsWith(GUIDE_EVIDENCE_PREFIX))
+                .findFirst()
+                .orElse(null);
+    }
+
+    /**
+     * 리포트의 근거 문장에 앞뒤 문장과 쪽 번호를 붙인다. 리포트가 설명서 글에서 근거를 못 찾았으면 문항 생성 때 저장한 상품설명서 발췌를 쓴다 (이슈
+     * #129). 둘 다 없으면 null
+     */
     private Source source(Context ctx, QuestionReport q, List<String> keyPhrases) {
-        if (q.evidence() == null || ctx.guideInfo() == null) {
+        if (ctx.guideInfo() == null) {
             return null;
+        }
+        if (q.evidence() == null) {
+            QuestionEvidence saved = savedGuideQuote(q.questionId());
+            if (saved == null) {
+                return null;
+            }
+            String quote = saved.getEvidenceText()
+                    .substring(GUIDE_EVIDENCE_PREFIX.length())
+                    .strip()
+                    .replaceAll("\\s*\\R\\s*", " ");
+            return new Source(
+                    ctx.guideInfo().id(),
+                    ctx.guideInfo().filename(),
+                    ctx.guideInfo().version(),
+                    saved.getSourcePage(),
+                    quote,
+                    false,
+                    null,
+                    "",
+                    "");
         }
         String text = q.evidence().text();
         List<String> sentences = ctx.sentences();
@@ -328,7 +365,12 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         String after = "";
         Integer page = null;
         if (first >= 0) {
-            before = first > 0 ? sentences.get(first - 1) : "";
+            // 리포트가 앞줄을 이어 온전한 문장을 만들었으면 그 줄들도 건너뛴다 (이슈 #129)
+            int prev = first - 1;
+            while (prev >= 0 && text.contains(sentences.get(prev))) {
+                prev--;
+            }
+            before = prev >= 0 ? sentences.get(prev) : "";
             int next = first + 1;
             // 리포트가 괄호 문장을 이어 붙였으면 그 문장들은 건너뛴다
             while (next < sentences.size() && text.contains(sentences.get(next))) {
