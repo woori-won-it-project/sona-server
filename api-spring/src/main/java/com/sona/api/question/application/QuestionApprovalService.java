@@ -28,14 +28,14 @@ public class QuestionApprovalService {
         Long reviewId = questions
                 .findOwnedReviewId(memberId, questionId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        editing.lock(memberId, reviewId, ReviewStep.ANSWER_APPROVE);
+        editing.lock(memberId, reviewId, ReviewStep.ANSWER_APPROVE, ReviewStep.PERSONA_SELECT);
 
         List<Question> rows = questions.findByReviewIdOrderByIdAsc(reviewId);
         Question question = rows.stream()
                 .filter(row -> row.getId().equals(questionId))
                 .findFirst()
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (question.getStatus() != QuestionStatus.SELECTED) {
+        if (question.getStatus() != QuestionStatus.SELECTED && question.getStatus() != QuestionStatus.APPROVED) {
             throw new BusinessException(ErrorCode.INVALID_QUESTION_STATUS);
         }
         List<QuestionOption> questionOptions =

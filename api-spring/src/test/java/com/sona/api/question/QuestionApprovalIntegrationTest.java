@@ -135,8 +135,48 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
         Map<String, Object> saved = state(id);
         assertThat(saved).containsEntry("reference_answer", "NO").containsEntry("reference_answer_reason", "legacy");
         approve(owner, id, "C")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.correctOptionKey").value("C"));
+        assertThat(state(id)).containsEntry("status", "APPROVED");
+        assertThat(answers(id)).containsExactly("C");
+        assertThat(jdbc.queryForList("select * from question_evidences where question_id = ?", id))
+                .isEqualTo(evidence);
+        assertThat(jdbc.queryForList(
+                        "select option_text from question_options where question_id = ? order by option_key",
+                        String.class,
+                        id))
+                .isEqualTo(texts);
+    }
+
+    @Test
+    void reapprovesInPersonaSelectionBeforeFirstExperiment() throws Exception {
+        long id = question(review, "MANUAL");
+        select(id).andExpect(status().isOk());
+        approve(owner, id, "B").andExpect(status().isOk());
+        complete(owner).andExpect(status().isOk());
+        approve(other, id, "C").andExpect(status().isNotFound());
+        approve(owner, id, "D").andExpect(status().isBadRequest());
+        assertThat(answers(id)).containsExactly("B");
+        approve(owner, id, "C")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("APPROVED"));
+        assertThat(answers(id)).containsExactly("C");
+        assertThat(step()).isEqualTo("PERSONA_SELECT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RUNNING", "COMPLETED"})
+    void rejectsReapprovalAfterExperimentStarts(String experimentStatus) throws Exception {
+        long id = question(review, "MANUAL");
+        select(id).andExpect(status().isOk());
+        approve(owner, id, "B").andExpect(status().isOk());
+        complete(owner).andExpect(status().isOk());
+        var saved = state(id);
+        jdbc.update("insert into experiments(review_id, status) values (?, ?)", review, experimentStatus);
+        approve(owner, id, "C")
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("INVALID_QUESTION_STATUS"));
+                .andExpect(jsonPath("$.code")
+                        .value(experimentStatus.equals("RUNNING") ? "REVIEW_PROCESSING" : "REVIEW_LOCKED"));
         assertThat(state(id)).isEqualTo(saved);
         assertThat(answers(id)).containsExactly("B");
     }
