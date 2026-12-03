@@ -308,6 +308,38 @@ class QuestionApprovalIntegrationTest extends AuthenticatedMockMvcTest {
     }
 
     @Test
+    void returnsFromPersonaSelectionAndReselectsWithoutLosingApproval() throws Exception {
+        long approved = question(review, "CASE_BASED");
+        long fresh = question(review, "MANUAL");
+        select(approved).andExpect(status().isOk());
+        approve(owner, approved, "B").andExpect(status().isOk());
+        complete(owner).andExpect(status().isOk());
+        var saved = state(approved);
+
+        back(other).andExpect(status().isNotFound());
+        back(owner)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentStep").value("QUESTION_SELECT"));
+        select(approved, fresh).andExpect(status().isOk());
+        assertThat(state(approved)).isEqualTo(saved);
+        assertThat(answers(approved)).containsExactly("B");
+        assertThat(state(fresh)).containsEntry("status", "SELECTED");
+        assertThat(step()).isEqualTo("ANSWER_APPROVE");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"RUNNING", "COMPLETED"})
+    void cannotReturnFromPersonaSelectionAfterExperimentStarts(String experimentStatus) throws Exception {
+        jdbc.update("update reviews set current_step = 'PERSONA_SELECT' where id = ?", review);
+        jdbc.update("insert into experiments(review_id, status) values (?, ?)", review, experimentStatus);
+        back(owner)
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code")
+                        .value(experimentStatus.equals("RUNNING") ? "REVIEW_PROCESSING" : "REVIEW_LOCKED"));
+        assertThat(step()).isEqualTo("PERSONA_SELECT");
+    }
+
+    @Test
     void rejectsCompletionWithNoApprovalOrMissingAccess() throws Exception {
         complete(owner)
                 .andExpect(status().isConflict())

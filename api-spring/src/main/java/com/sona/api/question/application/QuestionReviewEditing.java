@@ -25,7 +25,7 @@ class QuestionReviewEditing {
     private final ReviewRepository reviews;
     private final ExperimentRepository experiments;
 
-    Review lock(Long memberId, Long reviewId, ReviewStep step) {
+    Review lock(Long memberId, Long reviewId, ReviewStep... steps) {
         // Share the review row lock with deletion and the manual-question writer.
         Review review = reviews.findOwnedForDeletion(memberId, reviewId)
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
@@ -35,7 +35,7 @@ class QuestionReviewEditing {
         if (experiments.existsByReviewIdAndStatusNot(reviewId, ExperimentStatus.FAILED)) {
             throw new BusinessException(ErrorCode.REVIEW_LOCKED);
         }
-        if (review.getStatus() != ReviewStatus.IN_PROGRESS || review.getCurrentStep() != step) {
+        if (review.getStatus() != ReviewStatus.IN_PROGRESS || !List.of(steps).contains(review.getCurrentStep())) {
             throw new BusinessException(ErrorCode.INVALID_REVIEW_STATUS);
         }
         return review;

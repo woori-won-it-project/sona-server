@@ -62,12 +62,12 @@ public class QuestionApprovalService {
     }
 
     /**
-     * 06 → 05 이전 단계: 문항 승인 단계에서 검증 질문 선택으로 돌아간다. 이미 승인한 문항의 정답은 그대로 두어
+     * 첫 실험 전 문항 승인·페르소나 선택 단계에서 검증 질문 선택으로 돌아간다. 이미 승인한 문항의 정답은 그대로 두어
      * 다시 선택해도 승인이 유지된다(Question.select 는 APPROVED 를 바꾸지 않는다). 첫 실험이 시작된 뒤에는 잠긴다.
      */
     @Transactional
     public BackResult back(Long memberId, Long reviewId) {
-        var review = editing.lock(memberId, reviewId, ReviewStep.ANSWER_APPROVE);
+        var review = editing.lock(memberId, reviewId, ReviewStep.ANSWER_APPROVE, ReviewStep.PERSONA_SELECT);
         review.moveTo(ReviewStep.QUESTION_SELECT);
         return new BackResult(reviewId, review.getCurrentStep());
     }
