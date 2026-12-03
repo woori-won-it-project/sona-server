@@ -18,13 +18,15 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     Optional<Review> lockOwnedForAnalysis(@Param("reviewId") Long reviewId, @Param("memberId") Long memberId);
 
     @Query("""
-            select r.id as reviewId, guide.originalFilename as filename, r.status as status,
-                   r.currentStep as currentStep, r.updatedAt as updatedAt
+            select r.id as reviewId, guide.originalFilename as filename,
+                   (select max(latest.version) from Document latest
+                    where latest.review = r and latest.documentType = :documentType) as latestVersion,
+                   r.status as status, r.currentStep as currentStep, r.updatedAt as updatedAt
             from Review r
             left join Document guide on guide.review = r and guide.documentType = :documentType
             where r.member.id = :memberId and r.status in :statuses
               and (guide.id is null or guide.version = (
-                  select max(d.version) from Document d
+                  select min(d.version) from Document d
                   where d.review = r and d.documentType = :documentType
               ))
             order by r.updatedAt desc, r.id desc
@@ -55,7 +57,11 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
     interface ListItem {
         Long getReviewId();
 
+        /** 처음 등록한 설명서(V1) 파일명. 수정본을 올려도 검수 이름은 바뀌지 않는다. */
         String getFilename();
+
+        /** 가장 최근 설명서 버전 (V1만 있으면 1, 설명서가 없으면 null) */
+        Long getLatestVersion();
 
         ReviewStatus getStatus();
 
