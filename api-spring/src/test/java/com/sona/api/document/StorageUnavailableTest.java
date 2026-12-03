@@ -112,6 +112,7 @@ class StorageUnavailableTest {
                 personas,
                 documents,
                 mock(QuestionOptionRepository.class),
+                mock(com.sona.api.question.domain.QuestionRepository.class),
                 approvals,
                 mock(ReviewFinder.class),
                 mock(ApplicationEventPublisher.class),

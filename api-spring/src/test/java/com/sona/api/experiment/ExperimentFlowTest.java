@@ -73,6 +73,14 @@ class ExperimentFlowTest {
 
         assertThat(waitUntilDone(experimentId)).isEqualTo("COMPLETED");
 
+        // 진행 화면용 (이슈 #151): 선택한 4명과 풀이를 마친 4명, 응답 12/12
+        mockMvc.perform(get("/api/v1/experiments/" + experimentId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.personaIds.length()").value(4))
+                .andExpect(jsonPath("$.data.completedPersonaIds.length()").value(4))
+                .andExpect(jsonPath("$.data.completedResponses").value(12))
+                .andExpect(jsonPath("$.data.totalResponses").value(12));
+
         // 응답: 4명 x 3문항, 모두 3지선다 보기를 골랐고 채점됐다
         JsonNode data = objectMapper
                 .readTree(mockMvc.perform(get("/api/v1/experiments/" + experimentId + "/responses"))
