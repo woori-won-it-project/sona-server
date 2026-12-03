@@ -25,7 +25,9 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(BusinessException.class)
     public ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
-        return respond(e.getErrorCode(), e.getDetails());
+        ErrorCode code = e.getErrorCode();
+        return ResponseEntity.status(code.getStatus())
+                .body(new ErrorResponse(code.name(), e.getMessage(), e.getDetails()));
     }
 
     /** @Valid 검사 실패: 필드별 이유를 details 에 담는다. */

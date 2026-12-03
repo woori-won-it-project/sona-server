@@ -66,6 +66,11 @@ sona:
       model: ${SONA_QUESTION_ANALYSIS_MODEL:}     # 문서 분석·질문 생성 모델. 비면 validation.model
     validation:
       model: ${SONA_QUESTION_VALIDATION_MODEL:}   # 직접 작성 문항 보기 생성 모델 (options.model 이 없을 때)
+  document:
+    # 약관·상품설명서가 같은 상품인지 앞 2쪽 상품명으로 확인 (이슈 #126). off = 안 봄 / warn = 로그만 / block = 다르면 400
+    # 운영에서 잠시 끄려면 환경변수 SONA_DOCUMENT_PRODUCTCHECK_MODE=warn
+    product-check:
+      mode: block
   embedding:
     model: text-embedding-3-small
     dimensions: 1536        # db/migration/V1__init.sql 의 vector(1536)과 맞출 것

@@ -7,6 +7,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import com.sona.api.document.application.DocumentProductCheck;
 import com.sona.api.document.application.DocumentRegistrationService.PdfUpload;
 import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.application.RevisedDocumentService;
@@ -59,6 +60,7 @@ class StorageUnavailableTest {
                 mock(ReviewFinder.class),
                 mock(DocumentRepository.class),
                 mock(ExperimentRepository.class),
+                mock(DocumentProductCheck.class),
                 transactions,
                 "");
         var pdf = new PdfUpload("guide.pdf", 1, () -> new ByteArrayInputStream(new byte[] {1}));
