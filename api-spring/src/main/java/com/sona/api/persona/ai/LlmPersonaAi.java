@@ -1,6 +1,7 @@
 package com.sona.api.persona.ai;
 
 import com.sona.api.global.llm.LlmClient;
+import com.sona.api.global.llm.LlmRetry;
 import com.sona.api.global.llm.PromptTemplates;
 import java.util.List;
 import java.util.Map;
@@ -17,6 +18,8 @@ public class LlmPersonaAi implements PersonaAi {
 
     private final LlmClient llm;
     private final PromptTemplates prompts;
+    // 페르소나 읽기·답하기는 81명 x 2번 불러 하나만 실패해도 실험이 실패한다. 429·5xx·시간 초과만 다시 부른다 (이슈 #136)
+    private final LlmRetry retry;
 
     // structured output 모양 (GPT 응답을 이 record 로 받는다)
     public record OptionsOutput(List<GeneratedOptions> items) {}
@@ -69,7 +72,7 @@ public class LlmPersonaAi implements PersonaAi {
                         "pathName", pathName,
                         "budget", String.valueOf(memoBudget),
                         "seen", seenText));
-        return llm.call("persona_read", prompt, Memo.class, false, 4000);
+        return retry.call("persona_read", () -> llm.callOnce("persona_read", prompt, Memo.class, false, 4000));
     }
 
     @Override
@@ -81,7 +84,10 @@ public class LlmPersonaAi implements PersonaAi {
                                 .collect(Collectors.joining("\n")))
                 .collect(Collectors.joining("\n"));
         String prompt = prompts.render("persona_answer", Map.of("card", personaCard, "memo", memo, "questions", block));
-        return llm.call("persona_answer", prompt, AnswersOutput.class, false, 4000).answers().stream()
+        return retry
+                .call("persona_answer", () -> llm.callOnce("persona_answer", prompt, AnswersOutput.class, false, 4000))
+                .answers()
+                .stream()
                 .map(a -> new PersonaAnswer(
                         a.questionId(), a.choice() == null ? null : a.choice().name(), a.reason()))
                 .toList();

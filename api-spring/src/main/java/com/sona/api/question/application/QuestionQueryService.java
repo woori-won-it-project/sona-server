@@ -1,6 +1,5 @@
 package com.sona.api.question.application;
 
-import com.fasterxml.jackson.annotation.JsonFormat;
 import com.sona.api.document.domain.Document;
 import com.sona.api.document.domain.DocumentRepository;
 import com.sona.api.document.domain.DocumentType;
@@ -168,7 +167,7 @@ public class QuestionQueryService {
             String generationReason,
             Answer referenceAnswer,
             String referenceAnswerReason,
-            @JsonFormat(pattern = "yyyy-MM-dd'T'HH:mm:ss") LocalDateTime approvedAt,
+            LocalDateTime approvedAt,
             List<Option> options,
             List<Evidence> evidences) {}
 

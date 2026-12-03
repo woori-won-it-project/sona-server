@@ -2,6 +2,9 @@ package com.sona.api.global.llm;
 
 import com.openai.client.OpenAIClient;
 import com.openai.client.okhttp.OpenAIOkHttpClient;
+import com.openai.core.http.Headers;
+import com.openai.errors.OpenAIIoException;
+import com.openai.errors.OpenAIServiceException;
 import com.openai.models.ReasoningEffort;
 import com.openai.models.chat.completions.ChatCompletion;
 import com.openai.models.chat.completions.ChatCompletionCreateParams;
@@ -9,6 +12,9 @@ import com.openai.models.chat.completions.StructuredChatCompletion;
 import com.openai.models.chat.completions.StructuredChatCompletionCreateParams;
 import com.openai.models.completions.CompletionUsage;
 import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -33,6 +39,9 @@ public class OpenAiLlmClient implements LlmClient {
     static final long TOKEN_MULTIPLIER = 3;
 
     private final OpenAIClient client;
+    /** 재시도 없는 클라이언트: 부르는 쪽이 LlmRetry 로 다시 부를 때 (이슈 #136) */
+    private final OpenAIClient onceClient;
+
     private final String model;
     private final LlmMetrics metrics;
 
@@ -44,12 +53,28 @@ public class OpenAiLlmClient implements LlmClient {
             throw new IllegalStateException("sona.llm.provider=openai 인데 OPENAI_API_KEY 가 비어 있습니다.");
         }
         this.client = OpenAIOkHttpClient.builder().apiKey(apiKey).maxRetries(3).build();
+        this.onceClient = client.withOptions(options -> options.maxRetries(0));
         this.model = model;
         this.metrics = metrics;
     }
 
     @Override
     public <T> T call(String purpose, String prompt, Class<T> outputType, boolean deepThinking, long maxTokens) {
+        return invoke(client, purpose, prompt, outputType, deepThinking, maxTokens);
+    }
+
+    @Override
+    public <T> T callOnce(String purpose, String prompt, Class<T> outputType, boolean deepThinking, long maxTokens) {
+        return invoke(onceClient, purpose, prompt, outputType, deepThinking, maxTokens);
+    }
+
+    private <T> T invoke(
+            OpenAIClient client,
+            String purpose,
+            String prompt,
+            Class<T> outputType,
+            boolean deepThinking,
+            long maxTokens) {
         StructuredChatCompletionCreateParams<T> params = params(model, prompt, outputType, deepThinking, maxTokens);
 
         long started = System.currentTimeMillis();
@@ -74,7 +99,7 @@ public class OpenAiLlmClient implements LlmClient {
         } catch (LlmCallException e) {
             throw e;
         } catch (RuntimeException e) {
-            throw new LlmCallException(purpose + ": LLM 호출 실패", e);
+            throw failure(purpose, e);
         } finally {
             metrics.record(
                     "openai",
@@ -84,6 +109,47 @@ public class OpenAiLlmClient implements LlmClient {
                     Duration.ofMillis(System.currentTimeMillis() - started),
                     usage == null ? 0 : usage.promptTokens(),
                     usage == null ? 0 : usage.completionTokens());
+        }
+    }
+
+    /**
+     * SDK 예외를 재시도 정보가 든 실패로 바꾼다. 429·408·5xx 와 시간 초과·연결 끊김(OpenAIIoException)만 다시 부를 만하다. Retry-After 는
+     * retry-after-ms → retry-after(초 또는 HTTP 날짜) 순으로 읽는다
+     */
+    static LlmCallException failure(String purpose, RuntimeException e) {
+        String message = purpose + ": LLM 호출 실패";
+        if (e instanceof OpenAIServiceException service) {
+            int status = service.statusCode();
+            boolean retryable = status == 429 || status == 408 || status >= 500;
+            return new LlmCallException(
+                    message + " (" + status + ")", e, retryable, status, retryAfter(service.headers()));
+        }
+        if (e instanceof OpenAIIoException) {
+            return new LlmCallException(message + " (연결·시간 초과)", e, true, null, null);
+        }
+        return new LlmCallException(message, e);
+    }
+
+    static Duration retryAfter(Headers headers) {
+        try {
+            var millis = headers.values("retry-after-ms");
+            if (!millis.isEmpty()) {
+                return Duration.ofMillis(
+                        Math.round(Double.parseDouble(millis.getFirst().strip())));
+            }
+            var after = headers.values("retry-after");
+            if (after.isEmpty()) {
+                return null;
+            }
+            String value = after.getFirst().strip();
+            if (value.matches("\\d+(\\.\\d+)?")) {
+                return Duration.ofMillis(Math.round(Double.parseDouble(value) * 1000));
+            }
+            var at = ZonedDateTime.parse(value, DateTimeFormatter.RFC_1123_DATE_TIME);
+            Duration wait = Duration.between(ZonedDateTime.now(at.getZone()), at);
+            return wait.isNegative() ? Duration.ZERO : wait;
+        } catch (NumberFormatException | DateTimeParseException ignored) {
+            return null;
         }
     }
 

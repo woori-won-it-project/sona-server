@@ -6,7 +6,10 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
-/** 실험 백그라운드 실행용 스레드 풀. 실험 하나 = experimentExecutor 1개, 그 안의 페르소나들은 personaExecutor 에서 동시에. */
+/**
+ * 실험 백그라운드 실행용 스레드 풀. 실험 하나 = experimentExecutor 1개, 그 안의 페르소나들은 {@code FairPersonaExecutor} 에서 동시에
+ * (실험마다 돌아가며, 이슈 #136).
+ */
 @EnableAsync
 @Configuration
 public class AsyncConfig {
@@ -14,11 +17,6 @@ public class AsyncConfig {
     @Bean(name = "experimentExecutor")
     public Executor experimentExecutor() {
         return pool("experiment-", 2, 4, 20);
-    }
-
-    @Bean(name = "personaExecutor")
-    public Executor personaExecutor() {
-        return pool("persona-", 4, 4, 200);
     }
 
     private static ThreadPoolTaskExecutor pool(String prefix, int core, int max, int queue) {

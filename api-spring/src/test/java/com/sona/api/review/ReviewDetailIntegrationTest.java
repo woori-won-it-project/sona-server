@@ -166,9 +166,9 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
 
         mvc.perform(authenticatedDetail(memberId))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.createdAt").value("2026-11-25T10:00:00"))
-                .andExpect(jsonPath("$.data.updatedAt").value("2026-11-28T10:30:00"))
-                .andExpect(jsonPath("$.data.completedAt").value("2026-11-29T11:00:00"));
+                .andExpect(jsonPath("$.data.createdAt").value(withZone("2026-11-25T10:00:00")))
+                .andExpect(jsonPath("$.data.updatedAt").value(withZone("2026-11-28T10:30:00")))
+                .andExpect(jsonPath("$.data.completedAt").value(withZone("2026-11-29T11:00:00")));
     }
 
     private MockHttpServletRequestBuilder authenticatedDetail(Long owner) {
@@ -198,5 +198,12 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
                 version,
                 filename,
                 "test/" + filename);
+    }
+
+    /** 응답 시각은 JVM 시간대 오프셋을 붙여 보낸다 (이슈 #136) */
+    private static String withZone(String localDateTime) {
+        return java.time.LocalDateTime.parse(localDateTime)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX"));
     }
 }

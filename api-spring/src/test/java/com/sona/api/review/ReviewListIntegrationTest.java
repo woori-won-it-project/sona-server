@@ -75,7 +75,7 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
                 .andExpect(jsonPath("$.data[0].documentType").value("PRODUCT_GUIDE"))
                 .andExpect(jsonPath("$.data[0].status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.data[0].currentStep").value("DOC_UPLOAD"))
-                .andExpect(jsonPath("$.data[0].updatedAt").value("2026-11-28T10:30:00"))
+                .andExpect(jsonPath("$.data[0].updatedAt").value(withZone("2026-11-28T10:30:00")))
                 .andExpect(jsonPath("$.data[0].s3Path").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data[0].fileSize").doesNotHaveJsonPath())
                 .andExpect(jsonPath("$.data[1].reviewId").value(firstTied))
@@ -177,5 +177,12 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
                 version,
                 filename,
                 "test/" + filename);
+    }
+
+    /** 응답 시각은 JVM 시간대 오프셋을 붙여 보낸다 (이슈 #136) */
+    private static String withZone(String localDateTime) {
+        return java.time.LocalDateTime.parse(localDateTime)
+                .atZone(java.time.ZoneId.systemDefault())
+                .format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX"));
     }
 }

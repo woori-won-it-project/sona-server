@@ -928,6 +928,84 @@
         "x": 12,
         "y": 28
       }
+    },
+    {
+      "type": "timeseries",
+      "title": "재시도·429 (prompt 별, 10분 증가)",
+      "description": "sona.llm.retries: 429·5xx·시간 초과로 다시 부른 횟수 (페르소나 읽기·답하기, 이슈 #136). sona.llm.rate.limited: 429 를 받은 횟수(마지막 실패 포함)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (prompt, reason) (increase(sona_llm_retries_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[10m]))",
+          "legendFormat": "재시도 {{prompt}} / {{reason}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (prompt) (increase(sona_llm_rate_limited_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[10m]))",
+          "legendFormat": "429 {{prompt}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          }
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic"
+          },
+          "mappings": [],
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              }
+            ]
+          },
+          "unit": "short",
+          "min": 0,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 1,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            }
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 36
+      }
     }
   ]
 }

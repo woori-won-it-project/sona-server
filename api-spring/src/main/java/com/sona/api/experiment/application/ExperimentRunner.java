@@ -25,11 +25,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
 
 /**
@@ -47,17 +45,14 @@ public class ExperimentRunner {
 
     private final ExperimentSteps steps;
     private final PersonaAi ai;
-    private final Executor personaExecutor;
+    private final FairPersonaExecutor personaExecutor;
     // 메트릭: 태그에 실험 ID 를 넣지 않는다 (시계열 폭증 방지). 시작 전부터 0 으로 보이게 미리 등록
     private final Counter started;
     private final Timer succeeded;
     private final Timer failed;
 
     public ExperimentRunner(
-            ExperimentSteps steps,
-            PersonaAi ai,
-            @Qualifier("personaExecutor") Executor personaExecutor,
-            MeterRegistry registry) {
+            ExperimentSteps steps, PersonaAi ai, FairPersonaExecutor personaExecutor, MeterRegistry registry) {
         this.steps = steps;
         this.ai = ai;
         this.personaExecutor = personaExecutor;
@@ -115,8 +110,9 @@ public class ExperimentRunner {
             String agentTalk = plan.needsAgentTalk() ? ai.agentTalk(plan.guideText()) : null;
 
             List<CompletableFuture<Void>> jobs = plan.personas().stream()
-                    .map(slot -> CompletableFuture.runAsync(
-                            () -> runPersona(plan, slot, agentTalk, units, hardTerms, views, options), personaExecutor))
+                    // 실험마다 따로 줄을 세워 돌아가며 실행한다. 작은 실험이 큰 실험 뒤에서 기다리지 않게 (이슈 #136)
+                    .map(slot -> personaExecutor.submit(
+                            experimentId, () -> runPersona(plan, slot, agentTalk, units, hardTerms, views, options)))
                     .toList();
             CompletableFuture.allOf(jobs.toArray(new CompletableFuture[0])).join();
 
