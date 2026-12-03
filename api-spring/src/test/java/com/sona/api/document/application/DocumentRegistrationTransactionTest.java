@@ -60,8 +60,8 @@ class DocumentRegistrationTransactionTest {
 
     @Test
     void multipart_설정은_최대_파일_두_개와_요청_헤더를_수용한다() {
-        assertThat(multipart.getMaxFileSize().toBytes()).isEqualTo(20L * 1024 * 1024);
-        assertThat(multipart.getMaxRequestSize().toBytes()).isEqualTo(42L * 1024 * 1024);
+        assertThat(multipart.getMaxFileSize().toBytes()).isEqualTo(50L * 1024 * 1024);
+        assertThat(multipart.getMaxRequestSize().toBytes()).isEqualTo(102L * 1024 * 1024);
         assertThat(multipart.getFileSizeThreshold().toBytes()).isZero();
     }
 

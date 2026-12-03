@@ -16,13 +16,13 @@ import org.springframework.mock.web.MockPart;
 
 class DocumentUploadValidatorTest {
 
-    private static final long LIMIT = 20_971_520L;
+    private static final long LIMIT = 52_428_800L;
 
     private final DocumentUploadValidator validator = new DocumentUploadValidator();
 
     @ParameterizedTest
-    @CsvSource({"1, 1", "20971519, 20971520", "20971520, 20971519", "20971520, 20971520"})
-    void 지정된_두_파트를_파일당_20MiB까지_허용한다(long termsSize, long guideSize) {
+    @CsvSource({"1, 1", "52428799, 52428800", "52428800, 52428799", "52428800, 52428800"})
+    void 지정된_두_파트를_파일당_50MiB까지_허용한다(long termsSize, long guideSize) {
         Part terms = terms(termsSize);
         Part guide = guide(guideSize);
 
@@ -103,6 +103,18 @@ class DocumentUploadValidatorTest {
                 });
         assertThat(validator.validateRevised(List.of(file("files", "상품요약서_V2.pdf", 1))))
                 .isNotNull();
+    }
+
+    @Test
+    void 수정본은_50MiB까지_허용하고_1바이트_초과하면_거절한다() {
+        Part accepted = file("files", "상품설명서.pdf", LIMIT);
+        Part oversized = file("files", "상품설명서.pdf", LIMIT + 1);
+
+        assertThat(validator.validateRevised(List.of(accepted))).isSameAs(accepted);
+        assertThatThrownBy(() -> validator.validateRevised(List.of(oversized)))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.FILE_TOO_LARGE);
+                });
     }
 
     private void assertError(ErrorCode error, Part... parts) {

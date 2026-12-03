@@ -15,7 +15,7 @@ public class DocumentUploadValidator {
     private static final String PRODUCT_GUIDE = "productGuide";
     private static final String REVISED_FILE = "files";
     private static final String REVISED_TYPE = "documentType";
-    public static final int MAX_FILE_SIZE = 20 * 1024 * 1024;
+    public static final int MAX_FILE_SIZE = 50 * 1024 * 1024;
 
     public ValidatedParts validate(Collection<Part> parts) {
         Map<String, Part> files = new HashMap<>();
