@@ -30,6 +30,24 @@ import org.springframework.mock.env.MockEnvironment;
 class SectionReviewTest {
 
     @Test
+    void 숫자형만_쓰기는_조건형과_대상형을_빼고_뺀_문항만_돌려준다() {
+        // 이슈 #131: 문장 보기는 정답만 길고 구체적이라 읽지 않아도 고를 수 있었다 (검수 39 평균 98.8)
+        var items = List.of(
+                item(1, "A", QuestionType.NUMERIC, "180일", "180일 경과 이전", "180일", "90일", "365일"),
+                item(2, "A", QuestionType.CONDITION, "감면 전 기준", "감면 전 의료비 기준", "감면 전 기준", "감면 후 기준", "기준 없음"),
+                item(3, "B", QuestionType.TARGET, "전립선암", "전립선암을 제외", "전립선암", "갑상선암", "위암"));
+
+        var stage = SectionQuestionReview.numericOnly(items);
+
+        assertThat(stage.kept()).extracting(Item::id).containsExactly(1);
+        assertThat(stage.dropped())
+                .extracting(Drop::id, Drop::reason)
+                .containsExactly(
+                        org.assertj.core.groups.Tuple.tuple(2, SectionQuestionReview.NOT_NUMERIC),
+                        org.assertj.core.groups.Tuple.tuple(3, SectionQuestionReview.NOT_NUMERIC));
+    }
+
+    @Test
     void 보기_길이가_2배를_넘거나_공통_숫자_보장개시일이면_코드_검사에서_탈락한다() {
         // item(번호, 대상, 유형, 정답, 근거 문구, 보기 A(정답), B, C)
         var items = List.of(

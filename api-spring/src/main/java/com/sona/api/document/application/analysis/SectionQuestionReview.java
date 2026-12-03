@@ -100,6 +100,26 @@ final class SectionQuestionReview {
 
     // ---------------------------------------------------------------- 1. 코드 검사
 
+    /** 숫자형만 쓰기에서 뺀 이유 (이슈 #131) */
+    static final String NOT_NUMERIC = "NOT_NUMERIC";
+
+    /**
+     * 숫자형(NUMERIC)만 남긴다 (설정 {@code sona.question.section.numeric-only}, 이슈 #131). 조건형·대상형은 보기가 문장이라 정답만 길고
+     * 구체적이어서 읽지 않아도 고를 수 있고, 치명적 오해를 숫자처럼 분명하게 재기 어렵다. dropped 에는 이번에 뺀 문항만 담는다
+     */
+    static Stage numericOnly(List<Item> items) {
+        var kept = new ArrayList<Item>();
+        var dropped = new ArrayList<Drop>();
+        for (Item item : items) {
+            if (item.question().type() == QuestionType.NUMERIC) {
+                kept.add(item);
+            } else {
+                dropped.add(new Drop(item.id(), "CODE", NOT_NUMERIC));
+            }
+        }
+        return new Stage(kept, dropped);
+    }
+
     static Stage codeChecks(List<Item> items, Set<String> commonNumbers) {
         var kept = new ArrayList<Item>();
         var dropped = new ArrayList<Drop>();

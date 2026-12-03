@@ -57,9 +57,28 @@ final class SectionQuestionPipeline {
             String generationReasoningEffort,
             String reviewReasoningEffort,
             Set<String> commonNumbers,
-            boolean rewriteEnabled) {
+            boolean rewriteEnabled,
+            boolean numericOnly) {
         Settings {
             commonNumbers = Set.copyOf(commonNumbers);
+        }
+
+        /** 숫자형만 쓰기 꺼짐 (이슈 #131 이전 동작) */
+        Settings(
+                String model,
+                String issueReasoningEffort,
+                String generationReasoningEffort,
+                String reviewReasoningEffort,
+                Set<String> commonNumbers,
+                boolean rewriteEnabled) {
+            this(
+                    model,
+                    issueReasoningEffort,
+                    generationReasoningEffort,
+                    reviewReasoningEffort,
+                    commonNumbers,
+                    rewriteEnabled,
+                    false);
         }
 
         Settings(
@@ -180,6 +199,17 @@ final class SectionQuestionPipeline {
 
     SectionQuestionGeneration.Result generate(List<Block> selected, Duration requestTimeout, ResponsesUsage usage) {
         var plan = SectionQuestionGeneration.plan(selected, settings.commonNumbers());
+        if (settings.numericOnly()) {
+            // 숫자형만 쓸 때는 숫자 후보가 없는 구간(조건·예외 문장만 있는 구간)은 GPT 로 만들지 않는다 (이슈 #131)
+            plan = new SectionQuestionGeneration.Plan(plan.segments().stream()
+                    .map(s -> new SectionQuestionGeneration.Segment(
+                            s.blockTitle(),
+                            s.text(),
+                            s.candidates().stream()
+                                    .filter(SectionAnswerCandidates.Candidate::numeric)
+                                    .toList()))
+                    .toList());
+        }
         var generated = new SectionQuestionGeneration(
                         client, search, mapper, settings.model(), requestTimeout, settings.generationReasoningEffort())
                 .generate(plan, usage);
@@ -201,6 +231,10 @@ final class SectionQuestionPipeline {
         var dropped = new ArrayList<Drop>();
         var code = SectionQuestionReview.codeChecks(items, settings.commonNumbers());
         dropped.addAll(code.dropped());
+        if (settings.numericOnly()) {
+            code = SectionQuestionReview.numericOnly(code.kept());
+            dropped.addAll(code.dropped());
+        }
         var merged = SectionQuestionReview.merge(code.kept());
         dropped.addAll(merged.dropped());
         if (merged.kept().isEmpty()) {
