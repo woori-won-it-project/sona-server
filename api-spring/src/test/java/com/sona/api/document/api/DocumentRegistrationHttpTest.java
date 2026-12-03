@@ -3,6 +3,8 @@ package com.sona.api.document.api;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,14 +13,18 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sona.api.document.application.DocumentPdfParser;
+import com.sona.api.document.application.DocumentProductCheck;
 import com.sona.api.document.application.DocumentRegistrationService;
 import com.sona.api.document.application.DocumentRegistrationService.Registration;
 import com.sona.api.global.auth.AuthenticatedMockMvcTest;
+import com.sona.api.global.error.BusinessException;
+import com.sona.api.global.error.ErrorCode;
 import com.sona.api.review.domain.ReviewStatus;
 import com.sona.api.review.domain.ReviewStep;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.util.List;
+import java.util.Map;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
 import org.junit.jupiter.api.Test;
@@ -30,6 +36,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.mock.web.MockPart;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 @SpringBootTest
@@ -42,6 +49,9 @@ class DocumentRegistrationHttpTest extends AuthenticatedMockMvcTest {
 
     @MockitoBean
     DocumentRegistrationService registration;
+
+    @MockitoSpyBean
+    DocumentProductCheck productCheck;
 
     @Test
     void declaresBothRequiredPdfPartsInOpenApi() throws Exception {
@@ -69,6 +79,30 @@ class DocumentRegistrationHttpTest extends AuthenticatedMockMvcTest {
                 .andExpect(jsonPath("$.data.reviewId").value(15))
                 .andExpect(jsonPath("$.data.status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.data.currentStep").value("DOC_UPLOAD"));
+    }
+
+    @Test
+    void rejectsDifferentProductsWithProductNamesBeforeRegistration() throws Exception {
+        String message = "보험약관과 상품설명서가 같은 상품인지 확인해 주세요. 약관: 무배당엔젤 New독특한암치료보험(갱신형) / 설명서: 무배당우리WON하는암보험";
+        doThrow(new BusinessException(
+                        ErrorCode.DOCUMENT_PRODUCT_MISMATCH,
+                        message,
+                        Map.of(
+                                "termsProductName", "무배당엔젤 New독특한암치료보험(갱신형)",
+                                "guideProductName", "무배당우리WON하는암보험")))
+                .when(productCheck)
+                .check(isNull(), any(), any());
+
+        mvc.perform(withCsrf(multipart("/api/v1/reviews")
+                        .part(
+                                new MockPart("terms", "terms.pdf", pdf()),
+                                new MockPart("productGuide", "product-guide.pdf", pdf()))
+                        .cookie(accessCookie(7L))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("DOCUMENT_PRODUCT_MISMATCH"))
+                .andExpect(jsonPath("$.message").value(message))
+                .andExpect(jsonPath("$.details.guideProductName").value("무배당우리WON하는암보험"));
+        verifyNoInteractions(registration);
     }
 
     @Test

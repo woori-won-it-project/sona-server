@@ -22,7 +22,12 @@ public class BusinessException extends RuntimeException {
     }
 
     public BusinessException(ErrorCode errorCode, Map<String, Object> details) {
-        super(errorCode.getMessage());
+        this(errorCode, errorCode.getMessage(), details);
+    }
+
+    /** 기본 문구 대신 값을 넣은 문구를 보낼 때 (예: 상품명이 들어간 DOCUMENT_PRODUCT_MISMATCH) */
+    public BusinessException(ErrorCode errorCode, String message, Map<String, Object> details) {
+        super(message);
         this.errorCode = errorCode;
         this.details = details;
     }

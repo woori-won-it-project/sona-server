@@ -12,7 +12,9 @@ import com.sona.api.global.error.ErrorCode;
 import com.sona.api.review.application.ReviewFinder;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewStep;
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectProvider;
@@ -35,6 +37,7 @@ public class RevisedDocumentService {
     private final ReviewFinder reviewFinder;
     private final DocumentRepository documents;
     private final ExperimentRepository experiments;
+    private final DocumentProductCheck productCheck;
     private final TransactionTemplate transaction;
     private final String keyPrefix;
 
@@ -43,12 +46,14 @@ public class RevisedDocumentService {
             ReviewFinder reviewFinder,
             DocumentRepository documents,
             ExperimentRepository experiments,
+            DocumentProductCheck productCheck,
             PlatformTransactionManager transactionManager,
             @Value("${SONA_DOCUMENT_S3_PREFIX:}") String keyPrefix) {
         this.storages = storages;
         this.reviewFinder = reviewFinder;
         this.documents = documents;
         this.experiments = experiments;
+        this.productCheck = productCheck;
         this.transaction = new TransactionTemplate(transactionManager);
         this.keyPrefix = keyPrefix;
     }
@@ -61,6 +66,8 @@ public class RevisedDocumentService {
         long current = transaction.execute(status -> checkAndCurrentVersion(memberId, reviewId));
         // 글자를 뽑을 수 없는 PDF 는 올리기 전에 거른다 (재실험에서 실패하지 않게)
         GuidePdfText.pages(bytes);
+        // 수정본이 기존 약관과 같은 상품인지 확인한다 (이슈 #126)
+        productCheck.check(reviewId, () -> openTerms(storage, reviewId), () -> new ByteArrayInputStream(bytes));
 
         long version = current + 1;
         String key = keyPrefix + "review-documents/" + UUID.randomUUID() + "/product-guide-v" + version + ".pdf";
@@ -75,6 +82,14 @@ public class RevisedDocumentService {
             delete(storage, key);
             throw failure;
         }
+    }
+
+    private InputStream openTerms(DocumentStorage storage, Long reviewId) throws IOException {
+        String key = documents
+                .findTopByReviewIdAndDocumentTypeOrderByVersionDesc(reviewId, DocumentType.TERMS)
+                .map(Document::getS3Path)
+                .orElseThrow(() -> new IOException("검수에 약관이 없습니다"));
+        return storage.get(key).orElseThrow(() -> new IOException("저장소에 약관이 없습니다"));
     }
 
     private long checkAndCurrentVersion(Long memberId, Long reviewId) {

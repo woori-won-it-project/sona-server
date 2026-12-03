@@ -1,6 +1,7 @@
 package com.sona.api.document.api;
 
 import com.sona.api.document.application.DocumentPdfParser;
+import com.sona.api.document.application.DocumentProductCheck;
 import com.sona.api.document.application.DocumentRegistrationService;
 import com.sona.api.document.application.DocumentRegistrationService.Registration;
 import com.sona.api.global.auth.LoginMember;
@@ -31,6 +32,7 @@ public class DocumentRegistrationController {
 
     private final ObjectProvider<DocumentPdfParser> pdfParsers;
     private final ObjectProvider<DocumentRegistrationService> registrations;
+    private final DocumentProductCheck productCheck;
 
     @Operation(
             summary = "최초 문서 등록 및 검수 생성 (8)",
@@ -47,6 +49,8 @@ public class DocumentRegistrationController {
             @Parameter(hidden = true) @LoginMember Long memberId, HttpServletRequest request)
             throws IOException, ServletException {
         var parsed = configured(pdfParsers).parse(request.getParts());
+        // 다른 상품의 약관·설명서가 섞이면 저장하기 전에 막는다 (이슈 #126). 검수가 아직 없어 reviewId 는 null
+        productCheck.check(null, parsed.terms().source(), parsed.productGuide().source());
         return ApiResponse.of(configured(registrations).register(memberId, parsed.terms(), parsed.productGuide()));
     }
 
