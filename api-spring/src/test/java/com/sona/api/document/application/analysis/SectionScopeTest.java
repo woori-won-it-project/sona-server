@@ -70,6 +70,47 @@ class SectionScopeTest {
     }
 
     @Test
+    void 기호가_다른_특약_머리줄과_본문_번호_목록을_구분한다() {
+        // 보장보험·종신보험 모양 (이슈 #124): 특약 머리줄이 "■ 무배당…", 1장 안에 "2. 보험기간 …", 지급사유 장 안에 "3. 항암약물치료비"·"다. 다만, …"
+        var lines = new ArrayList<Line>();
+        add(lines, 2, "1. 상품의 특이사항 및 보험가입자격요건", "2. 보험기간, 보험료 납입기간, 가입나이", "3. 가입한도");
+        add(lines, 4, "2. 보험금 지급사유 및 지급제한사항", "가. 상품의 구성", "나. 보험금 지급사유");
+        add(lines, 5, "■ 무배당우리WON하는보장보험", "주계약 지급 내용", "3. 항암약물치료비", "다. 다만, 해당 연도의 계약해당일이 없는 경우");
+        add(lines, 6, "■ 무배당1-5종수술특약A(회당)(L1)", "수술 1회당 지급");
+        add(lines, 7, "- 무배당암진단특약A", "암 진단 시 지급");
+        add(lines, 8, "다. 보험금 지급제한 사유", "공통 지급제한");
+        add(lines, 9, "3. 보험료 산출기초", "적용이율");
+
+        assertThat(SectionBlocks.split(lines))
+                .extracting(Block::kind, Block::title)
+                .containsExactly(
+                        tuple(Kind.CHAPTER, "1. 상품의 특이사항 및 보험가입자격요건"),
+                        tuple(Kind.CHAPTER, "2. 보험금 지급사유 및 지급제한사항"),
+                        tuple(Kind.SUBSECTION, "가. 상품의 구성"),
+                        tuple(Kind.SUBSECTION, "나. 보험금 지급사유"),
+                        tuple(Kind.MAIN, "■ 무배당우리WON하는보장보험"),
+                        tuple(Kind.RIDER, "■ 무배당1-5종수술특약A(회당)(L1)"),
+                        tuple(Kind.RIDER, "- 무배당암진단특약A"),
+                        tuple(Kind.SUBSECTION, "다. 보험금 지급제한 사유"),
+                        tuple(Kind.CHAPTER, "3. 보험료 산출기초"));
+    }
+
+    @Test
+    void 장_구조가_없는_문서는_쪽_순서대로_한도까지_고른다() {
+        var lines = new ArrayList<Line>();
+        add(lines, 1, "상품설명서", "가".repeat(30));
+        add(lines, 2, "나".repeat(40));
+        add(lines, 3, "다".repeat(40));
+
+        var scope = SectionScope.judge(SectionBlocks.split(lines));
+        assertThat(scope.chars(Decision.ALWAYS)).isZero();
+
+        var pages = SectionSelection.byPage(lines, 80);
+        assertThat(pages).extracting(Block::title).containsExactly("1쪽", "2쪽");
+        assertThat(pages.getFirst().text()).startsWith("상품설명서");
+    }
+
+    @Test
     void 빼기와_항상_넣기와_특약_후보를_정한다() {
         var scope = SectionScope.judge(SectionBlocks.split(summary()));
 
