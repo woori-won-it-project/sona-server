@@ -67,6 +67,44 @@ class DocumentUploadValidatorTest {
         assertError(ErrorCode.INVALID_INPUT, terms(-1), guide(1));
     }
 
+    @ParameterizedTest
+    @CsvSource({
+        "보험약관.pdf, 통합약관_무배당우리WON하는암보험.pdf",
+        "상품요약서_암보험.pdf, 상품설명서_암보험.pdf",
+        "상품설명서.pdf, 상품요약서.pdf",
+    })
+    void 약관과_상품설명서가_바뀐_칸에_오면_거절한다(String termsName, String guideName) {
+        assertError(ErrorCode.DOCUMENT_SLOT_MISMATCH, file("terms", termsName, 1), file("productGuide", guideName, 1));
+    }
+
+    @ParameterizedTest
+    @CsvSource({
+        "통합약관_암보험.pdf, 상품요약서_암보험.pdf",
+        "약관.pdf, 상품설명서.pdf",
+        "terms.pdf, guide.pdf",
+        "상품설명서_약관포함.pdf, 상품설명서_약관포함.pdf",
+    })
+    void 맞는_칸이거나_판단할_수_없는_이름은_허용한다(String termsName, String guideName) {
+        var result = validator.validate(List.of(file("terms", termsName, 1), file("productGuide", guideName, 1)));
+        assertThat(result.terms().getSubmittedFileName()).isEqualTo(termsName);
+    }
+
+    @Test
+    void 자모가_나뉜_맥_파일명도_같은_규칙으로_본다() {
+        String nfdTerms = java.text.Normalizer.normalize("통합약관.pdf", java.text.Normalizer.Form.NFD);
+        assertError(ErrorCode.DOCUMENT_SLOT_MISMATCH, terms(1), file("productGuide", nfdTerms, 1));
+    }
+
+    @Test
+    void 수정본에_약관_파일이_오면_거절한다() {
+        assertThatThrownBy(() -> validator.validateRevised(List.of(file("files", "통합약관.pdf", 1))))
+                .isInstanceOfSatisfying(BusinessException.class, exception -> {
+                    assertThat(exception.getErrorCode()).isEqualTo(ErrorCode.DOCUMENT_SLOT_MISMATCH);
+                });
+        assertThat(validator.validateRevised(List.of(file("files", "상품요약서_V2.pdf", 1))))
+                .isNotNull();
+    }
+
     private void assertError(ErrorCode error, Part... parts) {
         assertThatThrownBy(() -> validator.validate(List.of(parts)))
                 .isInstanceOfSatisfying(BusinessException.class, exception -> {

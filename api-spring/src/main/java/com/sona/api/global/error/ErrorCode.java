@@ -34,6 +34,7 @@ public enum ErrorCode {
     INVALID_FILE_TYPE(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "PDF 파일만 올릴 수 있습니다."),
     ONLY_PRODUCT_GUIDE_ALLOWED(HttpStatus.CONFLICT, "첫 실험 이후에는 상품설명서만 다시 올릴 수 있습니다."),
     REQUIRED_DOCUMENT_MISSING(HttpStatus.CONFLICT, "보험약관과 상품설명서를 모두 올려 주세요."),
+    DOCUMENT_SLOT_MISMATCH(HttpStatus.BAD_REQUEST, "보험약관 칸에는 약관을, 상품설명서 칸에는 상품설명서·상품요약서를 올려 주세요."),
 
     // 질문 · 기준답안
     INVALID_QUESTION_STATUS(HttpStatus.CONFLICT, "선택된 질문만 기준답안을 수정할 수 있습니다."),
