@@ -139,6 +139,43 @@ class PersonaReaderTest {
     }
 
     @Test
+    void 재실험에서_고친_문장을_읽던_사람은_계속_읽는다() {
+        // 괄호 속 예외 문장을 본문으로 꺼내고 앞 문장을 다듬었다: 고친 문장은 원래 문장의 제비를 물려받아,
+        // 첫 실험에서 읽은 사람은 재실험에서도 읽고(확률이 낮아지지 않음) 읽는 사람 수는 늘거나 같다
+        String revised =
+                GUIDE.replace("다만 가입 후 1년이 지나기 전에", "가입 후 1년이 지나기 전에는").replace("암 주요치료비는 연간 1회", "암 주요치료비는 1년에 1회");
+        var unit = new ContentUnit("q1", List.of("50%"));
+        int before = 0;
+        int after = 0;
+        for (long seed = 1; seed <= 200; seed++) {
+            var p = new PersonaProfile(
+                    seed, FinancialLiteracy.LOW, 0.3, Disposition.OPTIMISTIC, AgeGroup.SIXTIES.memoryFactor(), 0.0);
+            boolean was = PersonaReader.read(p, GUIDE, List.of(unit), List.of())
+                    .seenUnits()
+                    .contains("q1");
+            boolean now = PersonaReader.read(p, revised, List.of(unit), List.of(), GUIDE.length(), GUIDE)
+                    .seenUnits()
+                    .contains("q1");
+            if (was) {
+                assertThat(now).as("seed %d", seed).isTrue();
+            }
+            before += was ? 1 : 0;
+            after += now ? 1 : 0;
+        }
+        assertThat(after).isGreaterThanOrEqualTo(before);
+    }
+
+    @Test
+    void 재실험이라도_설명서가_그대로면_첫_실험과_똑같이_읽는다() {
+        var unit = new ContentUnit("q1", List.of("50%"));
+        for (long seed = 1; seed <= 20; seed++) {
+            var p = new PersonaProfile(seed, FinancialLiteracy.MEDIUM, 0.5, Disposition.CAUTIOUS);
+            assertThat(PersonaReader.read(p, GUIDE, List.of(unit), TERMS, GUIDE.length(), GUIDE))
+                    .isEqualTo(PersonaReader.read(p, GUIDE, List.of(unit), TERMS));
+        }
+    }
+
+    @Test
     void 메모는_상_4구간_중_3구간_하는_한번에_적는다() {
         assertThat(PersonaReader.memoChunks(FinancialLiteracy.HIGH)).isEqualTo(4);
         assertThat(PersonaReader.memoChunks(FinancialLiteracy.MEDIUM)).isEqualTo(3);

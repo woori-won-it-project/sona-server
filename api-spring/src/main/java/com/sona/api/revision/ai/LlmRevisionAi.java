@@ -31,7 +31,7 @@ public class LlmRevisionAi implements RevisionAi {
                                 "warning",
                                 in.warningAllowed()
                                         ? "이 문항은 경고 줄을 한 줄 써도 됩니다."
-                                        : "이 문항에는 경고 줄('⚠️')을 쓰지 마세요. 문서 전체에서 경고 줄은 가장 많이 틀린 3곳에만 씁니다."),
+                                        : "이 문항에는 경고 줄('⚠️')을 쓰지 마세요. 문서 전체에서 경고 줄은 가장 많이 틀린 1곳에만 씁니다."),
                         Map.entry("before", in.before()),
                         Map.entry("original", in.original()),
                         Map.entry("after", in.after()),

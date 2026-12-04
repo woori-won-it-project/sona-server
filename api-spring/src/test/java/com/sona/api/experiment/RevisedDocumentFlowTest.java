@@ -111,6 +111,15 @@ class RevisedDocumentFlowTest {
         assertThat(saved).extracting(Clause::getStartPage).containsExactly(2, 3, 4);
         assertThat(saved.get(0).getContent()).startsWith("Page 2 revised");
 
+        // 재실험은 첫 실험 용어 목록을 그대로 쓰고, 두 실험 모두 구간 메모를 남긴다 (바뀌지 않은 구간은 다시 쓰려고)
+        String sql = "SELECT hard_terms FROM experiments WHERE id = ?";
+        assertThat(jdbc.queryForObject(sql, String.class, rerun))
+                .isNotNull()
+                .isEqualTo(jdbc.queryForObject(sql, String.class, first));
+        String parts = "SELECT COUNT(*) FROM reading_memo_parts WHERE experiment_id = ?";
+        assertThat(jdbc.queryForObject(parts, Integer.class, first)).isPositive();
+        assertThat(jdbc.queryForObject(parts, Integer.class, rerun)).isPositive();
+
         // 13 전후 비교: V1 → V2 응답 분포와 문항별 오답률
         String compare =
                 "/api/v1/reviews/3/experiments/compare?baselineExperimentId=" + first + "&targetExperimentId=" + rerun;

@@ -143,6 +143,7 @@ CREATE TABLE experiments (
     parent_experiment_id  BIGINT       REFERENCES experiments(id) ON DELETE CASCADE,  -- null 이면 첫 실험
     round_number          INT          NOT NULL DEFAULT 1,
     status                VARCHAR(30)  NOT NULL DEFAULT 'RUNNING' CHECK (status IN ('RUNNING','COMPLETED','FAILED')),
+    hard_terms            TEXT,        -- db/migration V202612041500
     created_at            TIMESTAMP    NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_experiments_review ON experiments (review_id, status);
@@ -185,6 +186,20 @@ CREATE TABLE reading_memos (
     masked_terms        TEXT,
     created_at         TIMESTAMP    NOT NULL DEFAULT now(),
     UNIQUE (experiment_id, review_persona_id)
+);
+
+-- db/migration V202612041500: 구간 메모 (재실험에서 같은 글을 읽은 구간은 다시 쓴다)
+CREATE TABLE reading_memo_parts (
+    id                 BIGSERIAL PRIMARY KEY,
+    experiment_id      BIGINT       NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
+    review_persona_id  BIGINT       NOT NULL REFERENCES review_personas(id) ON DELETE CASCADE,
+    part_index         INT          NOT NULL,
+    seen_text          TEXT         NOT NULL,
+    memo_budget        INT          NOT NULL,
+    memo_lines         TEXT         NOT NULL,
+    first_impression   TEXT,
+    created_at         TIMESTAMP    NOT NULL DEFAULT now(),
+    UNIQUE (experiment_id, review_persona_id, part_index)
 );
 
 CREATE TABLE revision_suggestions (

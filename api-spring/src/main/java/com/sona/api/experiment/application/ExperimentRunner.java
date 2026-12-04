@@ -1,6 +1,9 @@
 package com.sona.api.experiment.application;
 
 import com.sona.api.experiment.application.ExperimentSteps.GradedAnswer;
+import com.sona.api.experiment.application.ExperimentSteps.PartMemo;
+import com.sona.api.experiment.application.ExperimentSteps.PriorAnswer;
+import com.sona.api.experiment.application.ExperimentSteps.Reusable;
 import com.sona.api.experiment.application.RunPlan.PersonaSlot;
 import com.sona.api.experiment.application.RunPlan.QuestionSnapshot;
 import com.sona.api.persona.ai.PersonaAi;
@@ -111,7 +114,10 @@ public class ExperimentRunner {
                             guideSentences))
                     .filter(u -> !u.phrases().isEmpty())
                     .toList();
-            List<String> hardTerms = ai.extractHardTerms(plan.guideText());
+            // 재실험은 첫 실험 용어 목록을 그대로 쓴다: AI 가 매번 다르게 뽑으면 가려지는 단어가 달라져 점수가 흔들린다
+            List<String> rootTerms = steps.hardTermsOf(plan.rootExperimentId());
+            List<String> hardTerms = rootTerms != null ? rootTerms : ai.extractHardTerms(plan.guideText());
+            steps.recordHardTerms(plan.experimentId(), hardTerms);
             String agentTalk = plan.needsAgentTalk() ? ai.agentTalk(plan.guideText()) : null;
 
             List<CompletableFuture<Void>> jobs = plan.personas().stream()
@@ -162,19 +168,36 @@ public class ExperimentRunner {
             List<QuestionWithOptions> views,
             Map<Long, List<Grader.Option>> options) {
         String text = slot.infoPath() == InfoPath.GUIDE ? plan.guideText() : agentTalk;
-        ReadResult read = PersonaReader.read(slot.profile(), text, units, hardTerms, plan.memoDocChars());
+        // 재실험이면 첫 실험 설명서와 맞대어 읽는다: 고친 문장도 같은 사람은 같은 제비로 읽는다 (설계사 말은 매번 새로 만들어 제외)
+        String baseline = slot.infoPath() == InfoPath.GUIDE ? plan.baselineText() : null;
+        ReadResult read = PersonaReader.read(slot.profile(), text, units, hardTerms, plan.memoDocChars(), baseline);
+
+        // 재실험: 첫 실험에서 같은 글을 같은 한도로 읽은 구간 메모와, 메모가 같을 때의 답을 그대로 다시 쓴다
+        Reusable prior = slot.infoPath() == InfoPath.GUIDE
+                ? steps.reusableOf(plan.rootExperimentId(), slot.reviewPersonaId())
+                : Reusable.NONE;
 
         // 구간 나눠 메모 (상 4 · 중 3 · 하 1): 구간마다 한도/구간 수만큼 적고 이어 붙인다
         List<String> parts = PersonaReader.splitForMemo(
                 read.seenText(), PersonaReader.memoChunks(slot.profile().literacy()));
         int subBudget = read.memoBudget() / Math.max(1, parts.size());
         List<String> written = new ArrayList<>();
+        List<PartMemo> partMemos = new ArrayList<>();
         String firstImpression = null;
+        int reusedParts = 0;
         for (String part : parts) {
-            String card = PersonaCard.withWarnClause(
-                    slot.readingCard(), slot.profile().literacy(), part);
-            Memo memo = ai.writeMemo(card, slot.infoPath().label(), part, subBudget);
-            written.addAll(PersonaReader.cutMemo(memo.lines() == null ? List.of() : memo.lines(), subBudget));
+            PartMemo memo = prior.part(part, subBudget).orElse(null);
+            if (memo == null) {
+                String card = PersonaCard.withWarnClause(
+                        slot.readingCard(), slot.profile().literacy(), part);
+                Memo fresh = ai.writeMemo(card, slot.infoPath().label(), part, subBudget);
+                memo = new PartMemo(
+                        part, subBudget, fresh.lines() == null ? List.of() : fresh.lines(), fresh.firstImpression());
+            } else {
+                reusedParts++;
+            }
+            partMemos.add(memo);
+            written.addAll(PersonaReader.cutMemo(memo.lines(), subBudget));
             if (firstImpression == null) {
                 firstImpression = memo.firstImpression();
             }
@@ -185,8 +208,17 @@ public class ExperimentRunner {
                 : lines.stream().map(l -> "- " + l).collect(Collectors.joining("\n"));
 
         Map<Long, PersonaAnswer> answers = new HashMap<>();
-        for (PersonaAnswer a : ai.answer(slot.card(), memoText, views)) {
-            answers.putIfAbsent(a.questionId(), a);
+        boolean reusedAnswers = memoText.equals(prior.memo())
+                && views.stream().allMatch(q -> prior.answers().containsKey(q.questionId()));
+        if (reusedAnswers) {
+            for (QuestionWithOptions q : views) {
+                PriorAnswer a = prior.answers().get(q.questionId());
+                answers.put(q.questionId(), new PersonaAnswer(q.questionId(), a.option(), a.reason()));
+            }
+        } else {
+            for (PersonaAnswer a : ai.answer(slot.card(), memoText, views)) {
+                answers.putIfAbsent(a.questionId(), a);
+            }
         }
         Set<String> unitKeys = units.stream().map(ContentUnit::key).collect(Collectors.toSet());
         List<GradedAnswer> graded = new ArrayList<>();
@@ -200,15 +232,19 @@ public class ExperimentRunner {
             graded.add(new GradedAnswer(
                     q.questionId(), choice, reason, Grader.grade(options.get(q.questionId()), choice), evidenceSeen));
         }
-        steps.saveResult(plan.experimentId(), slot.reviewPersonaId(), memoText, firstImpression, read, graded);
+        steps.saveResult(
+                plan.experimentId(), slot.reviewPersonaId(), memoText, firstImpression, read, graded, partMemos);
         log.info(
-                "페르소나 완료 experimentId={} reviewPersonaId={} 읽은문장={}/{} 놓친내용={} 잘린문장={} 가린용어={}",
+                "페르소나 완료 experimentId={} reviewPersonaId={} 읽은문장={}/{} 놓친내용={} 잘린문장={} 가린용어={} 다시쓴구간={}/{} 다시쓴답={}",
                 plan.experimentId(),
                 slot.reviewPersonaId(),
                 read.readCount(),
                 read.totalSentences(),
                 read.missedUnits().size(),
                 read.cutSentences(),
-                read.maskedTerms().size());
+                read.maskedTerms().size(),
+                reusedParts,
+                parts.size(),
+                reusedAnswers);
     }
 }

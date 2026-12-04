@@ -13,6 +13,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
+import java.util.List;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -47,6 +48,10 @@ public class Experiment extends BaseCreatedEntity {
     @Column(nullable = false, length = 30)
     private ExperimentStatus status = ExperimentStatus.RUNNING;
 
+    /** □□ 로 가릴 어려운 용어 목록 (줄바꿈 구분). 재실험은 첫 실험 목록을 그대로 쓴다. 이 칸이 생기기 전 실험은 null */
+    @Column(name = "hard_terms", columnDefinition = "TEXT")
+    private String hardTerms;
+
     @Builder
     private Experiment(Review review, Experiment parentExperiment, Integer roundNumber) {
         this.review = review;
@@ -56,6 +61,15 @@ public class Experiment extends BaseCreatedEntity {
 
     public boolean isInitial() {
         return parentExperiment == null;
+    }
+
+    public void recordHardTerms(List<String> terms) {
+        this.hardTerms = String.join("\n", terms);
+    }
+
+    /** 저장된 어려운 용어 목록. 없으면 null */
+    public List<String> hardTermList() {
+        return hardTerms == null ? null : hardTerms.isBlank() ? List.of() : List.of(hardTerms.split("\n"));
     }
 
     public void complete() {

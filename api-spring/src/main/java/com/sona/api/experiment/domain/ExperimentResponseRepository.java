@@ -11,6 +11,8 @@ public interface ExperimentResponseRepository extends JpaRepository<ExperimentRe
 
     List<ExperimentResponse> findByExperimentIdIn(List<Long> experimentIds);
 
+    List<ExperimentResponse> findByExperimentIdAndReviewPersonaId(Long experimentId, Long reviewPersonaId);
+
     void deleteByExperimentId(Long experimentId);
 
     long countByExperimentId(Long experimentId);

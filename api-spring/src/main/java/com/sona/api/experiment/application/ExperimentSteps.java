@@ -10,6 +10,8 @@ import com.sona.api.experiment.domain.ExperimentResponseRepository;
 import com.sona.api.experiment.domain.ExperimentStatus;
 import com.sona.api.experiment.domain.GradingResult;
 import com.sona.api.experiment.domain.ReadingMemo;
+import com.sona.api.experiment.domain.ReadingMemoPart;
+import com.sona.api.experiment.domain.ReadingMemoPartRepository;
 import com.sona.api.experiment.domain.ReadingMemoRepository;
 import com.sona.api.persona.ai.PersonaAi.GeneratedOptions;
 import com.sona.api.persona.application.PersonaCard;
@@ -28,9 +30,11 @@ import com.sona.api.review.domain.ReviewStep;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -48,6 +52,7 @@ public class ExperimentSteps {
     private final ExperimentRepository experimentRepository;
     private final ExperimentResponseRepository experimentResponseRepository;
     private final ReadingMemoRepository readingMemoRepository;
+    private final ReadingMemoPartRepository readingMemoPartRepository;
     private final ReviewPersonaRepository reviewPersonaRepository;
     private final QuestionRepository questionRepository;
     private final QuestionOptionRepository questionOptionRepository;
@@ -73,9 +78,8 @@ public class ExperimentSteps {
         while (first.getParentExperiment() != null) {
             first = first.getParentExperiment();
         }
-        int memoDocChars = first == experiment
-                ? guideText.length()
-                : guideText(guideOf(first.getId())).length();
+        String baselineText = first == experiment ? null : guideText(guideOf(first.getId()));
+        int memoDocChars = baselineText == null ? guideText.length() : baselineText.length();
 
         List<ReviewPersona> selected = reviewPersonaRepository.findWithPersonaByReviewId(reviewId);
         Map<FinancialLiteracy, Double> finMean = finScoreMean(selected);
@@ -91,7 +95,15 @@ public class ExperimentSteps {
                         q.getReferenceAnswerReason()))
                 .toList();
         return new RunPlan(
-                experimentId, experiment.isInitial(), guide.getId(), guideText, memoDocChars, personas, questions);
+                experimentId,
+                experiment.isInitial(),
+                guide.getId(),
+                guideText,
+                memoDocChars,
+                baselineText,
+                first == experiment ? null : first.getId(),
+                personas,
+                questions);
     }
 
     private String guideText(Document guide) {
@@ -194,6 +206,63 @@ public class ExperimentSteps {
         return out;
     }
 
+    /** 메모 한 구간: 읽은 글, 메모 한도, AI 가 쓴 줄(자르기 전), 첫인상 */
+    public record PartMemo(String seenText, int budget, List<String> lines, String firstImpression) {}
+
+    /** 첫 실험에서 이 사람이 쓴 것: 구간 메모, 합친 메모, 질문별 답(보기·이유). 다시 쓸 게 없으면 비어 있다 */
+    public record Reusable(List<PartMemo> parts, String memo, Map<Long, PriorAnswer> answers) {
+        public static final Reusable NONE = new Reusable(List.of(), null, Map.of());
+
+        /** 같은 글을 같은 한도로 읽은 구간 메모 */
+        public Optional<PartMemo> part(String seenText, int budget) {
+            return parts.stream()
+                    .filter(p -> p.budget() == budget && p.seenText().equals(seenText))
+                    .findFirst();
+        }
+    }
+
+    public record PriorAnswer(String option, String reason) {}
+
+    /** 재실험: 첫 실험의 용어 목록. 첫 실험이거나 이 칸이 생기기 전 실험이면 null */
+    @Transactional(readOnly = true)
+    public List<String> hardTermsOf(Long rootExperimentId) {
+        return rootExperimentId == null
+                ? null
+                : experimentRepository
+                        .findById(rootExperimentId)
+                        .map(Experiment::hardTermList)
+                        .orElse(null);
+    }
+
+    @Transactional
+    public void recordHardTerms(long experimentId, List<String> terms) {
+        experimentRepository.findById(experimentId).orElseThrow().recordHardTerms(terms);
+    }
+
+    /** 재실험: 첫 실험에서 이 사람이 남긴 구간 메모·메모·답 */
+    @Transactional(readOnly = true)
+    public Reusable reusableOf(Long rootExperimentId, long reviewPersonaId) {
+        if (rootExperimentId == null) {
+            return Reusable.NONE;
+        }
+        List<PartMemo> parts =
+                readingMemoPartRepository
+                        .findByExperimentIdAndReviewPersonaId(rootExperimentId, reviewPersonaId)
+                        .stream()
+                        .map(p -> new PartMemo(p.getSeenText(), p.getMemoBudget(), p.lines(), p.getFirstImpression()))
+                        .toList();
+        String memo = readingMemoRepository
+                .findByExperimentIdAndReviewPersonaId(rootExperimentId, reviewPersonaId)
+                .map(ReadingMemo::getMemo)
+                .orElse(null);
+        Map<Long, PriorAnswer> answers = new HashMap<>();
+        for (ExperimentResponse r :
+                experimentResponseRepository.findByExperimentIdAndReviewPersonaId(rootExperimentId, reviewPersonaId)) {
+            answers.put(r.getQuestion().getId(), new PriorAnswer(r.getSelectedOption(), r.getResponseReason()));
+        }
+        return new Reusable(parts, memo, answers);
+    }
+
     @Transactional
     public void saveResult(
             long experimentId,
@@ -202,6 +271,18 @@ public class ExperimentSteps {
             String firstImpression,
             ReadResult read,
             List<GradedAnswer> answers) {
+        saveResult(experimentId, reviewPersonaId, memo, firstImpression, read, answers, List.of());
+    }
+
+    @Transactional
+    public void saveResult(
+            long experimentId,
+            long reviewPersonaId,
+            String memo,
+            String firstImpression,
+            ReadResult read,
+            List<GradedAnswer> answers,
+            List<PartMemo> parts) {
         Experiment experiment = experimentRepository.getReferenceById(experimentId);
         ReviewPersona reviewPersona = reviewPersonaRepository.getReferenceById(reviewPersonaId);
         Document guide = guideOf(experimentId);
@@ -216,6 +297,18 @@ public class ExperimentSteps {
                 .missedQuestionIds(String.join(",", read.missedUnits()))
                 .maskedTerms(String.join("\n", read.maskedTerms()))
                 .build());
+        for (int i = 0; i < parts.size(); i++) {
+            PartMemo part = parts.get(i);
+            readingMemoPartRepository.save(ReadingMemoPart.builder()
+                    .experiment(experiment)
+                    .reviewPersona(reviewPersona)
+                    .partIndex(i)
+                    .seenText(part.seenText())
+                    .memoBudget(part.budget())
+                    .lines(part.lines())
+                    .firstImpression(part.firstImpression())
+                    .build());
+        }
         for (GradedAnswer a : answers) {
             experimentResponseRepository.save(ExperimentResponse.builder()
                     .experiment(experiment)
@@ -250,6 +343,7 @@ public class ExperimentSteps {
         }
         experimentResponseRepository.deleteByExperimentId(experimentId);
         readingMemoRepository.deleteByExperimentId(experimentId);
+        readingMemoPartRepository.deleteByExperimentId(experimentId);
         return true;
     }
 
@@ -278,6 +372,7 @@ public class ExperimentSteps {
         Experiment experiment = experimentRepository.findById(experimentId).orElseThrow();
         experimentResponseRepository.deleteByExperimentId(experimentId);
         readingMemoRepository.deleteByExperimentId(experimentId);
+        readingMemoPartRepository.deleteByExperimentId(experimentId);
         experiment.fail();
         experiment.getReview().moveTo(experiment.isInitial() ? ReviewStep.PERSONA_SELECT : ReviewStep.REUPLOAD);
     }
