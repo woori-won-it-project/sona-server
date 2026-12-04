@@ -74,6 +74,8 @@ sona:
     product-check:
       mode: block
   experiment:
+    # 발표용 합성 응답. 첫 실험에서 선택한 모드를 재실험에도 적용한다.
+    demo-recall: ${SONA_EXPERIMENT_DEMO_RECALL:false}
     # 페르소나 GPT 를 동시에 부르는 수 (이슈 #136). 실험이 여러 개면 실험마다 돌아가며 나눠 쓴다. 운영은 Parameter Store
     # /sona/prd/sona.experiment.persona-concurrency 로 바꾼다
     persona-concurrency: 4

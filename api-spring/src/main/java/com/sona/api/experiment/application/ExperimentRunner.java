@@ -47,6 +47,9 @@ import org.springframework.stereotype.Component;
 @Component
 public class ExperimentRunner {
 
+    @org.springframework.beans.factory.annotation.Value("${sona.experiment.demo-recall:false}")
+    private boolean demoRecall;
+
     private final ExperimentSteps steps;
     private final PersonaAi ai;
     private final FairPersonaExecutor personaExecutor;
@@ -96,6 +99,21 @@ public class ExperimentRunner {
             prepareOptions(plan, questionIds);
             Map<Long, List<Grader.Option>> options = steps.loadOptions(questionIds);
             Map<Long, List<String>> keyPhrases = steps.loadKeyPhrases(questionIds);
+
+            boolean demo = plan.initial() ? demoRecall : steps.rootUsedDemoRecall(plan.rootExperimentId());
+            if (demo) {
+                var panel = DemoRecallPanel.simulate(plan, options, keyPhrases);
+                panel.forEach((personaId, result) -> steps.saveResult(
+                        experimentId,
+                        personaId,
+                        result.memo(),
+                        DemoRecallPanel.LABEL,
+                        result.reading(plan.questions().size()),
+                        result.answers));
+                steps.complete(experimentId);
+                succeeded.record(Duration.ofNanos(System.nanoTime() - startedAt));
+                return;
+            }
 
             List<QuestionWithOptions> views = plan.questions().stream()
                     .map(q -> new QuestionWithOptions(
