@@ -21,6 +21,7 @@ public class AuthService {
     private static final PasswordEncoder PASSWORD_ENCODER = PasswordEncoderFactories.createDelegatingPasswordEncoder();
 
     private final MemberRepository memberRepository;
+    private final ProfileImageUrls profileImageUrls;
 
     public MemberInfo authenticate(String employeeNumber, String password) {
         // 사번이 없을 때와 비밀번호가 틀렸을 때 같은 에러: 어느 쪽이 틀렸는지 알려 주지 않는다
@@ -35,6 +36,9 @@ public class AuthService {
     public CurrentMemberResponse.CurrentMember findCurrentMember(Long memberId) {
         Member member =
                 memberRepository.findById(memberId).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
-        return new CurrentMemberResponse.CurrentMember(member.getName(), member.getEmployeeNumber());
+        return new CurrentMemberResponse.CurrentMember(
+                member.getName(),
+                member.getEmployeeNumber(),
+                profileImageUrls.find(member.getProfileImageKey()).orElse(null));
     }
 }

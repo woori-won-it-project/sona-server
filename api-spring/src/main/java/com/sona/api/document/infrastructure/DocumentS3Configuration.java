@@ -12,6 +12,7 @@ import org.springframework.core.env.Profiles;
 import software.amazon.awssdk.auth.credentials.ProfileCredentialsProvider;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 @Configuration(proxyBeanMethods = false)
 @Profile("!mock & !test")
@@ -29,17 +30,21 @@ class DocumentS3Configuration {
                         .apiCallAttemptTimeout(Duration.ofSeconds(55))
                         // Put 응답이 유실된 뒤 SDK 재시도의 412를 다른 요청 객체와 혼동하지 않는다.
                         .retryStrategy(retry -> retry.maxAttempts(1)));
+        // 프로필 이미지 서명 URL 도 문서 S3 와 같은 리전·자격증명(같은 IAM 권한)으로 서명한다
+        var presigner = S3Presigner.builder().region(Region.of(region));
         if (environment.acceptsProfiles(Profiles.of("local & !prod")) && !localProfile.isBlank()) {
             var credentials = ProfileCredentialsProvider.create(localProfile);
             try {
                 return new DocumentS3Connection(
-                        builder.credentialsProvider(credentials).build(), credentials);
+                        builder.credentialsProvider(credentials).build(),
+                        presigner.credentialsProvider(credentials).build(),
+                        credentials);
             } catch (RuntimeException failure) {
                 credentials.close();
                 throw failure;
             }
         }
-        return new DocumentS3Connection(builder.build(), null);
+        return new DocumentS3Connection(builder.build(), presigner.build(), null);
     }
 
     @Bean
@@ -47,17 +52,22 @@ class DocumentS3Configuration {
             DocumentS3Connection connection,
             @Value("${SONA_DOCUMENT_S3_BUCKET}") String bucket,
             @Value("${SONA_DOCUMENT_S3_PREFIX}") String prefix) {
-        return new S3DocumentStorage(connection.client(), bucket, prefix);
+        return new S3DocumentStorage(connection.client(), connection.presigner(), bucket, prefix);
     }
 
-    record DocumentS3Connection(S3Client client, ProfileCredentialsProvider credentials) implements AutoCloseable {
+    record DocumentS3Connection(S3Client client, S3Presigner presigner, ProfileCredentialsProvider credentials)
+            implements AutoCloseable {
         @Override
         public void close() {
             try {
                 client.close();
             } finally {
-                if (credentials != null) {
-                    credentials.close();
+                try {
+                    presigner.close();
+                } finally {
+                    if (credentials != null) {
+                        credentials.close();
+                    }
                 }
             }
         }

@@ -2,6 +2,7 @@ package com.sona.api.document.application;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.URI;
 import java.time.Duration;
 import java.util.Objects;
 import java.util.Optional;
@@ -28,6 +29,14 @@ public interface DocumentStorage {
     /** 원격 저장소 구현은 재시도를 포함한 메타데이터 요청 전체에 시간 상한을 적용한다. */
     default Optional<Metadata> head(String key, Duration timeout) throws StorageException {
         return head(key);
+    }
+
+    /**
+     * 키의 객체를 유효 시간 동안 내려받을 수 있는 서명 URL 을 만든다. 저장소 호출 없이 서명만 하므로 객체가 없어도 URL 은 나온다.
+     * 서명 URL 을 만들 수 없는 저장소는 빈 Optional 을 반환한다.
+     */
+    default Optional<URI> presignGet(String key, Duration validFor) throws StorageException {
+        return Optional.empty();
     }
 
     /** 정상 반환하면 키로 객체를 더 이상 조회할 수 없다. 이미 없는 키도 정상 처리한다. */

@@ -11,7 +11,8 @@ CREATE TABLE members (
     employee_number  VARCHAR(30)  NOT NULL UNIQUE,
     name             VARCHAR(50)  NOT NULL,
     password_hash    VARCHAR(255) NOT NULL,       -- {bcrypt}... 처럼 해시 종류가 앞에 붙은 값
-    created_at       TIMESTAMP    NOT NULL DEFAULT now()
+    created_at       TIMESTAMP    NOT NULL DEFAULT now(),
+    profile_image_key VARCHAR(255)                -- 문서 저장소 접두사 아래 상대 경로 (예: profiles/profile-01.png)
 );
 
 CREATE TABLE reviews (

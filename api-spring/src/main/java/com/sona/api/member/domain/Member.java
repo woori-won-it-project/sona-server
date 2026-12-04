@@ -33,6 +33,10 @@ public class Member extends BaseCreatedEntity {
     @Column(name = "password_hash", nullable = false)
     private String passwordHash;
 
+    /** 문서 저장소 접두사 아래 상대 경로. 예: profiles/profile-01.png. 없으면 화면이 기본 이미지를 쓴다 */
+    @Column(name = "profile_image_key")
+    private String profileImageKey;
+
     @Builder
     private Member(String employeeNumber, String name, String passwordHash) {
         this.employeeNumber = employeeNumber;

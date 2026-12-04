@@ -54,7 +54,9 @@ public class AuthController {
         return ApiResponse.of(new LoginResponse(member));
     }
 
-    @Operation(summary = "로그인 회원 정보 조회", description = "Access 쿠키로 인증한 회원의 이름과 사번을 반환합니다. 응답은 캐시하지 않습니다.")
+    @Operation(
+            summary = "로그인 회원 정보 조회",
+            description = "Access 쿠키로 인증한 회원의 이름·사번·프로필 이미지 URL(1시간 유효, 없으면 null)을 반환합니다. 응답은 캐시하지 않습니다.")
     @GetMapping("/me")
     public ResponseEntity<ApiResponse<CurrentMemberResponse>> me(@LoginMember Long memberId) {
         return ResponseEntity.ok()
