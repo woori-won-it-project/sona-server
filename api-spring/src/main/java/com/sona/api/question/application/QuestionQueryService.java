@@ -15,6 +15,7 @@ import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.question.domain.QuestionSourceType;
 import com.sona.api.question.domain.QuestionStatus;
 import com.sona.api.review.application.ReviewFinder;
+import java.sql.Date;
 import java.time.LocalDateTime;
 import java.util.Comparator;
 import java.util.List;
@@ -122,16 +123,25 @@ public class QuestionQueryService {
             return Map.of();
         }
         return jdbc.query("""
-                select c.id, d.id as case_id, d.title, d.source_url
+                select c.id, d.id as case_id, d.title, d.source_url, d.doc_kind, d.source_key, d.registered_at
                 from case_chunk c join dispute_case d on d.id = c.dispute_case_id
                 where c.id in (:ids)
                 """, Map.of("ids", ids), result -> {
             Map<Long, CaseSource> sources = new java.util.HashMap<>();
             while (result.next()) {
+                Date registeredAt = result.getDate("registered_at");
                 sources.put(
                         result.getLong("id"),
                         new CaseSource(
-                                result.getLong("case_id"), result.getString("title"), result.getString("source_url")));
+                                result.getLong("case_id"),
+                                result.getString("title"),
+                                result.getString("source_url"),
+                                result.getString("doc_kind"),
+                                result.getString("source_key"),
+                                // 게시일만 쓴다 (meta 의 decision_date 는 비어 있는 문서가 있다). yyyy-MM-dd
+                                registeredAt == null
+                                        ? null
+                                        : registeredAt.toLocalDate().toString()));
             }
             return sources;
         });
@@ -183,7 +193,11 @@ public class QuestionQueryService {
             Long caseChunkId,
             Long disputeCaseId,
             String caseTitle,
-            String sourceUrl) {
+            String sourceUrl,
+            // 분쟁 자료 출처: CASE / DECISION / STANDARD, 금감원 게시물 번호, 게시일(yyyy-MM-dd). 원문 chunk 가 없으면 모두 null
+            String docKind,
+            String sourceKey,
+            String registeredAt) {
         private static Evidence from(
                 QuestionEvidence row,
                 Map<Long, CaseSource> sources,
@@ -212,9 +226,13 @@ public class QuestionQueryService {
                     chunkId,
                     source == null ? null : source.id(),
                     source == null ? null : source.title(),
-                    source == null ? null : source.url());
+                    source == null ? null : source.url(),
+                    source == null ? null : source.docKind(),
+                    source == null ? null : source.sourceKey(),
+                    source == null ? null : source.registeredAt());
         }
     }
 
-    private record CaseSource(Long id, String title, String url) {}
+    private record CaseSource(
+            Long id, String title, String url, String docKind, String sourceKey, String registeredAt) {}
 }
