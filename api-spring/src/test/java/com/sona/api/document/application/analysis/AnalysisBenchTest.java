@@ -96,9 +96,8 @@ class AnalysisBenchTest {
         assertThat(row[header.indexOf("pipeline")]).isEqualTo("section");
         assertThat(row[header.indexOf("started_at_kst")]).matches("\\d{4}-\\d\\d-\\d\\d \\d\\d:\\d\\d:\\d\\d");
         assertThat(row[header.indexOf("finished_at_kst")]).isNotBlank();
-        // 테스트 PDF 에는 특약 블록이 없어 문항이 남지 않는다: 앱과 같은 단계에서 같은 이유로 실패하고 약관 분석은 하지 않는다
-        assertThat(row[header.indexOf("success")]).isEqualTo("false");
-        assertThat(row[header.indexOf("error_reason")]).isEqualTo("NO_VERIFIED_QUESTIONS");
+        assertThat(row[header.indexOf("success")]).isEqualTo("true");
+        assertThat(row[header.indexOf("error_reason")]).isEmpty();
         assertThat(row[header.indexOf("section_scope_ms")]).isNotBlank();
         assertThat(row[header.indexOf("product_analysis_ms")]).isBlank();
         assertThat(result.resolve("log-1.txt")).content().contains("Review analysis timing");

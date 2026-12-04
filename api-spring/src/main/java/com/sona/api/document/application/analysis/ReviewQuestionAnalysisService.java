@@ -289,10 +289,17 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                         sectionDrafts.size(),
                         SectionQuestionPipeline.types(chosen),
                         usage.snapshot());
-                // 최종 고르기 하한(8)보다 적어도 저장한다. 하나도 없을 때만 실패
                 if (sectionDrafts.isEmpty()) {
-                    throw new BusinessException(
-                            ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
+                    remaining(started);
+                    var diagnostic = sectionZeroFailure(selected, sectionGenerated, reviewed);
+                    if (diagnostic != null) {
+                        stage = diagnostic.stage();
+                        throw new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", diagnostic.reason()));
+                    }
+                    log.info(
+                            "Review section analysis completed without questions: reviewId={}, candidates={}",
+                            reviewId,
+                            reviewed.generated());
                 }
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_SAVE";
@@ -452,6 +459,27 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
 
     private long elapsedMillis(long start, long end) {
         return Duration.ofNanos(end - start).toMillis();
+    }
+
+    private static SectionFailure sectionZeroFailure(
+            SectionQuestionPipeline.ScopeSelection selected,
+            SectionQuestionGeneration.Result generated,
+            SectionQuestionPipeline.ReviewOutcome reviewed) {
+        if (selected.failed()) {
+            return new SectionFailure("SECTION_SCOPE", "SECTION_SCORING_FAILED");
+        }
+        if (generated.searchFailures() > 0) {
+            return new SectionFailure("QUESTION_GENERATION", "DISPUTE_SEARCH_FAILED");
+        }
+        for (var segment : generated.segments()) {
+            if (segment.error() != null) {
+                return new SectionFailure("QUESTION_GENERATION", segment.error());
+            }
+        }
+        if (reviewed.dropped().stream().anyMatch(drop -> SectionQuestionReview.JUDGE_FAILED.equals(drop.reason()))) {
+            return new SectionFailure("QUESTION_REVIEW", SectionQuestionReview.JUDGE_FAILED);
+        }
+        return null;
     }
 
     private SearchResult search(ProductAnalysis product, long started, long reviewId) {
@@ -732,6 +760,8 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
     }
 
     public record CreatedOption(String optionKey, String optionText, boolean correct, boolean critical) {}
+
+    private record SectionFailure(String stage, String reason) {}
 
     private record SearchResult(List<DisputeHit> hits, BusinessException unrecoveredFailure) {}
 
