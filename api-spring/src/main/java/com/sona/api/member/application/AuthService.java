@@ -2,6 +2,7 @@ package com.sona.api.member.application;
 
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import com.sona.api.member.api.CurrentMemberResponse;
 import com.sona.api.member.api.LoginResponse.MemberInfo;
 import com.sona.api.member.domain.Member;
 import com.sona.api.member.domain.MemberRepository;
@@ -29,5 +30,11 @@ public class AuthService {
                 .orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
 
         return new MemberInfo(member.getId(), member.getEmployeeNumber(), member.getName());
+    }
+
+    public CurrentMemberResponse.CurrentMember findCurrentMember(Long memberId) {
+        Member member =
+                memberRepository.findById(memberId).orElseThrow(() -> new BusinessException(ErrorCode.UNAUTHORIZED));
+        return new CurrentMemberResponse.CurrentMember(member.getName(), member.getEmployeeNumber());
     }
 }

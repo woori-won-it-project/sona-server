@@ -107,6 +107,27 @@ docker compose -f infra/docker-compose.yml --env-file .env --profile app up -d -
 | RabbitMQ 관리 화면 | http://localhost:15672 (`.env`의 RABBITMQ_USER / PASSWORD) |
 | PostgreSQL | localhost:5432 (`.env` 값) |
 
+### 현재 로그인 회원 정보 조회
+
+`GET /api/v1/auth/me`는 기존 HttpOnly Access 쿠키로 식별한 회원의 이름과 사번을 반환합니다.
+요청에 회원 ID, 본문 또는 CSRF 헤더가 필요하지 않습니다.
+
+성공 응답은 `200 OK`이며 `Cache-Control: no-store` 헤더를 포함합니다.
+
+```json
+{
+  "data": {
+    "member": {
+      "name": "홍길동",
+      "employeeNumber": "EMP001"
+    }
+  }
+}
+```
+
+Access 쿠키가 없거나 만료되었거나 세션 또는 회원이 유효하지 않으면 `401 UNAUTHORIZED`를 반환합니다.
+인증 쿠키 발급·재발급·로그아웃은 기존 인증 API를 사용합니다.
+
 ### 직접 작성 검증 문항 비동기 API
 
 `POST /api/v1/reviews/{reviewId}/questions`와 `PATCH /api/v1/questions/{questionId}`에

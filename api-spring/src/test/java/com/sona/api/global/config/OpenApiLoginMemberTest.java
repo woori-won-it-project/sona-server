@@ -37,4 +37,17 @@ class OpenApiLoginMemberTest {
                 .andExpect(
                         jsonPath("$.paths..parameters[?(@.name == 'memberId')]").isEmpty());
     }
+
+    @Test
+    void 현재_회원_조회는_쿠키_인증을_사용하고_요청_파라미터가_없다() throws Exception {
+        String operation = "$.paths['/api/v1/auth/me'].get";
+        mvc.perform(get("/v3/api-docs"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.security[0].cookieAuth").isArray())
+                .andExpect(jsonPath(operation + ".parameters").doesNotExist())
+                .andExpect(jsonPath(operation + ".requestBody").doesNotExist())
+                .andExpect(jsonPath(operation + ".responses['200'].content.*.schema")
+                        .isNotEmpty())
+                .andExpect(jsonPath(operation + ".responses['401'].description").value("UNAUTHORIZED"));
+    }
 }
