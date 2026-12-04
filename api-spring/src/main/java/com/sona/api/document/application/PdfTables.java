@@ -65,7 +65,7 @@ public final class PdfTables {
     }
 
     /** 다음 쪽으로 넘기는 표 정보: 열 제목(이름과 x 범위)과 마지막 행 제목 */
-    public record Carry(List<Cell> header, String lastRowLabel) {}
+    public record Carry(List<Cell> header, String lastRowLabel, List<Double> edges) {}
 
     /** 한 쪽의 표들 */
     public static final class Page {
@@ -183,9 +183,17 @@ public final class PdfTables {
                 && top.stream()
                         .noneMatch(
                                 c -> c.text().matches(".*[0-9].*") || c.text().length() > 25);
+        // 앞 쪽 표가 이어진 것은 세로선(열 경계) 자리가 앞 표와 맞을 때만이다. 머리 줄 없는 다른 표(보험금 지급 예시 등)에
+        // 앞 표의 "급부명·지급사유·지급금액" 을 씌우면 엉뚱한 글이 되고, 그 글로 문항까지 만들어졌다 (이슈 #177)
+        // 같은 표: 세로선 자리가 앞 표와 맞고, 새 쪽에 머리 줄을 다시 그렸다면 그 제목도 같다
+        boolean sameTable = prev != null
+                && !prev.header().isEmpty()
+                && sameColumns(cells, prev.edges())
+                && (!hasHeader || sameTitles(top, prev.header()));
+        boolean continues = !hasHeader && sameTable;
         List<Cell> header = hasHeader
                 ? top.stream().map(c -> new Cell(c.box(), title(c.text()))).toList()
-                : prev == null ? List.of() : prev.header();
+                : continues ? prev.header() : List.of();
         List<Cell> body =
                 cells.stream().filter(c -> !hasHeader || !top.contains(c)).toList();
         if (body.isEmpty()) {
@@ -197,19 +205,33 @@ public final class PdfTables {
         List<String> out = new ArrayList<>();
 
         if (header.isEmpty()) {
-            // 머리 줄이 없는 표: 줄마다 칸을 | 로 잇는다
-            Map<Long, List<Cell>> rows = new LinkedHashMap<>();
+            // 머리 줄이 없는 표
+            Map<Long, List<Cell>> byTop = new LinkedHashMap<>();
             // 위 끝이 1~2pt 어긋난 칸도 같은 줄로 (3pt 단위로 묶는다)
             body.stream()
                     .sorted(Comparator.comparingLong(
                                     (Cell c) -> Math.round(c.box().t() / 3))
                             .thenComparingDouble(c -> c.box().l()))
-                    .forEach(c -> rows.computeIfAbsent(Math.round(c.box().t() / 3), k -> new ArrayList<>())
+                    .forEach(c -> byTop.computeIfAbsent(Math.round(c.box().t() / 3), k -> new ArrayList<>())
                             .add(c));
-            rows.values()
-                    .forEach(row -> out.add("■ "
-                            + String.join(" | ", row.stream().map(Cell::text).toList())));
-            return new Layout(out, null);
+            List<List<Cell>> rows = new ArrayList<>(byTop.values());
+            if (grid(rows)) {
+                // 칸이 바둑판처럼 맞으면 열마다 위에서 아래로 잇는다: 지급 예시 표의 "날짜 · 일 · 지급액" 짝이 지켜진다
+                for (int j = 0; j < rows.get(0).size(); j++) {
+                    final int column = j;
+                    out.add("■ "
+                            + String.join(
+                                    " · ",
+                                    rows.stream()
+                                            .map(row -> row.get(column).text())
+                                            .toList()));
+                }
+            } else {
+                // 아니면 줄마다 칸을 | 로 잇는다
+                rows.forEach(row -> out.add(
+                        "■ " + String.join(" | ", row.stream().map(Cell::text).toList())));
+            }
+            return new Layout(out, new Carry(List.of(), null, edges(cells)));
         }
 
         // 행 제목: 둘째 열이 시작하는 곳보다 왼쪽에 있는 칸 (머리 칸과 본문 칸의 테두리가 조금 어긋나도 맞도록 가운데로 본다)
@@ -224,7 +246,7 @@ public final class PdfTables {
             rowSpans.add(l.box());
             rowNames.add(l.text());
         }
-        String lastLabel = prev == null ? null : prev.lastRowLabel();
+        String lastLabel = sameTable ? prev.lastRowLabel() : null;
         if (labels.isEmpty()) {
             // 앞 쪽에서 이어진 행: 행 제목 칸이 이 쪽에 없다
             rowSpans.add(bounds(body));
@@ -258,7 +280,56 @@ public final class PdfTables {
         body.stream().filter(c -> !placed.contains(c)).forEach(c -> out.add("  " + c.text()));
         String last = rowNames.get(rowNames.size() - 1);
         last = last == null ? lastLabel : last.replace(" (이어서)", "");
-        return new Layout(out, new Carry(header, last));
+        return new Layout(out, new Carry(header, last, edges(cells)));
+    }
+
+    /** 칸들의 세로 경계(왼쪽·오른쪽 x) */
+    static List<Double> edges(List<Cell> cells) {
+        return cells.stream()
+                .flatMap(c -> java.util.stream.Stream.of(c.box().l(), c.box().r()))
+                .map(x -> Math.round(x * 2) / 2.0)
+                .distinct()
+                .sorted()
+                .toList();
+    }
+
+    /** 이 표의 세로 경계가 앞 표의 경계와 거의 모두(90%) 같은 자리인가: 쪽을 넘어 이어진 같은 표 */
+    static boolean sameColumns(List<Cell> cells, List<Double> previous) {
+        if (previous == null || previous.isEmpty()) {
+            return false;
+        }
+        List<Double> mine = edges(cells);
+        long matched = mine.stream()
+                .filter(x -> previous.stream().anyMatch(p -> Math.abs(p - x) <= 3))
+                .count();
+        return matched >= mine.size() * 0.9;
+    }
+
+    /** 머리 줄 제목이 앞 표와 같은가 ("지 급 사 유" 처럼 띄어 쓴 것도 같게 본다) */
+    static boolean sameTitles(List<Cell> top, List<Cell> previous) {
+        List<String> mine = top.stream().map(c -> c.text().replace(" ", "")).toList();
+        List<String> theirs =
+                previous.stream().map(c -> c.text().replace(" ", "")).toList();
+        return mine.equals(theirs);
+    }
+
+    /** 줄마다 칸 수가 같고 같은 열의 칸 가운데가 맞는가 (바둑판) */
+    static boolean grid(List<List<Cell>> rows) {
+        if (rows.size() < 2 || rows.get(0).size() < 2) {
+            return false;
+        }
+        List<Cell> first = rows.get(0);
+        for (List<Cell> row : rows) {
+            if (row.size() != first.size()) {
+                return false;
+            }
+            for (int j = 0; j < row.size(); j++) {
+                if (Math.abs(row.get(j).box().cx() - first.get(j).box().cx()) > 10) {
+                    return false;
+                }
+            }
+        }
+        return true;
     }
 
     /**
