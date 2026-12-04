@@ -2,6 +2,7 @@ package com.sona.api.review.application;
 
 import com.sona.api.document.domain.DocumentRepository;
 import com.sona.api.document.domain.DocumentType;
+import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStatus;
@@ -42,6 +43,12 @@ public class ReviewQueryService {
                 documents,
                 review.getCreatedAt(),
                 review.getUpdatedAt(),
-                review.getCompletedAt());
+                review.getCompletedAt(),
+                review.isAnalyzing()
+                        ? reviewRepository
+                                .findActiveAnalysisPhase(reviewId)
+                                .map(AnalysisPhase::valueOf)
+                                .orElse(null)
+                        : null);
     }
 }

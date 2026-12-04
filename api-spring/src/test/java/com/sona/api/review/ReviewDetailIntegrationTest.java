@@ -26,6 +26,7 @@ import com.sona.api.review.domain.ReviewStatus;
 import com.sona.api.review.domain.ReviewStep;
 import java.time.LocalDateTime;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -130,6 +131,30 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
                 .andExpect(jsonPath("$.data.documents[1].documentId").value(termsId))
                 .andExpect(jsonPath("$.data.documents[1].fileSize").value(0))
                 .andExpect(jsonPath("$.data.documents[0].s3Path").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void exposesAnalysisPhaseOnlyForAnActiveAttemptOfTheOwnedReview() throws Exception {
+        jdbc.update("""
+                UPDATE reviews SET current_step = 'ANALYZING', analysis_attempt_id = ?,
+                    analysis_lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '2' MINUTE,
+                    analysis_phase = 'REVIEWING_QUESTIONS'
+                WHERE id = ?
+                """, UUID.randomUUID(), reviewId);
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentStep").value("ANALYZING"))
+                .andExpect(jsonPath("$.data.analysisPhase").value("REVIEWING_QUESTIONS"));
+        mvc.perform(authenticatedDetail(insertMember("review-detail-other"))).andExpect(status().isNotFound());
+
+        jdbc.update("""
+                UPDATE reviews SET analysis_lease_expires_at = CURRENT_TIMESTAMP - INTERVAL '1' SECOND
+                WHERE id = ?
+                """, reviewId);
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentStep").value("ANALYZING"))
+                .andExpect(jsonPath("$.data.analysisPhase").doesNotHaveJsonPath());
     }
 
     @Test

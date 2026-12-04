@@ -3,6 +3,7 @@ package com.sona.api.review.application;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.sona.api.document.domain.Document;
 import com.sona.api.document.domain.DocumentType;
+import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.ReviewStatus;
 import com.sona.api.review.domain.ReviewStep;
 import java.time.LocalDateTime;
@@ -17,7 +18,8 @@ public record ReviewDetailSnapshot(
         List<DocumentMetadata> documents,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        LocalDateTime completedAt) {
+        LocalDateTime completedAt,
+        AnalysisPhase analysisPhase) {
 
     public record DocumentMetadata(
             Long documentId,

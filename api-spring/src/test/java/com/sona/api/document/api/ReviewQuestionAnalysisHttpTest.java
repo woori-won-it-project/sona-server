@@ -109,6 +109,7 @@ class ReviewQuestionAnalysisHttpTest extends AuthenticatedMockMvcTest {
                                         3L, DocumentType.SPECIAL_TERMS, "extra.pdf", 1L, "extra")),
                         timestamp,
                         timestamp,
+                        null,
                         null));
         when(storage.head(eq("terms"), any(Duration.class)))
                 .thenThrow(new DocumentStorage.StorageException(
@@ -120,6 +121,7 @@ class ReviewQuestionAnalysisHttpTest extends AuthenticatedMockMvcTest {
         mvc.perform(get("/api/v1/reviews/{reviewId}", 15L).cookie(accessCookie(7L)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.currentStep").value("DOC_UPLOAD"))
+                .andExpect(jsonPath("$.data.analysisPhase").doesNotExist())
                 .andExpect(jsonPath("$.data.documents.length()").value(3))
                 .andExpect(jsonPath("$.data.documents[0].fileSize").value(nullValue()))
                 .andExpect(jsonPath("$.data.documents[1].fileSize").value(120))
