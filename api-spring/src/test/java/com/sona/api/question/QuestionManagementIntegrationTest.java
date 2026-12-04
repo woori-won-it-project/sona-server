@@ -149,8 +149,9 @@ class QuestionManagementIntegrationTest {
                 values (?, '제7조', '보장', '약관', 3, 4, 1) returning id
                 """, Long.class, terms);
         Long source = jdbc.queryForObject("""
-                insert into dispute_case(doc_kind, source_url, title)
-                values ('CASE', 'https://example.invalid/question-fixture', '검증용 사례') returning id
+                insert into dispute_case(doc_kind, source_key, source_url, title, registered_at)
+                values ('DECISION', '64440', 'https://example.invalid/question-fixture', '검증용 사례', date '2006-09-01')
+                returning id
                 """, Long.class);
         Long chunk = jdbc.queryForObject("""
                 insert into case_chunk(dispute_case_id, chunk_type, content, content_hash, char_count)
@@ -173,14 +174,28 @@ class QuestionManagementIntegrationTest {
                 .andExpect(jsonPath("$.data.evidences[0].clauseNumber").value("제7조"))
                 .andExpect(jsonPath("$.data.evidences[0].sourcePage").value(4))
                 .andExpect(jsonPath("$.data.evidences[1].disputeCaseId").value(source))
-                .andExpect(jsonPath("$.data.evidences[1].caseTitle").value("검증용 사례"));
+                .andExpect(jsonPath("$.data.evidences[1].caseTitle").value("검증용 사례"))
+                .andExpect(jsonPath("$.data.evidences[1].sourceUrl").value("https://example.invalid/question-fixture"))
+                .andExpect(jsonPath("$.data.evidences[1].docKind").value("DECISION"))
+                .andExpect(jsonPath("$.data.evidences[1].sourceKey").value("64440"))
+                .andExpect(jsonPath("$.data.evidences[1].registeredAt").value("2006-09-01"))
+                // 약관 근거에는 분쟁 출처가 없다
+                .andExpect(jsonPath("$.data.evidences[0].docKind").value(nullValue()))
+                .andExpect(jsonPath("$.data.evidences[0].registeredAt").value(nullValue()));
 
         jdbc.update("delete from case_chunk where id = ?", chunk);
         entityManager.clear();
         mvc.perform(auth(get(ITEM, question), owner))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.evidences[1].caseChunkId").value(nullValue()))
-                .andExpect(jsonPath("$.data.evidences[1].evidenceText").value("사례 원문 사본"));
+                .andExpect(jsonPath("$.data.evidences[1].evidenceText").value("사례 원문 사본"))
+                // 원문이 지워지면 출처 필드도 모두 null (예외 없음)
+                .andExpect(jsonPath("$.data.evidences[1].disputeCaseId").value(nullValue()))
+                .andExpect(jsonPath("$.data.evidences[1].caseTitle").value(nullValue()))
+                .andExpect(jsonPath("$.data.evidences[1].sourceUrl").value(nullValue()))
+                .andExpect(jsonPath("$.data.evidences[1].docKind").value(nullValue()))
+                .andExpect(jsonPath("$.data.evidences[1].sourceKey").value(nullValue()))
+                .andExpect(jsonPath("$.data.evidences[1].registeredAt").value(nullValue()));
     }
 
     @Test
