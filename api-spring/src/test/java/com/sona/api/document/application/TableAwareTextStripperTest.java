@@ -99,6 +99,50 @@ class TableAwareTextStripperTest {
     }
 
     @Test
+    void 다음_쪽의_열이_다른_표에는_앞_표의_열_제목을_씌우지_않고_열마다_위에서_아래로_잇는다() throws IOException {
+        // 앞 쪽: 급부명 표. 다음 쪽 위: 열 경계가 다른 지급 예시 표 (날짜 / 일 / 지급액). 예전에는 "Benefit: 2X00…" 처럼 씌웠다
+        byte[] pdf = pdf(
+                page -> {
+                    box(page, 60, 700, 160, 720);
+                    box(page, 160, 700, 360, 720);
+                    box(page, 360, 700, 540, 720);
+                    text(page, 70, 714, "Benefit");
+                    text(page, 170, 714, "Reason");
+                    text(page, 370, 714, "Amount");
+                    box(page, 60, 720, 160, 760);
+                    box(page, 160, 720, 360, 760);
+                    box(page, 360, 720, 540, 760);
+                    text(page, 70, 744, "Surgery");
+                    text(page, 170, 744, "When operated");
+                    text(page, 370, 744, "First 500");
+                },
+                page -> {
+                    for (int i = 0; i < 3; i++) {
+                        float l = 80 + i * 140;
+                        box(page, l, 60, l + 140, 80);
+                        box(page, l, 80, l + 140, 100);
+                        box(page, l, 100, l + 140, 120);
+                    }
+                    text(page, 90, 74, "Oct 1");
+                    text(page, 230, 74, "Nov 3");
+                    text(page, 370, 74, "Apr 4");
+                    text(page, 90, 94, "stomach");
+                    text(page, 230, 94, "thyroid");
+                    text(page, 370, 94, "colon");
+                    text(page, 90, 114, "pay 250");
+                    text(page, 230, 114, "pay 75");
+                    text(page, 370, 114, "pay 150");
+                });
+
+        List<String> pages = GuidePdfText.pages(pdf);
+
+        assertThat(pages.get(1)).doesNotContain("Benefit", "(이어서)");
+        assertThat(pages.get(1).split("\n"))
+                .containsExactly(
+                        "■ Oct 1 · stomach · pay 250", "■ Nov 3 · thyroid · pay 75", "■ Apr 4 · colon · pay 150");
+    }
+
+    @Test
     void 칸이_하나뿐인_테두리_상자는_표로_보지_않는다() throws IOException {
         byte[] pdf = pdf(page -> {
             box(page, 60, 100, 540, 160);
