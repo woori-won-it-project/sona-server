@@ -8,6 +8,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.event.EventListener;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 
 /**
@@ -53,14 +54,19 @@ class ThreadRevisionLauncher {
 
         @EventListener
         public void onRequested(RevisionJobRequested event) {
-            executor.execute(() -> {
-                try {
-                    runner.run(event.jobId());
-                } catch (RuntimeException | Error failure) {
-                    log.error("수정 제안 작업 실행 오류 jobId={}", event.jobId(), failure);
-                    failQuietly(event);
-                }
-            });
+            try {
+                executor.execute(() -> {
+                    try {
+                        runner.run(event.jobId());
+                    } catch (RuntimeException | Error failure) {
+                        log.error("수정 제안 작업 실행 오류 jobId={}", event.jobId(), failure);
+                        failQuietly(event);
+                    }
+                });
+            } catch (TaskRejectedException failure) {
+                log.error("수정 제안 작업 실행 접수 실패 jobId={}", event.jobId(), failure);
+                failQuietly(event);
+            }
         }
 
         private void failQuietly(RevisionJobRequested event) {

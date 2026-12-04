@@ -21,6 +21,12 @@ final class RevisionJobs {
         this.jdbc = jdbc;
     }
 
+    /** 작업 행이 없어도 단건과 일괄 접수가 같은 문항에서 직렬화된다. */
+    boolean lockQuestion(long questionId) {
+        return !jdbc.queryForList("SELECT id FROM questions WHERE id = ? FOR UPDATE", Long.class, questionId)
+                .isEmpty();
+    }
+
     /** 같은 문항의 끝난 작업을 지우고 새 작업을 넣는다. 진행 중 작업이 있으면 (실험, 질문) 유니크 제약에 걸린다 */
     void insert(UUID jobId, long experimentId, long questionId, long memberId) {
         jdbc.update("""

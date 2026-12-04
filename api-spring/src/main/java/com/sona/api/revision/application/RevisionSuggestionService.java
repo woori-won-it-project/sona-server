@@ -23,6 +23,9 @@ import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.revision.ai.RevisionAi;
 import com.sona.api.revision.ai.RevisionAi.Draft;
 import com.sona.api.revision.ai.RevisionAi.RevisionInput;
+import com.sona.api.revision.api.RevisionBulkRequest;
+import com.sona.api.revision.api.RevisionBulkResponse;
+import com.sona.api.revision.api.RevisionBulkResponse.Outcome;
 import com.sona.api.revision.api.RevisionDetailResponse;
 import com.sona.api.revision.api.RevisionDetailResponse.Generation;
 import com.sona.api.revision.api.RevisionDetailResponse.Source;
@@ -35,6 +38,7 @@ import com.sona.api.revision.domain.RevisionSuggestion;
 import com.sona.api.revision.domain.RevisionSuggestionRepository;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -45,7 +49,6 @@ import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
-import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -92,8 +95,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
             Document guide,
             GuideInfo guideInfo,
             List<String> sentences,
-            Set<Long> warningQuestionIds,
-            Map<Long, RevisionSuggestion> saved) {}
+            Set<Long> warningQuestionIds) {}
 
     private record GuideInfo(Long id, String filename, Long version) {}
 
@@ -110,9 +112,12 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
     public RevisionListResponse list(Long memberId, Long experimentId) {
         Context ctx = context(memberId, experimentId);
         Map<Long, RevisionJobState> states = jobs.states(experimentId);
+        Map<Long, RevisionSuggestion> saved =
+                transactionTemplate.execute(status -> suggestionRepository.findByExperimentId(experimentId).stream()
+                        .collect(Collectors.toMap(s -> s.getQuestion().getId(), Function.identity())));
         List<RevisionListResponse.Item> items = ctx.report().questions().stream()
                 .map(q -> {
-                    RevisionSuggestion s = ctx.saved().get(q.questionId());
+                    RevisionSuggestion s = saved.get(q.questionId());
                     return new RevisionListResponse.Item(
                             q.questionId(),
                             q.number(),
@@ -134,12 +139,12 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
     public RevisionDetailResponse detail(Long memberId, Long experimentId, Long questionId) {
         Context ctx = context(memberId, experimentId);
         QuestionReport q = question(ctx, questionId);
-        return detail(
-                ctx,
-                q,
-                source(ctx, q, keyPhrases(questionId)),
-                ctx.saved().get(questionId),
-                generation(experimentId, questionId));
+        // 완료 상태를 읽은 뒤 제안을 조회해야 완료 커밋과 겹친 GET에도 저장 결과가 포함된다.
+        Generation generation = generation(experimentId, questionId);
+        RevisionSuggestion saved = suggestionRepository
+                .findByExperimentIdAndQuestionId(experimentId, questionId)
+                .orElse(null);
+        return detail(ctx, q, source(ctx, q, keyPhrases(questionId)), saved, generation);
     }
 
     /**
@@ -152,26 +157,109 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         if (source(ctx, q, keyPhrases(questionId)) == null) {
             throw new BusinessException(ErrorCode.REVISION_SOURCE_UNAVAILABLE);
         }
+        var observed = jobs.status(experimentId, questionId);
         UUID jobId = UUID.randomUUID();
-        RevisionJobs.Status existing;
+        var result = transactionTemplate.execute(status -> {
+            lockQuestion(questionId);
+            var current = jobs.status(experimentId, questionId);
+            // 접수를 기다리는 동안 같은 작업이 끝났거나 다른 요청이 먼저 수락됐으면 그 결과를 돌려준다.
+            if (current.isPresent() && (current.get().state().active() || !observed.equals(current))) {
+                return current.get();
+            }
+            return accept(jobId, memberId, experimentId, questionId);
+        });
+        if (jobId.equals(result.jobId())) {
+            events.publishEvent(new RevisionJobRequested(result.jobId()));
+        }
+        return new RevisionJobResponse(result.jobId(), questionId, result.state());
+    }
+
+    public RevisionBulkResponse submitBulk(Long memberId, Long experimentId, RevisionBulkRequest request) {
+        Map<Long, RevisionBulkRequest.Item> unique = new LinkedHashMap<>();
+        for (var item : request.items()) {
+            var previous = unique.putIfAbsent(item.questionId(), item);
+            if (previous != null && !previous.equals(item)) {
+                throw new BusinessException(ErrorCode.INVALID_INPUT);
+            }
+        }
+        Context ctx = context(memberId, experimentId);
+        var questions = ctx.report().questions().stream()
+                .collect(Collectors.toMap(QuestionReport::questionId, Function.identity()));
+        return new RevisionBulkResponse(unique.values().stream()
+                .map(item -> submitBulkItem(memberId, experimentId, ctx, questions.get(item.questionId()), item))
+                .toList());
+    }
+
+    private RevisionBulkResponse.Item submitBulkItem(
+            Long memberId, Long experimentId, Context ctx, QuestionReport question, RevisionBulkRequest.Item item) {
+        long questionId = item.questionId();
+        if (question == null) {
+            return bulkError(questionId, ErrorCode.NOT_FOUND);
+        }
+        RevisionBulkResponse.Item result;
         try {
-            existing = transactionTemplate.execute(status -> {
-                var current = jobs.status(experimentId, questionId);
-                if (current.isPresent() && current.get().state().active()) {
-                    return current.get();
+            result = transactionTemplate.execute(status -> {
+                lockQuestion(questionId);
+                // 작업 완료와 결과 저장은 한 트랜잭션이다. 작업 상태를 먼저 읽고 저장 제안을 다시 조회한다.
+                var current = jobs.status(experimentId, questionId).orElse(null);
+                if (suggestionRepository.existsByExperimentIdAndQuestionId(experimentId, questionId)) {
+                    return bulkItem(questionId, Outcome.ALREADY_SUGGESTED, current);
                 }
-                jobs.insert(jobId, experimentId, questionId, memberId);
-                return null;
+                if (current != null && current.state().active()) {
+                    return bulkItem(questionId, Outcome.ALREADY_RUNNING, current);
+                }
+                if (item.failedJobId() != null) {
+                    if (current == null
+                            || current.state() != RevisionJobState.FAILED
+                            || !current.jobId().equals(item.failedJobId())) {
+                        return bulkItem(questionId, Outcome.STALE_RETRY, current);
+                    }
+                } else if (current != null) {
+                    var outcome = current.state() == RevisionJobState.FAILED
+                            ? Outcome.RETRY_REQUIRED
+                            : Outcome.ALREADY_PROCESSED;
+                    return bulkItem(questionId, outcome, current);
+                }
+                if (source(ctx, question, keyPhrases(questionId)) == null) {
+                    return bulkItem(questionId, Outcome.NO_SOURCE, current);
+                }
+                return bulkItem(
+                        questionId, Outcome.ACCEPTED, accept(UUID.randomUUID(), memberId, experimentId, questionId));
             });
-        } catch (DuplicateKeyException race) {
-            // 동시에 들어온 다른 요청이 먼저 넣었다
-            existing = jobs.status(experimentId, questionId).orElseThrow(() -> race);
+        } catch (BusinessException e) {
+            return bulkError(questionId, e.getErrorCode());
+        } catch (RuntimeException e) {
+            log.error("수정 제안 일괄 접수 실패 experimentId={} questionId={}", experimentId, questionId, e);
+            return bulkError(questionId, ErrorCode.INTERNAL_ERROR);
         }
-        if (existing != null) {
-            return new RevisionJobResponse(existing.jobId(), questionId, existing.state());
+        if (result.outcome() == Outcome.ACCEPTED) {
+            events.publishEvent(new RevisionJobRequested(result.jobId()));
         }
-        events.publishEvent(new RevisionJobRequested(jobId));
-        return new RevisionJobResponse(jobId, questionId, RevisionJobState.PENDING);
+        return result;
+    }
+
+    private void lockQuestion(long questionId) {
+        if (!jobs.lockQuestion(questionId)) {
+            throw new BusinessException(ErrorCode.NOT_FOUND);
+        }
+    }
+
+    private RevisionJobs.Status accept(UUID jobId, long memberId, long experimentId, long questionId) {
+        jobs.insert(jobId, experimentId, questionId, memberId);
+        return new RevisionJobs.Status(jobId, RevisionJobState.PENDING, null);
+    }
+
+    private static RevisionBulkResponse.Item bulkItem(long questionId, Outcome outcome, RevisionJobs.Status current) {
+        return new RevisionBulkResponse.Item(
+                questionId,
+                outcome,
+                current == null ? null : current.jobId(),
+                current == null ? null : current.state(),
+                null);
+    }
+
+    private static RevisionBulkResponse.Item bulkError(long questionId, ErrorCode code) {
+        return new RevisionBulkResponse.Item(questionId, Outcome.ERROR, null, null, code);
     }
 
     /** 작업 실행: 읽고 AI 로 만들고 코드로 검사한다 (트랜잭션 없이). 저장은 {@link #save} */
@@ -269,9 +357,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                     ? null
                     : new GuideInfo(guide.getId(), guide.getOriginalFilename(), guide.getVersion());
             List<String> sentences = guide == null ? List.of() : SentenceSplitter.split(guideTextReader.textOf(guide));
-            Map<Long, RevisionSuggestion> saved = suggestionRepository.findByExperimentId(experimentId).stream()
-                    .collect(Collectors.toMap(s -> s.getQuestion().getId(), Function.identity()));
-            return new Context(report, guide, info, sentences, warningQuestionIds(report.questions()), saved);
+            return new Context(report, guide, info, sentences, warningQuestionIds(report.questions()));
         });
     }
 
