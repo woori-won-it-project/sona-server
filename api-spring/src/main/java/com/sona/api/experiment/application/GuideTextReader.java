@@ -34,7 +34,8 @@ public class GuideTextReader {
                 .collect(Collectors.joining("\n"));
     }
 
-    private static String clauseText(Clause c) {
+    /** 조항 하나의 글 ({@link #textOf} 가 이 글들을 줄바꿈으로 잇는다) */
+    public static String clauseText(Clause c) {
         return c.getTitle() == null ? c.getContent() : "[" + c.getTitle() + "]\n" + c.getContent();
     }
 }

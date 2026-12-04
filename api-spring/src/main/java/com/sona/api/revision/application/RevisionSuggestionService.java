@@ -286,7 +286,8 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 ctx.report().summary().personaCount(),
                 misreads(q),
                 keyPhrases,
-                warningAllowed);
+                warningAllowed,
+                tableCell(source.text(), source.before(), source.after()));
 
         Draft draft = draft(input, experimentId, questionId);
         String notes = draft.changes() == null ? null : String.join("\n", draft.changes());
@@ -463,7 +464,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 next++;
             }
             after = next < sentences.size() ? sentences.get(next) : "";
-            page = page(ctx.guideInfo().id(), sentences.get(first));
+            page = page(ctx.guideInfo().id(), sentences, first, text);
         }
         return new Source(
                 ctx.guideInfo().id(),
@@ -477,9 +478,68 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 after);
     }
 
-    private Integer page(Long guideId, String sentence) {
-        String needle = sentence.replaceAll("\\s+", "");
-        return clauseRepository.findByDocumentIdOrderBySequenceAsc(guideId).stream()
+    /**
+     * 근거 문장의 쪽: 설명서 글은 조항을 줄바꿈으로 이은 것이고 문장은 줄 단위로 나뉘므로, 조항마다 문장 수를 세어 index 번째 문장이 든
+     * 조항을 찾는다. 짧은 표 조각("최초계약의")을 글자로 찾으면 문서 앞쪽 다른 표에 먼저 걸려 엉뚱한 쪽이 나왔다 (이슈 #173).
+     * 문장 수가 맞지 않으면 근거 전체 글이 든 조항으로 찾는다
+     */
+    private Integer page(Long guideId, List<String> sentences, int index, String evidence) {
+        List<Clause> clauses = clauseRepository.findByDocumentIdOrderBySequenceAsc(guideId);
+        return pageOf(clauses, sentences, index, evidence);
+    }
+
+    /** 표 줄 (PDF 표를 칸 단위로 읽은 글, #169): "■ 급부명: …" 또는 "지급금액: …" 처럼 짧은 열 제목 뒤 쌍점 */
+    private static final java.util.regex.Pattern TABLE_LINE =
+            java.util.regex.Pattern.compile("^(■ .+|[^:\\s][^:]{0,15}: .+)$");
+
+    /** 문장 끝맺음 ("~다.", "~요", "~함" 등). "150만원" 처럼 금액으로 끝나는 표 칸은 문장이 아니다 */
+    private static final java.util.regex.Pattern SENTENCE_END =
+            java.util.regex.Pattern.compile("[다요음함됨임][.)]?$|[.?!]$");
+
+    /**
+     * 근거가 표 안의 칸인가. 표를 문장으로 바꾸라고 하면 담당자가 표에 넣을 수 없고, 주어를 지어내다 사실이 틀린다.
+     *
+     * <ul>
+     *   <li>칸 단위로 읽은 표 (#169): 근거와 앞 줄이 모두 표 줄
+     *   <li>예전처럼 글자만 뽑은 표: 근거가 문장으로 끝나지 않고, 앞이나 뒤 줄도 끝맺음 없는 짧은 조각
+     * </ul>
+     */
+    static boolean tableCell(String original, String before, String after) {
+        String o = original == null ? "" : original.strip();
+        String b = before == null ? "" : before.strip();
+        String a = after == null ? "" : after.strip();
+        if (TABLE_LINE.matcher(o).matches()
+                && (TABLE_LINE.matcher(b).matches() || TABLE_LINE.matcher(a).matches())) {
+            return true;
+        }
+        return !o.isEmpty() && !SENTENCE_END.matcher(o).find() && (fragment(b) || fragment(a));
+    }
+
+    private static boolean fragment(String line) {
+        return !line.isEmpty()
+                && line.length() <= 40
+                && !SENTENCE_END.matcher(line).find();
+    }
+
+    static Integer pageOf(List<Clause> clauses, List<String> sentences, int index, String evidence) {
+        int[] counts = clauses.stream()
+                .mapToInt(c ->
+                        SentenceSplitter.split(GuideTextReader.clauseText(c)).size())
+                .toArray();
+        if (Arrays.stream(counts).sum() == sentences.size()) {
+            int seen = 0;
+            for (int i = 0; i < clauses.size(); i++) {
+                seen += counts[i];
+                if (index < seen) {
+                    return clauses.get(i).getStartPage();
+                }
+            }
+        }
+        String needle = evidence == null ? "" : evidence.replaceAll("\\s+", "");
+        if (needle.isEmpty()) {
+            return null;
+        }
+        return clauses.stream()
                 .filter(c -> c.getContent().replaceAll("\\s+", "").contains(needle))
                 .map(Clause::getStartPage)
                 .findFirst()
