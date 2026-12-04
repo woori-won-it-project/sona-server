@@ -2,6 +2,7 @@ package com.sona.api.document.application.analysis;
 
 import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.application.DocumentUploadValidator;
+import com.sona.api.document.application.TableAwareTextStripper;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.global.openai.ResponsesClient.Pdf;
@@ -16,7 +17,6 @@ import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.pdmodel.PDPage;
-import org.apache.pdfbox.text.PDFTextStripper;
 
 final class AnalysisPdf implements AutoCloseable {
     private final PDDocument source;
@@ -94,7 +94,7 @@ final class AnalysisPdf implements AutoCloseable {
                 Map.of("reason", "TEXT_PDF_REQUIRED", "message", "텍스트를 추출할 수 있는 PDF 문서를 등록해 주세요."));
     }
 
-    private static final class PageTextStripper extends PDFTextStripper {
+    private static final class PageTextStripper extends TableAwareTextStripper {
         private final List<String> pages;
         private final StringWriter buffer = new StringWriter();
         private final Runnable checkDeadline;

@@ -11,7 +11,6 @@ import java.util.Map;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.io.IOUtils;
 import org.apache.pdfbox.io.RandomAccessReadBuffer;
-import org.apache.pdfbox.text.PDFTextStripper;
 
 /**
  * 페르소나가 읽을 상품설명서 쪽별 글 (이슈 #90).
@@ -60,7 +59,7 @@ public final class GuidePdfText {
                 Map.of("reason", "TEXT_PDF_REQUIRED", "message", "텍스트를 추출할 수 있는 PDF 문서를 등록해 주세요."));
     }
 
-    private static final class PageStripper extends PDFTextStripper {
+    private static final class PageStripper extends TableAwareTextStripper {
         private final List<String> pages;
         private final StringWriter buffer = new StringWriter();
 
