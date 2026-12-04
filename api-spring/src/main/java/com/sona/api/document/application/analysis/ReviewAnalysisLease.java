@@ -1,10 +1,12 @@
 package com.sona.api.document.application.analysis;
 
+import com.sona.api.review.domain.AnalysisPhase;
 import java.time.OffsetDateTime;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -55,7 +57,7 @@ final class ReviewAnalysisLease {
     void start(long reviewId, UUID attempt) {
         jdbc.update("""
                 UPDATE reviews SET current_step = 'ANALYZING', analysis_attempt_id = ?,
-                    analysis_lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '2' MINUTE,
+                    analysis_lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '2' MINUTE, analysis_phase = NULL,
                     updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """, attempt, reviewId);
@@ -64,7 +66,7 @@ final class ReviewAnalysisLease {
     void enqueue(long reviewId, UUID jobId) {
         jdbc.update("""
                 UPDATE reviews SET current_step = 'ANALYZING', analysis_attempt_id = ?,
-                    analysis_lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+                    analysis_lease_expires_at = NULL, analysis_phase = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ?
                 """, jobId, reviewId);
     }
@@ -72,7 +74,7 @@ final class ReviewAnalysisLease {
     boolean claimQueued(long reviewId, UUID jobId, UUID attempt) {
         return jdbc.update("""
                 UPDATE reviews SET analysis_attempt_id = ?,
-                    analysis_lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '2' MINUTE
+                    analysis_lease_expires_at = CURRENT_TIMESTAMP + INTERVAL '2' MINUTE, analysis_phase = NULL
                 WHERE id = ? AND current_step = 'ANALYZING' AND analysis_attempt_id = ?
                   AND analysis_lease_expires_at IS NULL
                 """, attempt, reviewId, jobId) == 1;
@@ -82,11 +84,28 @@ final class ReviewAnalysisLease {
         return jdbc.update(
                         """
                 UPDATE reviews SET current_step = ?, analysis_attempt_id = ?,
-                    analysis_lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+                    analysis_lease_expires_at = NULL, analysis_phase = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ? AND current_step = 'ANALYZING' AND analysis_attempt_id = ?
                   AND analysis_lease_expires_at <= CURRENT_TIMESTAMP
                 """, retry ? "ANALYZING" : "DOC_UPLOAD", retry ? job.id() : null, job.reviewId(), job.attempt())
                 == 1;
+    }
+
+    void recordPhase(long reviewId, UUID attempt, AnalysisPhase phase) {
+        try {
+            jdbc.update("""
+                    UPDATE reviews SET analysis_phase = ?
+                    WHERE id = ? AND current_step = 'ANALYZING' AND analysis_attempt_id = ?
+                      AND analysis_lease_expires_at > CURRENT_TIMESTAMP
+                    """, phase.name(), reviewId, attempt);
+        } catch (DataAccessException failure) {
+            // Progress reporting must not fail an otherwise successful analysis.
+            log.warn(
+                    "Review analysis phase was not saved: reviewId={}, phase={}, reason={}",
+                    reviewId,
+                    phase,
+                    failure.getClass().getSimpleName());
+        }
     }
 
     boolean renew(long reviewId, UUID attempt) {
@@ -106,7 +125,7 @@ final class ReviewAnalysisLease {
     boolean finish(long reviewId, UUID attempt, boolean succeeded) {
         return jdbc.update("""
                 UPDATE reviews SET current_step = ?, analysis_attempt_id = NULL,
-                    analysis_lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+                    analysis_lease_expires_at = NULL, analysis_phase = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE id = ? AND analysis_attempt_id = ? AND current_step = 'ANALYZING'
                   AND analysis_lease_expires_at > CURRENT_TIMESTAMP
                 """, succeeded ? "QUESTION_SELECT" : "DOC_UPLOAD", reviewId, attempt) == 1;
@@ -115,7 +134,7 @@ final class ReviewAnalysisLease {
     private int recoverExpired() {
         return jdbc.update("""
                 UPDATE reviews SET current_step = 'DOC_UPLOAD', analysis_attempt_id = NULL,
-                    analysis_lease_expires_at = NULL, updated_at = CURRENT_TIMESTAMP
+                    analysis_lease_expires_at = NULL, analysis_phase = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE current_step = 'ANALYZING' AND analysis_lease_expires_at <= CURRENT_TIMESTAMP
                   AND NOT EXISTS (SELECT 1 FROM review_analysis_jobs j
                       WHERE j.review_id = reviews.id AND j.state IN ('PENDING', 'QUEUED', 'RUNNING'))
@@ -124,7 +143,7 @@ final class ReviewAnalysisLease {
 
     private int recoverLegacy() {
         return jdbc.update("""
-                UPDATE reviews SET current_step = 'DOC_UPLOAD', updated_at = CURRENT_TIMESTAMP
+                UPDATE reviews SET current_step = 'DOC_UPLOAD', analysis_phase = NULL, updated_at = CURRENT_TIMESTAMP
                 WHERE current_step = 'ANALYZING' AND analysis_attempt_id IS NULL
                   AND updated_at < CURRENT_TIMESTAMP - INTERVAL '5' MINUTE
                 """);

@@ -21,6 +21,7 @@ import com.sona.api.question.domain.QuestionOption;
 import com.sona.api.question.domain.QuestionOptionRepository;
 import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.question.domain.QuestionSourceType;
+import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStatus;
@@ -248,15 +249,19 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 // section 방식: 상품요약서만 읽는다. 약관 분석(PRODUCT_ANALYSIS)은 하지 않는다
                 var usage = new ResponsesUsage();
                 stage = "DOCUMENT_READ";
+                lease.recordPhase(reviewId, attempt, AnalysisPhase.READING_DOCUMENTS);
                 var lines = section.read(storage, keys.productGuide(), () -> remaining(started));
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "SECTION_SCOPE";
+                lease.recordPhase(reviewId, attempt, AnalysisPhase.SELECTING_TARGETS);
                 var selected = section.select(lines, remaining(started), usage);
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_GENERATION";
+                lease.recordPhase(reviewId, attempt, AnalysisPhase.GENERATING_QUESTIONS);
                 var sectionGenerated = section.generate(selected, remaining(started), usage);
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_REVIEW";
+                lease.recordPhase(reviewId, attempt, AnalysisPhase.REVIEWING_QUESTIONS);
                 var reviewed = section.review(sectionGenerated, remaining(started), usage);
                 var candidates = reviewed.reviewed();
                 stageStarted = finishStage(timings, stage, stageStarted);
@@ -269,6 +274,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                     stageStarted = finishStage(timings, stage, stageStarted);
                 }
                 stage = "EVIDENCE_VALIDATION";
+                lease.recordPhase(reviewId, attempt, AnalysisPhase.FINALIZING);
                 var chosen = SectionQuestionPipeline.choose(candidates);
                 List<Draft> sectionDrafts =
                         SectionDrafts.from(chosen, SectionQuestionPipeline.casesByItem(sectionGenerated), lines);
@@ -296,14 +302,17 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 log.info("Review analysis saved: reviewId={}, questions={}", reviewId, saved.size());
                 return new Result(null, saved);
             }
+            lease.recordPhase(reviewId, attempt, AnalysisPhase.READING_DOCUMENTS);
             ProductAnalysis product = analyzer.analyze(keys.terms(), keys.productGuide());
             stageStarted = finishStage(timings, stage, stageStarted);
             stage = "DISPUTE_SEARCH";
+            lease.recordPhase(reviewId, attempt, AnalysisPhase.SELECTING_TARGETS);
             List<DisputeHit> hits = search(product, started, reviewId);
             log.info("Review dispute search: reviewId={}, selectedCases={}", reviewId, hits.size());
             var caseSources = new DisputeCitationSources(hits);
             stageStarted = finishStage(timings, stage, stageStarted);
             stage = "DOCUMENT_READ";
+            lease.recordPhase(reviewId, attempt, AnalysisPhase.GENERATING_QUESTIONS);
             ReviewPdfDocuments pdfs =
                     ReviewPdfDocuments.read(storage, keys.terms(), keys.productGuide(), () -> remaining(started));
             var sources = drafts.readCitationSources(pdfs, () -> remaining(started));
@@ -334,12 +343,14 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             }
             stageStarted = finishStage(timings, stage, stageStarted);
             stage = "EVIDENCE_VALIDATION";
+            lease.recordPhase(reviewId, attempt, AnalysisPhase.REVIEWING_QUESTIONS);
             List<Draft> generated = drafts.validate(completed.json(), caseSources, sources, () -> remaining(started));
             if (generated.isEmpty()) {
                 throw new BusinessException(
                         ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
             }
             stageStarted = finishStage(timings, stage, stageStarted);
+            lease.recordPhase(reviewId, attempt, AnalysisPhase.FINALIZING);
             if (pdfsInRequest.size() == 1) {
                 stage = "REASON_REWRITE";
                 var timeout = reasonRewriteTimeout(started);
