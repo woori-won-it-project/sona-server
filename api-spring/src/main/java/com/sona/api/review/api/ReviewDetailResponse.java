@@ -20,9 +20,14 @@ public record ReviewDetailResponse(
         LocalDateTime updatedAt,
         LocalDateTime completedAt,
         @JsonInclude(JsonInclude.Include.NON_NULL) AnalysisPhase analysisPhase,
+        @JsonInclude(JsonInclude.Include.NON_NULL) AnalysisStatus analysisStatus,
         // 끝나지 않은 실험·직접 작성 질문 작업. 없으면 null 로 보낸다
         @JsonInclude(JsonInclude.Include.ALWAYS) ActiveExperiment activeExperiment,
         @JsonInclude(JsonInclude.Include.ALWAYS) ActiveJob activeManualQuestionJob) {
+
+    public enum AnalysisStatus {
+        FAILED
+    }
 
     public record DocumentItem(
             Long documentId,

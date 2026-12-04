@@ -111,6 +111,7 @@ class ReviewQuestionAnalysisHttpTest extends AuthenticatedMockMvcTest {
                         timestamp,
                         null,
                         null,
+                        false,
                         null,
                         null));
         when(storage.head(eq("terms"), any(Duration.class)))
