@@ -7,6 +7,7 @@ import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -48,6 +49,19 @@ public class ManualQuestionJobService {
         jobs.insert(id, targetReview, memberId, questionId, text, review.getUpdatedAt());
         return new Status(id, "PENDING", null, null, null);
     }
+
+    /**
+     * 검수에서 아직 끝나지 않은(PENDING·QUEUED·RUNNING) 작업. 검수 상세의 activeManualQuestionJob 용으로, 검수 소유자 확인은 부르는 쪽이 한다.
+     * 질문 원문은 작업이 끝나면 지워지므로 진행 중일 때만 있다.
+     */
+    @Transactional(readOnly = true)
+    public Optional<ActiveJob> active(long memberId, long reviewId) {
+        return jobs.active(reviewId)
+                .filter(job -> job.memberId() == memberId)
+                .map(job -> new ActiveJob(job.id(), job.state(), job.questionId(), job.text()));
+    }
+
+    public record ActiveJob(UUID jobId, String status, Long questionId, String questionText) {}
 
     public Status status(long memberId, UUID id) {
         return jobs.find(id)

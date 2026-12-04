@@ -158,6 +158,81 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
     }
 
     @Test
+    void sendsNullActiveWorkWhenNothingIsRunning() throws Exception {
+        Long finished = insertExperiment(null, 1, "COMPLETED");
+        insertExperiment(finished, 2, "FAILED");
+        insertManualJob(null, "끝난 질문", "SUCCEEDED");
+        insertManualJob(null, "실패한 질문", "FAILED");
+
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.activeExperiment").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.activeManualQuestionJob").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void exposesTheUnfinishedRerunWithItsGuideToTheOwnerOnly() throws Exception {
+        insertDocument("PRODUCT_GUIDE", 1, "guide-v1.pdf");
+        Long revisedGuide = insertDocument("PRODUCT_GUIDE", 2, "guide-v2.pdf");
+        Long terms = insertDocument("TERMS", 1, "terms.pdf");
+        Long parent = insertExperiment(null, 1, "COMPLETED");
+        Long rerun = insertExperiment(parent, 2, "RUNNING");
+        jdbc.update(
+                "insert into experiment_documents (experiment_id, document_id) values (?, ?), (?, ?)",
+                rerun,
+                revisedGuide,
+                rerun,
+                terms);
+        jdbc.update("update reviews set current_step = 'EXPERIMENT' where id = ?", reviewId);
+
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentStep").value("EXPERIMENT"))
+                .andExpect(jsonPath("$.data.activeExperiment.experimentId").value(rerun))
+                .andExpect(jsonPath("$.data.activeExperiment.experimentType").value("RERUN"))
+                .andExpect(
+                        jsonPath("$.data.activeExperiment.parentExperimentId").value(parent))
+                .andExpect(jsonPath("$.data.activeExperiment.roundNumber").value(2))
+                .andExpect(jsonPath("$.data.activeExperiment.status").value("RUNNING"))
+                .andExpect(jsonPath("$.data.activeExperiment.documentId").value(revisedGuide))
+                .andExpect(jsonPath("$.data.activeExperiment.documentVersion").value(2));
+        mvc.perform(authenticatedDetail(insertMember("review-detail-other")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.data").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void exposesTheInitialExperimentWithoutAParent() throws Exception {
+        Long initial = insertExperiment(null, 1, "RUNNING");
+
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.activeExperiment.experimentId").value(initial))
+                .andExpect(jsonPath("$.data.activeExperiment.experimentType").value("INITIAL"))
+                .andExpect(
+                        jsonPath("$.data.activeExperiment.parentExperimentId").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.data.activeExperiment.documentId").value(org.hamcrest.Matchers.nullValue()));
+    }
+
+    @Test
+    void exposesEachWaitingManualQuestionJobWithItsText() throws Exception {
+        for (String state : java.util.List.of("PENDING", "QUEUED", "RUNNING")) {
+            jdbc.update("delete from manual_question_jobs where review_id = ?", reviewId);
+            UUID job = insertManualJob(null, "입원일당은 얼마인가요?", state);
+
+            mvc.perform(authenticatedDetail(memberId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.activeManualQuestionJob.jobId").value(job.toString()))
+                    .andExpect(jsonPath("$.data.activeManualQuestionJob.status").value(state))
+                    .andExpect(jsonPath("$.data.activeManualQuestionJob.questionId")
+                            .value(org.hamcrest.Matchers.nullValue()))
+                    .andExpect(jsonPath("$.data.activeManualQuestionJob.questionText")
+                            .value("입원일당은 얼마인가요?"));
+        }
+        mvc.perform(authenticatedDetail(insertMember("review-detail-other"))).andExpect(status().isNotFound());
+    }
+
+    @Test
     void rejectsNonOwnersBeforeRequestingStorageMetadata() throws Exception {
         insertDocument("TERMS", 1, "terms.pdf");
         mvc.perform(authenticatedDetail(insertMember("review-detail-other")))
@@ -223,6 +298,25 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
                 version,
                 filename,
                 "test/" + filename);
+    }
+
+    private Long insertExperiment(Long parentId, int round, String status) {
+        return jdbc.queryForObject(
+                "insert into experiments (review_id, parent_experiment_id, round_number, status) values (?, ?, ?, ?) returning id",
+                Long.class,
+                reviewId,
+                parentId,
+                round,
+                status);
+    }
+
+    private UUID insertManualJob(Long questionId, String text, String state) {
+        UUID id = UUID.randomUUID();
+        jdbc.update("""
+                insert into manual_question_jobs (id, review_id, member_id, target_question_id, question_text, review_updated_at, state)
+                values (?, ?, ?, ?, ?, CURRENT_TIMESTAMP, ?)
+                """, id, reviewId, memberId, questionId, text, state);
+        return id;
     }
 
     /** 응답 시각은 JVM 시간대 오프셋을 붙여 보낸다 (이슈 #136) */

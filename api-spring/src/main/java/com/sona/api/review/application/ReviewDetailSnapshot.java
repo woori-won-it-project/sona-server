@@ -3,6 +3,8 @@ package com.sona.api.review.application;
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.sona.api.document.domain.Document;
 import com.sona.api.document.domain.DocumentType;
+import com.sona.api.experiment.application.ActiveExperimentQuery.ActiveExperiment;
+import com.sona.api.question.application.ManualQuestionJobService.ActiveJob;
 import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.ReviewStatus;
 import com.sona.api.review.domain.ReviewStep;
@@ -19,7 +21,9 @@ public record ReviewDetailSnapshot(
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         LocalDateTime completedAt,
-        AnalysisPhase analysisPhase) {
+        AnalysisPhase analysisPhase,
+        ActiveExperiment activeExperiment,
+        ActiveJob activeManualQuestionJob) {
 
     public record DocumentMetadata(
             Long documentId,
