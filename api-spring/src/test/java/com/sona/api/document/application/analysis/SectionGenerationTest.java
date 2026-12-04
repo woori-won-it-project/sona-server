@@ -256,6 +256,41 @@ class SectionGenerationTest {
                 .containsExactly("NO_RULE_CANDIDATE");
     }
 
+    @Test
+    void 잘못된_문항_형식이나_열거값은_유효한_형제_문항과_별도로_기록한다() {
+        var segment = new SectionQuestionGeneration.Segment(
+                "특약", "수술 1회당 지급", List.of(new Candidate("수술 1회당 지급", List.of("1회"))));
+        var generation = new SectionQuestionGeneration(request -> null, query -> List.of(), mapper, "m", null, null);
+        String valid = item("1회", "1회", "2회", "3회", "수술 1회당", "C1", false);
+        var questions = new java.util.ArrayList<SectionQuestionGeneration.Question>();
+        var rejected = new java.util.ArrayList<SectionQuestionGeneration.Rejected>();
+        for (String invalid : List.of(
+                valid.replace("NUMERIC", "UNRECOGNIZED"),
+                valid.replace("OTHER_TARGET", "UNRECOGNIZED"),
+                valid.replace("\"answerReason\":\"이유\",", ""),
+                valid.replace("\"evidenceSentence\":\"문장\"", "\"evidenceSentence\":true"))) {
+            questions.clear();
+            rejected.clear();
+            assertThat(generation.verify(
+                            "{\"questions\":[" + invalid + "]}", segment, List.of(hit("C1")), questions, rejected))
+                    .isEqualTo("INVALID_MODEL_RESPONSE");
+            assertThat(questions).isEmpty();
+            assertThat(rejected)
+                    .extracting(SectionQuestionGeneration.Rejected::reason)
+                    .containsExactly("INVALID_MODEL_RESPONSE");
+            questions.clear();
+            rejected.clear();
+            assertThat(generation.verify(
+                            "{\"questions\":[" + invalid + "," + valid + "]}",
+                            segment,
+                            List.of(hit("C1")),
+                            questions,
+                            rejected))
+                    .isEqualTo("INVALID_MODEL_RESPONSE");
+            assertThat(questions).hasSize(1);
+        }
+    }
+
     private static String rule(String type, String answer, String quote) {
         return "{\"type\":\"" + type + "\",\"questionText\":\"질문\",\"answer\":\"" + answer + "\",\"options\":["
                 + "{\"value\":\"" + answer + "\",\"kind\":\"ANSWER\",\"correct\":true,\"critical\":false},"

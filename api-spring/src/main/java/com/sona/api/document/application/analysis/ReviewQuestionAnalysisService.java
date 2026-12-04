@@ -258,7 +258,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_GENERATION";
                 lease.recordPhase(reviewId, attempt, AnalysisPhase.GENERATING_QUESTIONS);
-                var sectionGenerated = section.generate(selected, remaining(started), usage);
+                var sectionGenerated = section.generate(selected.blocks(), remaining(started), usage);
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_REVIEW";
                 lease.recordPhase(reviewId, attempt, AnalysisPhase.REVIEWING_QUESTIONS);

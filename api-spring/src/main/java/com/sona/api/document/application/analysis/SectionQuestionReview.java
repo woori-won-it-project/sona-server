@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sona.api.document.application.analysis.SectionQuestionGeneration.Option;
 import com.sona.api.document.application.analysis.SectionQuestionGeneration.Question;
 import com.sona.api.document.application.analysis.SectionQuestionGeneration.QuestionType;
+import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.openai.ResponsesClient;
 import com.sona.api.global.openai.ResponsesClient.Completed;
 import com.sona.api.global.openai.ResponsesClient.Request;
@@ -71,6 +72,8 @@ final class SectionQuestionReview {
     private SectionQuestionReview() {}
 
     /** id: 3-2 결과 안 순서(1부터), target: 대상(블록 제목 = 특약 이름) */
+    static final String JUDGE_FAILED = "JUDGE_FAILED";
+
     record Item(int id, String target, Question question) {}
 
     record Drop(int id, String stage, String reason) {}
@@ -242,7 +245,7 @@ final class SectionQuestionReview {
                 futures.forEach((id, f) -> {
                     Scores s = get(f);
                     if (s == null) {
-                        dropped.add(new Drop(id, "JUDGE", "JUDGE_FAILED"));
+                        dropped.add(new Drop(id, "JUDGE", JUDGE_FAILED));
                     } else {
                         scores.put(id, s);
                     }
@@ -265,24 +268,35 @@ final class SectionQuestionReview {
                 return null;
             }
             try {
-                JsonNode root = mapper.readTree(completed.json());
+                JsonNode root = new AnalysisJson(mapper).read(completed.json());
+                if (root == null) {
+                    return null;
+                }
+                AnalysisJson.requireFields(root, "clarity", "evidence", "dispute", "importance", "noLeading");
                 return new Scores(
                         score(root, "clarity"),
                         score(root, "evidence"),
                         score(root, "dispute"),
                         score(root, "importance"),
                         score(root, "noLeading"));
-            } catch (Exception invalid) {
+            } catch (BusinessException invalid) {
                 return null;
             }
         }
 
         private static Score score(JsonNode root, String field) {
-            int value = root.path(field).path("score").asInt(0);
-            if (value < 1 || value > 5) {
-                throw new IllegalArgumentException(field + " score out of range");
+            var criterion = root.path(field);
+            AnalysisJson.requireFields(criterion, "score", "reason");
+            var score = criterion.path("score");
+            var reason = criterion.path("reason");
+            if (!score.isIntegralNumber()
+                    || !score.canConvertToInt()
+                    || score.intValue() < 1
+                    || score.intValue() > 5
+                    || !reason.isTextual()) {
+                throw AnalysisJson.invalid();
             }
-            return new Score(value, root.path(field).path("reason").asText(""));
+            return new Score(score.intValue(), reason.textValue());
         }
 
         String input(Item item, Function<String, CaseInfo> cases) {

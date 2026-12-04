@@ -48,7 +48,8 @@ class SectionOptionRewriteTest {
     void 찍기율이_낮아지고_재심사를_통과하면_오답만_바꾼_문항을_채택한다() {
         var usage = new ResponsesUsage();
         var pipeline = SectionPipelineTest.pipeline(SectionBench.mockServices().client(), halfUntilRewritten(), true);
-        var generated = pipeline.generate(pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage), null, usage);
+        var generated = pipeline.generate(
+                pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage).blocks(), null, usage);
         var reviewed = pipeline.review(generated, null, usage);
         long before = usage.snapshot().calls();
 
@@ -80,7 +81,8 @@ class SectionOptionRewriteTest {
             return mock.respond(request);
         };
         var pipeline = SectionPipelineTest.pipeline(lowClarityAfterRewrite, halfUntilRewritten(), true);
-        var generated = pipeline.generate(pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage), null, usage);
+        var generated = pipeline.generate(
+                pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage).blocks(), null, usage);
         var reviewed = pipeline.review(generated, null, usage);
 
         var outcome = pipeline.rewrite(generated, reviewed, null, usage);
@@ -95,7 +97,8 @@ class SectionOptionRewriteTest {
     void 찍기율이_낮아지지_않으면_재심사_없이_원래_문항을_둔다() {
         var usage = new ResponsesUsage();
         var pipeline = SectionPipelineTest.pipeline(SectionBench.mockServices().client(), halfThenAlways(), true);
-        var generated = pipeline.generate(pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage), null, usage);
+        var generated = pipeline.generate(
+                pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage).blocks(), null, usage);
         var reviewed = pipeline.review(generated, null, usage);
         long before = usage.snapshot().calls();
 
@@ -112,7 +115,8 @@ class SectionOptionRewriteTest {
         var usage = new ResponsesUsage();
         var pipeline = SectionPipelineTest.pipeline(
                 SectionBench.mockServices().client(), SectionPipelineTest.neverCorrect(), true);
-        var generated = pipeline.generate(pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage), null, usage);
+        var generated = pipeline.generate(
+                pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage).blocks(), null, usage);
         var reviewed = pipeline.review(generated, null, usage);
         long before = usage.snapshot().calls();
 
