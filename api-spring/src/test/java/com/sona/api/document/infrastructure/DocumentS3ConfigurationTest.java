@@ -50,9 +50,9 @@ class DocumentS3ConfigurationTest {
                             .hasSingleBean(DocumentStorage.class)
                             .hasSingleBean(DocumentPdfParser.class)
                             .hasSingleBean(DocumentRegistrationService.class);
-                    assertThat(context.getBean(DocumentS3Configuration.DocumentS3Connection.class)
-                                    .credentials())
-                            .isNotNull();
+                    var connection = context.getBean(DocumentS3Configuration.DocumentS3Connection.class);
+                    assertThat(connection.credentials()).isNotNull();
+                    assertThat(connection.presigner()).isNotNull();
                 });
     }
 }

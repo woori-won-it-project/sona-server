@@ -296,6 +296,7 @@ LIMIT 50;
 | 2026-12-04 | 재실험 안정화: 고친 문장은 원래 문장의 읽기 제비를 물려받고 원래보다 덜 읽히지 않는다. 수정 효과는 문구 다듬기 ×1.1 · 문장 나누기 ×1.2 · 괄호에서 꺼내기 최대 1.3배. 용어 목록·같은 구간 메모·같은 메모의 답은 첫 실험 것을 다시 쓴다. 경고 줄은 1곳에만 (7.5, 7.6 규칙 9, 이슈 #164) | 재실험 점수가 오르기도 내리기도 했다. 고친 문장은 글자가 바뀌어 제비를 새로 뽑아 문항마다 최대 5명이 운으로 손해를 봤고, AI 메모·답과 용어 목록이 매번 달라 고치지 않은 문항도 흔들렸다. 경고 줄이 문항 절반을 차지해 수정이 강조에 기댔다 |
 | 2026-12-04 | 직접 작성 질문에서 "각각"이 있거나 묻는 대상을 와/과/랑/및으로 둘 이상 늘어놓은 숫자 질문은 MULTIPLE_NUMERIC_ANSWERS로 막는다. 두 대상의 차이·합계를 묻는 질문은 통과한다. (이슈 #155) | "암 진단비랑 수술비는 각각 얼마인가요?"처럼 정답이 둘인 질문이 검사를 통과해 3지선다 보기와 실험 결과가 틀어짐 |
 | 2026-12-04 | 검수 상세(GET /reviews/{id})에 activeExperiment(끝나지 않은, 즉 COMPLETED·FAILED가 아닌 가장 최근 실험: experimentId·experimentType·parentExperimentId·roundNumber·status·documentId·documentVersion)와 activeManualQuestionJob(PENDING·QUEUED·RUNNING인 직접 작성 작업: jobId·status·questionId·questionText)을 담는다. 없으면 null. 화면은 이 값으로 진행 화면을 복원한다. (이슈 #160) | 실험 중인 검수는 진행 중 실험 ID를 얻을 API가 없어 이어하기가 불가했고, 직접 작성 작업은 같은 탭에서만 복원됨 |
+| 2026-12-04 | 회원 프로필 이미지: members.profile_image_key 에 문서 저장소 접두사 아래 상대 경로(profiles/profile-NN.png)를 두고, GET /auth/me 의 profileImageUrl 로 1시간짜리 S3 presigned GET URL 을 준다. 문서 S3 와 같은 리전·자격증명으로 서명하고 버킷은 비공개 유지. 키·저장소가 없거나 서명 실패면 null → 화면 기본 이미지. 시연 계정 20명은 db/seed 에 공통 규칙 비밀번호의 BCrypt 해시만 둔다 (이슈 #171) | 시연용 회원별 이미지. 버킷 공개나 새 IAM 권한 없이 기존 문서 저장소 권한을 재사용 |
 
 ## 10. 아직 정하지 않은 것
 

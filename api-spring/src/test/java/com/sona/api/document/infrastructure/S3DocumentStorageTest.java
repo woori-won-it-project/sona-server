@@ -21,11 +21,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.ArgumentCaptor;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.awscore.exception.AwsErrorDetails;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkClientException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.http.AbortableInputStream;
+import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
@@ -36,6 +39,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 class S3DocumentStorageTest {
 
@@ -184,5 +188,34 @@ class S3DocumentStorageTest {
 
     private NoSuchKeyException missingKey() {
         return (NoSuchKeyException) NoSuchKeyException.builder().statusCode(404).build();
+    }
+
+    @Test
+    void presignsAOneHourGetUrlForAManagedKeyWithoutCallingS3() throws IOException {
+        try (var presigner = S3Presigner.builder()
+                .region(Region.AP_NORTHEAST_2)
+                .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create("AKIDTEST", "test")))
+                .build()) {
+            var withPresigner = new S3DocumentStorage(client, presigner, BUCKET, PREFIX);
+
+            var url = withPresigner
+                    .presignGet(PREFIX + "profiles/profile-01.png", Duration.ofHours(1))
+                    .orElseThrow()
+                    .toString();
+
+            assertThat(url)
+                    .startsWith(
+                            "https://" + BUCKET + ".s3.ap-northeast-2.amazonaws.com/isolated/profiles/profile-01.png?");
+            assertThat(url).contains("X-Amz-Expires=3600").contains("X-Amz-Signature=");
+            verifyNoInteractions(client);
+            assertThatThrownBy(() -> withPresigner.presignGet("other/profiles/profile-01.png", Duration.ofHours(1)))
+                    .isInstanceOf(StorageException.class);
+        }
+    }
+
+    @Test
+    void returnsNoUrlWithoutAPresigner() throws IOException {
+        assertThat(storage.presignGet(PREFIX + "profiles/profile-01.png", Duration.ofHours(1)))
+                .isEmpty();
     }
 }

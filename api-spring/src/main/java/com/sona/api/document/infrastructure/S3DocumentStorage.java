@@ -4,6 +4,8 @@ import com.sona.api.document.application.DocumentStorage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
@@ -17,6 +19,7 @@ import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
 import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Exception;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 class S3DocumentStorage implements DocumentStorage {
 
@@ -24,14 +27,21 @@ class S3DocumentStorage implements DocumentStorage {
     private static final String PDF = "application/pdf";
 
     private final S3Client client;
+    private final S3Presigner presigner;
     private final String bucket;
     private final String prefix;
 
     S3DocumentStorage(S3Client client, String bucket, String prefix) {
+        this(client, null, bucket, prefix);
+    }
+
+    /** presigner 는 client 와 같은 리전·자격증명으로 만든다. null 이면 서명 URL 을 만들지 않는다. */
+    S3DocumentStorage(S3Client client, S3Presigner presigner, String bucket, String prefix) {
         if (bucket.isBlank() || prefix.isBlank() || prefix.startsWith("/") || !prefix.endsWith("/")) {
             throw new IllegalArgumentException("문서 S3 버킷과 슬래시로 끝나는 상대 접두사를 지정해야 합니다.");
         }
         this.client = client;
+        this.presigner = presigner;
         this.bucket = bucket;
         this.prefix = prefix;
     }
@@ -124,6 +134,21 @@ class S3DocumentStorage implements DocumentStorage {
             }
         } catch (SdkClientException failure) {
             throw new StorageException(FailureReason.OUTCOME_UNKNOWN, failure);
+        }
+    }
+
+    @Override
+    public Optional<URI> presignGet(String key, Duration validFor) throws StorageException {
+        requireManagedKey(key);
+        if (presigner == null) {
+            return Optional.empty();
+        }
+        try {
+            var presigned = presigner.presignGetObject(request -> request.signatureDuration(validFor)
+                    .getObjectRequest(get -> get.bucket(bucket).key(key)));
+            return Optional.of(presigned.url().toURI());
+        } catch (SdkClientException | URISyntaxException failure) {
+            throw new StorageException(FailureReason.FAILED, failure);
         }
     }
 

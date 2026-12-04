@@ -40,7 +40,7 @@ class CookieAuthFlowTest extends AuthHttpTestSupport {
     }
 
     @Test
-    void returnsOnlyCurrentMemberNameAndEmployeeNumberWithoutCsrf() throws Exception {
+    void returnsOnlyCurrentMemberNameEmployeeNumberAndProfileImageUrlWithoutCsrf() throws Exception {
         var login = login();
         var response = currentMember(login);
 
@@ -51,9 +51,12 @@ class CookieAuthFlowTest extends AuthHttpTestSupport {
         var data = body(response).path("data");
         assertThat(data.size()).isEqualTo(1);
         var member = data.path("member");
-        assertThat(member.size()).isEqualTo(2);
+        assertThat(member.size()).isEqualTo(3);
         assertThat(member.path("name").asText()).isEqualTo("인증 테스트");
         assertThat(member.path("employeeNumber").asText()).isEqualTo(EMPLOYEE);
+        // test 프로필에는 문서 저장소(S3)가 없어 프로필 이미지 URL 은 null
+        assertThat(member.has("profileImageUrl")).isTrue();
+        assertThat(member.path("profileImageUrl").isNull()).isTrue();
         verify(members).findById(1L);
     }
 
