@@ -148,6 +148,12 @@ public class ExperimentSteps {
                 rp.getId(), profile, p.getInfoPath(), PersonaCard.forAnswer(p), PersonaCard.forReading(p));
     }
 
+    @Transactional(readOnly = true)
+    public boolean rootUsedDemoRecall(Long rootId) {
+        return rootId != null
+                && readingMemoRepository.existsByExperimentIdAndFirstImpression(rootId, DemoRecallPanel.LABEL);
+    }
+
     /** 보기가 없는 질문 id */
     @Transactional(readOnly = true)
     public List<Long> questionsWithoutOptions(Collection<Long> questionIds) {

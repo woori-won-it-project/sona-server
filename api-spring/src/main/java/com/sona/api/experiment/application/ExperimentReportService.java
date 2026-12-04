@@ -159,7 +159,9 @@ public class ExperimentReportService {
                 .orElse(null);
         boolean correct = r.getGradingResult() == GradingResult.CORRECT;
         boolean critical = !correct && chosen != null && chosen.isCritical();
-        boolean inMemo = ReportCalculator.inMemo(memo == null ? null : memo.getMemo(), correctText);
+        boolean inMemo = memo != null && DemoRecallPanel.LABEL.equals(memo.getFirstImpression())
+                ? r.memoLineNumbers() != null && !r.memoLineNumbers().isEmpty()
+                : ReportCalculator.inMemo(memo == null ? null : memo.getMemo(), correctText);
         return new Row(r, chosen, correct, critical, ReportCalculator.cause(correct, r.getEvidenceSeen(), inMemo));
     }
 
