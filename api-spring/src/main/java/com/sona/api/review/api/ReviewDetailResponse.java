@@ -17,7 +17,12 @@ public record ReviewDetailResponse(
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         LocalDateTime completedAt,
-        @JsonInclude(JsonInclude.Include.NON_NULL) AnalysisPhase analysisPhase) {
+        @JsonInclude(JsonInclude.Include.NON_NULL) AnalysisPhase analysisPhase,
+        @JsonInclude(JsonInclude.Include.NON_NULL) AnalysisStatus analysisStatus) {
+
+    public enum AnalysisStatus {
+        FAILED
+    }
 
     public record DocumentItem(
             Long documentId,

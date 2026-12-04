@@ -19,7 +19,8 @@ public record ReviewDetailSnapshot(
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
         LocalDateTime completedAt,
-        AnalysisPhase analysisPhase) {
+        AnalysisPhase analysisPhase,
+        boolean analysisFailed) {
 
     public record DocumentMetadata(
             Long documentId,

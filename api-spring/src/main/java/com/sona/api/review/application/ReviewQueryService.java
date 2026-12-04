@@ -6,6 +6,7 @@ import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStatus;
+import com.sona.api.review.domain.ReviewStep;
 import java.util.EnumSet;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -49,6 +50,9 @@ public class ReviewQueryService {
                                 .findActiveAnalysisPhase(reviewId)
                                 .map(AnalysisPhase::valueOf)
                                 .orElse(null)
-                        : null);
+                        : null,
+                review.getStatus() == ReviewStatus.IN_PROGRESS
+                        && review.getCurrentStep() == ReviewStep.DOC_UPLOAD
+                        && reviewRepository.hasFailedAnalysisJob(reviewId));
     }
 }

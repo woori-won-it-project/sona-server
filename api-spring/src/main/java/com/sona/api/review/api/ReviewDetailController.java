@@ -55,7 +55,8 @@ public class ReviewDetailController {
                 snapshot.createdAt(),
                 snapshot.updatedAt(),
                 snapshot.completedAt(),
-                snapshot.analysisPhase()));
+                snapshot.analysisPhase(),
+                snapshot.analysisFailed() ? ReviewDetailResponse.AnalysisStatus.FAILED : null));
     }
 
     private Long sizeOf(DocumentStorage documentStorage, DocumentMetadata document, long deadline) {

@@ -24,6 +24,7 @@ import com.sona.api.review.application.ReviewDetailSnapshot;
 import com.sona.api.review.application.ReviewQueryService;
 import com.sona.api.review.domain.ReviewStatus;
 import com.sona.api.review.domain.ReviewStep;
+import jakarta.persistence.EntityManager;
 import java.time.LocalDateTime;
 import java.util.Optional;
 import java.util.UUID;
@@ -48,6 +49,9 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
 
     @Autowired
     JdbcTemplate jdbc;
+
+    @Autowired
+    EntityManager entityManager;
 
     @Autowired
     ObjectMapper objectMapper;
@@ -155,6 +159,35 @@ class ReviewDetailIntegrationTest extends AuthenticatedMockMvcTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.currentStep").value("ANALYZING"))
                 .andExpect(jsonPath("$.data.analysisPhase").doesNotHaveJsonPath());
+    }
+
+    @Test
+    void exposesOnlyConfirmedAnalysisFailureOnAnOwnedReviewAwaitingAnalysis() throws Exception {
+        jdbc.update("UPDATE reviews SET current_step = 'DOC_UPLOAD' WHERE id = ?", reviewId);
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.analysisStatus").doesNotHaveJsonPath());
+
+        jdbc.update(
+                "INSERT INTO review_analysis_jobs (id, review_id, state) VALUES (?, ?, 'FAILED')",
+                UUID.randomUUID(),
+                reviewId);
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.currentStep").value("DOC_UPLOAD"))
+                .andExpect(jsonPath("$.data.analysisStatus").value("FAILED"));
+        mvc.perform(authenticatedDetail(insertMember("other-analysis-owner"))).andExpect(status().isNotFound());
+
+        jdbc.update("UPDATE reviews SET current_step = 'ANALYZING' WHERE id = ?", reviewId);
+        entityManager.clear();
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.analysisStatus").doesNotHaveJsonPath());
+
+        jdbc.update("UPDATE review_analysis_jobs SET state = 'PENDING' WHERE review_id = ?", reviewId);
+        mvc.perform(authenticatedDetail(memberId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.analysisStatus").doesNotHaveJsonPath());
     }
 
     @Test
