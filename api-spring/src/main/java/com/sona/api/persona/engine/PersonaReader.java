@@ -30,6 +30,14 @@ public final class PersonaReader {
     static final double DILIGENCE_HIGH = 0.75;
     static final String MASK = "□□";
     static final String CUT_MARK = "…";
+    /** 재실험에서 고쳐 쓴 문장은 조금 더 읽기 쉽다고 본다 (문구 다듬기도 작게나마 효과가 나도록) */
+    static final double REWRITE_EASE = 1.1;
+    /** 긴 문장을 나눴거나 크게 줄였으면 조금 더 (나눈 문장은 같은 원래 문장을 가리키고, 줄인 문장은 원래의 70% 이하) */
+    static final double SPLIT_EASE = 1.2;
+
+    static final double SHORTER_RATIO = 0.7;
+    /** 고친 문장의 형식(괄호 → 본문 등)으로 오르는 폭의 상한: 원래 값의 이 배수까지 */
+    static final double FORM_GAIN_CAP = 1.3;
 
     private PersonaReader() {}
 
@@ -44,22 +52,60 @@ public final class PersonaReader {
      */
     public static ReadResult read(
             PersonaProfile p, String text, List<ContentUnit> units, List<String> hardTerms, int memoDocChars) {
+        return read(p, text, units, hardTerms, memoDocChars, null);
+    }
+
+    /**
+     * 재실험: 첫 실험 설명서({@code baseline})와 맞대어 읽는다 (이슈 #164).
+     * <ul>
+     *   <li>고친 문장은 원래 문장의 읽기 제비('귀찮음')를 그대로 쓴다. 글자가 바뀌었다고 제비를 새로 뽑지 않는다
+     *   <li>고친 문장의 읽을 확률은 원래 문장보다 낮아지지 않는다 (예외 낱말이 새로 들어가거나 위치가 밀려도)
+     *   <li>질문 핵심 내용이 눈에 띄는 정도도 원래보다 낮아지지 않는다
+     * </ul>
+     * 그래서 수정으로 확률이 오르면 읽는 사람은 늘기만 하고, 얼마나 느는지는 수정 종류(경고 줄 1.3배, 괄호에서 꺼내기 2배,
+     * 문구만 다듬기 그대로)가 정한다.
+     *
+     * @param baseline 첫 실험 설명서 글. null 이면 첫 실험처럼 읽는다
+     */
+    public static ReadResult read(
+            PersonaProfile p,
+            String text,
+            List<ContentUnit> units,
+            List<String> hardTerms,
+            int memoDocChars,
+            String baseline) {
         List<String> sentences = SentenceSplitter.split(text);
         int n = sentences.size();
         boolean[] read = new boolean[n];
+        List<String> before = baseline == null ? null : SentenceSplitter.split(baseline);
+        int[] origin = before == null ? null : SentenceAligner.align(before, sentences);
 
         // 1. 문장 읽기 (첫 문장은 늘 읽는다)
         double readBonus = readBonus(p.literacy());
         for (int i = 0; i < n; i++) {
             String s = sentences.get(i);
             double prob = i == 0 ? 1.0 : ReadingRules.probability(i, n, s, p.diligence(), p.disposition(), readBonus);
-            read[i] = SeededRandom.next(p.seed(), "READ:" + s) < prob;
+            String drawn = s;
+            if (origin != null && origin[i] >= 0) {
+                int o = origin[i];
+                drawn = before.get(o);
+                double was = o == 0
+                        ? 1.0
+                        : ReadingRules.probability(o, before.size(), drawn, p.diligence(), p.disposition(), readBonus);
+                prob = drawn.equals(s)
+                        ? Math.max(prob, was)
+                        : Math.min(1.0, rewrittenValue(prob, was, ease(i, sentences, origin, before)));
+            }
+            read[i] = SeededRandom.next(p.seed(), "READ:" + drawn) < prob;
         }
 
         // 2. 내용 단위 놓치기
         List<String> missed = new ArrayList<>();
         for (ContentUnit unit : units) {
-            double catchProb = catchProbability(p, prominence(unit, sentences));
+            double shown = before == null || before.stream().noneMatch(unit::appearsIn)
+                    ? prominence(unit, sentences)
+                    : Math.max(rerunProminence(unit, sentences, origin, before), prominence(unit, before));
+            double catchProb = catchProbability(p, shown);
             if (SeededRandom.next(p.seed(), "UNIT:" + unit.key()) < catchProb) {
                 continue;
             }
@@ -145,6 +191,43 @@ public final class PersonaReader {
                 .mapToDouble(ReadingRules::formFactor)
                 .max()
                 .orElse(1.0);
+    }
+
+    /**
+     * 고친 문장의 값(읽을 확률·눈에 띄는 정도): 원래보다 낮아지지 않고, 형식으로 오르는 폭은 원래의 {@link #FORM_GAIN_CAP} 배까지.
+     * 그 위에 고쳐 쓴 만큼 읽기 쉬움을 곱한다
+     */
+    static double rewrittenValue(double now, double was, double ease) {
+        double kept = Math.min(Math.max(now, was), was * FORM_GAIN_CAP);
+        return kept * ease;
+    }
+
+    /** 고쳐 쓴 문장의 읽기 쉬움: 나눴거나 크게 줄였으면 {@link #SPLIT_EASE}, 아니면 {@link #REWRITE_EASE} */
+    static double ease(int i, List<String> sentences, int[] origin, List<String> before) {
+        int o = origin[i];
+        boolean split = (i > 0 && origin[i - 1] == o) || (i + 1 < origin.length && origin[i + 1] == o);
+        boolean shorter = sentences.get(i).length() <= before.get(o).length() * SHORTER_RATIO;
+        return split || shorter ? SPLIT_EASE : REWRITE_EASE;
+    }
+
+    /** 재실험에서 내용이 눈에 띄는 정도: 고친 문장은 {@link #rewrittenValue}, 그대로·새 문장(경고 줄)은 형식 그대로 */
+    static double rerunProminence(ContentUnit unit, List<String> sentences, int[] origin, List<String> before) {
+        double best = 0.0;
+        boolean found = false;
+        for (int i = 0; i < sentences.size(); i++) {
+            String s = sentences.get(i);
+            if (!unit.appearsIn(s)) {
+                continue;
+            }
+            found = true;
+            double form = ReadingRules.formFactor(s);
+            int o = origin[i];
+            if (o >= 0 && !before.get(o).equals(s)) {
+                form = rewrittenValue(form, ReadingRules.formFactor(before.get(o)), ease(i, sentences, origin, before));
+            }
+            best = Math.max(best, form);
+        }
+        return found ? best : 1.0;
     }
 
     /** 메모 글자 수 한도 = 설명서 길이 x 단계 비율 x 꼼꼼함 계수(0.6 ~ 1.4) x 나이 배수 */

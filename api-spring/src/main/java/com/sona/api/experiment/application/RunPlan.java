@@ -9,6 +9,8 @@ import java.util.List;
  *
  * @param memoDocChars 메모 한도를 정할 설명서 길이. 첫 실험이면 이번 설명서 길이, 재실험이면 첫 실험 설명서 길이
  *     (고친 설명서가 길어져도 같은 사람의 기억 용량은 그대로 두려고, 이슈 #30)
+ * @param baselineText 재실험이면 첫 실험 설명서 글, 첫 실험이면 null. 고친 문장이 원래 문장의 읽기 제비를 물려받게 한다
+ * @param rootExperimentId 재실험이면 첫 실험 id, 첫 실험이면 null. 바뀌지 않은 부분(용어 목록·구간 메모·답)을 여기서 가져다 쓴다
  */
 public record RunPlan(
         long experimentId,
@@ -16,6 +18,8 @@ public record RunPlan(
         long guideDocumentId,
         String guideText,
         int memoDocChars,
+        String baselineText,
+        Long rootExperimentId,
         List<PersonaSlot> personas,
         List<QuestionSnapshot> questions) {
 

@@ -71,7 +71,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
     static final int MAX_ATTEMPTS = 3;
 
     /** 규칙 9: 경고 줄은 문서 전체에서 중·하가 가장 많이 틀린 이 수의 문항에만 */
-    static final int WARNING_LIMIT = 3;
+    static final int WARNING_LIMIT = 1;
 
     private final ExperimentReportService reportService;
     private final GuideTextReader guideTextReader;
@@ -361,7 +361,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         });
     }
 
-    /** 규칙 9: 고칠 문항(위험·주의) 중 금융지식 중·하 정답률이 가장 낮은 3개 */
+    /** 규칙 9: 고칠 문항(위험·주의) 중 금융지식 중·하 정답률이 가장 낮은 1개. 경고 줄을 남발하면 수정이라기보다 강조에 기대게 된다 */
     static Set<Long> warningQuestionIds(List<QuestionReport> questions) {
         return questions.stream()
                 .filter(q -> q.level() != Level.GOOD)
