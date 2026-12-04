@@ -110,6 +110,8 @@ class ReviewQuestionAnalysisHttpTest extends AuthenticatedMockMvcTest {
                         timestamp,
                         timestamp,
                         null,
+                        null,
+                        null,
                         null));
         when(storage.head(eq("terms"), any(Duration.class)))
                 .thenThrow(new DocumentStorage.StorageException(

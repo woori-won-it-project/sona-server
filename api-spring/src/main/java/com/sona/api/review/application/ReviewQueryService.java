@@ -2,6 +2,8 @@ package com.sona.api.review.application;
 
 import com.sona.api.document.domain.DocumentRepository;
 import com.sona.api.document.domain.DocumentType;
+import com.sona.api.experiment.application.ActiveExperimentQuery;
+import com.sona.api.question.application.ManualQuestionJobService;
 import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
@@ -21,6 +23,8 @@ public class ReviewQueryService {
     private final ReviewRepository reviewRepository;
     private final ReviewFinder reviewFinder;
     private final DocumentRepository documentRepository;
+    private final ActiveExperimentQuery activeExperimentQuery;
+    private final ManualQuestionJobService manualQuestionJobService;
 
     @Transactional(readOnly = true)
     public List<ReviewRepository.ListItem> list(Long memberId, ReviewStatus status, Limit limit) {
@@ -49,6 +53,9 @@ public class ReviewQueryService {
                                 .findActiveAnalysisPhase(reviewId)
                                 .map(AnalysisPhase::valueOf)
                                 .orElse(null)
-                        : null);
+                        : null,
+                // 진행 화면 복원용: 끝나지 않은 실험과 직접 작성 질문 작업 (소유 확인은 위 getOwned)
+                activeExperimentQuery.find(reviewId).orElse(null),
+                manualQuestionJobService.active(memberId, reviewId).orElse(null));
     }
 }

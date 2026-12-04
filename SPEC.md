@@ -291,6 +291,7 @@ LIMIT 50;
 | 2026-12-03 | 문서 등록 칸 확인을 강화: 약관 칸은 파일 이름에 "약관", 상품설명서 칸·10 수정본은 "설명서" 또는 "요약서"가 있어야 올릴 수 있다. 없으면 400 `DOCUMENT_SLOT_MISMATCH`. 프론트도 파일을 고를 때 같은 규칙으로 막는다 (이전 규칙: 한쪽 말만 있을 때만 판단) (이슈 #146) | 강의 자료 같은 보험 문서가 아닌 PDF도 "첨부 완료"로 올라가 분석까지 진행됨 |
 | 2026-12-04 | 분쟁사례 근거의 출처 날짜는 dispute_case.registered_at(게시일)을 쓴다. meta.decision_date(결정일)는 null인 문서가 있어 쓰지 않는다. (이슈 #153) | 로컬 DB 보험 445건 모두 registered_at 이 있지만 meta.decision_date 는 결정일을 못 찾은 문서(예: 64378)에서 null |
 | 2026-12-04 | 직접 작성 질문에서 "각각"이 있거나 묻는 대상을 와/과/랑/및으로 둘 이상 늘어놓은 숫자 질문은 MULTIPLE_NUMERIC_ANSWERS로 막는다. 두 대상의 차이·합계를 묻는 질문은 통과한다. (이슈 #155) | "암 진단비랑 수술비는 각각 얼마인가요?"처럼 정답이 둘인 질문이 검사를 통과해 3지선다 보기와 실험 결과가 틀어짐 |
+| 2026-12-04 | 검수 상세(GET /reviews/{id})에 activeExperiment(끝나지 않은, 즉 COMPLETED·FAILED가 아닌 가장 최근 실험: experimentId·experimentType·parentExperimentId·roundNumber·status·documentId·documentVersion)와 activeManualQuestionJob(PENDING·QUEUED·RUNNING인 직접 작성 작업: jobId·status·questionId·questionText)을 담는다. 없으면 null. 화면은 이 값으로 진행 화면을 복원한다. (이슈 #160) | 실험 중인 검수는 진행 중 실험 ID를 얻을 API가 없어 이어하기가 불가했고, 직접 작성 작업은 같은 탭에서만 복원됨 |
 
 ## 10. 아직 정하지 않은 것
 
