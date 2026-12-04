@@ -25,7 +25,7 @@
   ],
   "uid": "sona-service",
   "title": "SONA · 서비스 상태",
-  "description": "앱 살아있음, 요청 수, 5xx 비율, 응답시간 p95 (actuator 경로 제외)",
+  "description": "앱 상태, API 요청·오류·응답시간, RabbitMQ 큐 처리. 헬스체크·actuator 요청 제외",
   "tags": [
     "sona",
     "prd"
@@ -39,19 +39,61 @@
   },
   "refresh": "1m",
   "schemaVersion": 39,
-  "version": 1,
+  "fiscalYearStartMonth": 0,
+  "liveNow": false,
+  "weekStart": "",
   "templating": {
     "list": []
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "앱 재시작 (배포·롤백 포함)",
+        "enable": false,
+        "iconColor": "orange",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "expr": "changes(process_start_time_seconds{app=\"sona\", env=\"prd\", job=\"sona-api\"}[2m]) > 0",
+        "step": "1m",
+        "titleFormat": "앱 재시작",
+        "textFormat": "배포·롤백·재시작으로 앱이 다시 시작됨"
+      }
+    ]
   },
-  "links": [],
+  "links": [
+    {
+      "title": "SONA 대시보드",
+      "type": "dashboards",
+      "tags": [
+        "sona"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false
+    }
+  ],
   "panels": [
     {
+      "type": "row",
+      "title": "지금 상태",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
       "type": "stat",
-      "title": "앱 살아있음",
-      "description": "Alloy 가 /actuator/prometheus 를 수집할 수 있으면 UP",
+      "title": "앱",
+      "description": "",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -65,15 +107,29 @@
           },
           "expr": "max(up{app=\"sona\", env=\"prd\", job=\"sona-api\"})",
           "legendFormat": "",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
             "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
           },
           "mappings": [
             {
@@ -88,31 +144,8 @@
                   "color": "green"
                 }
               }
-            },
-            {
-              "type": "special",
-              "options": {
-                "match": "null",
-                "result": {
-                  "text": "데이터 없음",
-                  "color": "red"
-                }
-              }
             }
-          ],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 1
-              }
-            ]
-          }
+          ]
         },
         "overrides": []
       },
@@ -126,86 +159,24 @@
         },
         "colorMode": "background",
         "graphMode": "none",
-        "justifyMode": "auto",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
-      },
-      "id": 1,
-      "gridPos": {
-        "h": 4,
-        "w": 4,
-        "x": 0,
-        "y": 0
-      }
-    },
-    {
-      "type": "stat",
-      "title": "분당 요청 수 (현재)",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__rate_interval])) * 60",
-          "legendFormat": "",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "reqpm",
-          "decimals": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
       "id": 2,
       "gridPos": {
         "h": 4,
-        "w": 5,
-        "x": 4,
-        "y": 0
+        "w": 4,
+        "x": 0,
+        "y": 1
       }
     },
     {
       "type": "stat",
-      "title": "5xx 비율 (선택 기간)",
-      "description": "",
+      "title": "재시작 (선택 기간)",
+      "description": "배포·롤백·설정 반영 재시작 포함. 배포할 때마다 1씩 늘어나는 게 정상",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -217,19 +188,19 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum(increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\", status=~\"5..\"}[$__range])) / sum(increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__range]))",
+          "expr": "sum(changes(process_start_time_seconds{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range])) or vector(0)",
           "legendFormat": "",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
             "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -238,17 +209,17 @@
                 "value": null
               },
               {
-                "color": "orange",
-                "value": 0.01
+                "color": "#EAB839",
+                "value": 1
               },
               {
                 "color": "red",
-                "value": 0.05
+                "value": 10
               }
             ]
           },
-          "unit": "percentunit",
-          "decimals": 2
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
@@ -262,22 +233,24 @@
         },
         "colorMode": "value",
         "graphMode": "none",
-        "justifyMode": "auto",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
       "id": 3,
       "gridPos": {
         "h": 4,
-        "w": 5,
-        "x": 9,
-        "y": 0
+        "w": 4,
+        "x": 4,
+        "y": 1
       }
     },
     {
       "type": "stat",
-      "title": "응답시간 p95 (선택 기간)",
-      "description": "고정 SLO 버킷(25ms~30s) 근사값 (이슈 #76)",
+      "title": "요청 수",
+      "description": "",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -289,19 +262,225 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "histogram_quantile(0.95, sum by (le) (increase(http_server_requests_seconds_bucket{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__range])))",
+          "expr": "round(sum(increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range])))",
           "legendFormat": "",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
             "mode": "thresholds"
           },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
           "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "5xx",
+      "description": "서버 오류 응답 수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "round(sum(increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\", status=~\"5..\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "4xx",
+      "description": "로그인 만료·권한·입력 오류 등. 갑자기 늘면 front·server 계약 확인",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "round(sum(increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\", status=~\"4..\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "#EAB839",
+                "value": 20
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "평균 응답시간",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(increase(http_server_requests_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range])) / sum(increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -319,70 +498,7 @@
               }
             ]
           },
-          "unit": "s",
-          "decimals": 2
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "textMode": "auto",
-        "orientation": "auto"
-      },
-      "id": 4,
-      "gridPos": {
-        "h": 4,
-        "w": 5,
-        "x": 14,
-        "y": 0
-      }
-    },
-    {
-      "type": "stat",
-      "title": "요청 수 (선택 기간)",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__range]))",
-          "legendFormat": "",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
           "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
           "decimals": 0
         },
         "overrides": []
@@ -397,21 +513,36 @@
         },
         "colorMode": "value",
         "graphMode": "none",
-        "justifyMode": "auto",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
-      "id": 5,
+      "id": 7,
       "gridPos": {
         "h": 4,
-        "w": 5,
-        "x": 19,
-        "y": 0
+        "w": 4,
+        "x": 20,
+        "y": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "추이",
+      "collapsed": false,
+      "panels": [],
+      "id": 8,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
       }
     },
     {
       "type": "timeseries",
-      "title": "분당 요청 수",
+      "title": "분당 요청 · 오류",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -424,7 +555,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__rate_interval])) * 60",
+          "expr": "sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__rate_interval])) * 60",
           "legendFormat": "전체",
           "range": true,
           "instant": false,
@@ -436,7 +567,19 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\", status=~\"5..\"}[$__rate_interval])) * 60",
+          "expr": "sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\", status=~\"4..\"}[$__rate_interval])) * 60",
+          "legendFormat": "4xx",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\", status=~\"5..\"}[$__rate_interval])) * 60",
           "legendFormat": "5xx",
           "range": true,
           "instant": false,
@@ -445,33 +588,72 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "reqpm",
           "color": {
             "mode": "palette-classic"
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "reqpm",
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
             "showPoints": "never",
             "spanNulls": true,
             "stacking": {
               "mode": "none",
               "group": "A"
-            }
-          }
+            },
+            "axisSoftMin": 0
+          },
+          "decimals": 1
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4xx"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "#EAB839"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "전체"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -484,17 +666,121 @@
           "sort": "desc"
         }
       },
-      "id": 6,
+      "id": 9,
       "gridPos": {
         "h": 8,
-        "w": 8,
+        "w": 12,
         "x": 0,
-        "y": 4
+        "y": 6
       }
     },
     {
       "type": "timeseries",
-      "title": "5xx 비율",
+      "title": "응답시간 (평균 · 가장 느린 요청)",
+      "description": "가장 느린 요청이 30초에 가까우면 CloudFront 504 위험",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(rate(http_server_requests_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__rate_interval])) / sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__rate_interval]))",
+          "legendFormat": "평균",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max(http_server_requests_seconds_max{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"})",
+          "legendFormat": "가장 느린 요청",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "가장 느린 요청"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
+      }
+    },
+    {
+      "type": "row",
+      "title": "API별 (선택 기간)",
+      "collapsed": false,
+      "panels": [],
+      "id": 11,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      }
+    },
+    {
+      "type": "table",
+      "title": "API별 요청·오류·응답시간",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -507,162 +793,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\", status=~\"5..\"}[$__rate_interval])) / sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__rate_interval]))",
-          "legendFormat": "5xx 비율",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "percentunit",
-          "min": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 7,
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 4
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "응답시간 p95",
-      "description": "p95 는 고정 SLO 버킷 근사값 (이슈 #76)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__rate_interval])))",
-          "legendFormat": "p95",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(rate(http_server_requests_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__rate_interval])) / sum(rate(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__rate_interval]))",
-          "legendFormat": "평균",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "s",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 8,
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 4
-      }
-    },
-    {
-      "type": "table",
-      "title": "API(uri)별 Top 5 (선택 기간, 요청 수 순)",
-      "description": "에러는 5xx(서버 오류)만 센다. 401·404 같은 4xx 는 정상 흐름에서도 나와 제외. p95 는 고정 SLO 버킷 근사값",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum by (method, uri) (increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__range]))",
+          "expr": "sum by (method, uri) (increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range]))",
           "legendFormat": "",
           "range": false,
           "instant": true,
@@ -674,7 +805,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (method, uri) (increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\", status=~\"5..\"}[$__range]))",
+          "expr": "sum by (method, uri) (increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\", status=~\"4..\"}[$__range])) or (0 * sum by (method, uri) (increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range])))",
           "legendFormat": "",
           "range": false,
           "instant": true,
@@ -686,116 +817,159 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "histogram_quantile(0.95, sum by (method, uri, le) (increase(http_server_requests_seconds_bucket{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*\"}[$__range])))",
+          "expr": "sum by (method, uri) (increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\", status=~\"5..\"}[$__range])) or (0 * sum by (method, uri) (increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range])))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (method, uri) (increase(http_server_requests_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range])) / sum by (method, uri) (increase(http_server_requests_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max by (method, uri) (max_over_time(http_server_requests_seconds_max{app=\"sona\", env=\"prd\", job=\"sona-api\", uri!~\"/actuator.*|/api/health\"}[$__range]))",
           "legendFormat": "",
           "range": false,
           "instant": true,
           "format": "table"
         }
       ],
-      "transformations": [
-        {
-          "id": "merge",
-          "options": {}
-        },
-        {
-          "id": "organize",
-          "options": {
-            "excludeByName": {
-              "Time": true
-            },
-            "renameByName": {
-              "method": "메서드",
-              "uri": "API",
-              "Value #A": "요청 수",
-              "Value #B": "에러(5xx)",
-              "Value #C": "p95"
-            },
-            "indexByName": {
-              "method": 0,
-              "uri": 1,
-              "Value #A": 2,
-              "Value #B": 3,
-              "Value #C": 4
-            }
-          }
-        },
-        {
-          "id": "sortBy",
-          "options": {
-            "sort": [
-              {
-                "field": "요청 수",
-                "desc": true
-              }
-            ]
-          }
-        },
-        {
-          "id": "limit",
-          "options": {
-            "limitField": 5
-          }
-        }
-      ],
       "fieldConfig": {
         "defaults": {
-          "color": {
-            "mode": "palette-classic"
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          }
+          "unit": "short"
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "p95"
+              "options": "요청"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "4xx"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "5xx"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "평균"
             },
             "properties": [
               {
                 "id": "unit",
                 "value": "s"
-              },
-              {
-                "id": "decimals",
-                "value": 2
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "요청 수"
+              "options": "최대"
             },
             "properties": [
               {
-                "id": "decimals",
-                "value": 0
+                "id": "unit",
+                "value": "s"
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "에러(5xx)"
+              "options": "5xx"
             },
             "properties": [
               {
-                "id": "decimals",
-                "value": 0
+                "id": "custom.cellOptions",
+                "value": {
+                  "type": "color-text"
+                }
               },
               {
-                "id": "noValue",
-                "value": "0"
+                "id": "thresholds",
+                "value": {
+                  "mode": "absolute",
+                  "steps": [
+                    {
+                      "color": "green",
+                      "value": null
+                    },
+                    {
+                      "color": "red",
+                      "value": 1
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "메서드"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
               }
             ]
           }
@@ -804,16 +978,552 @@
       "options": {
         "showHeader": true,
         "cellHeight": "sm",
-        "footer": {
-          "show": false
-        }
+        "sortBy": [
+          {
+            "displayName": "요청",
+            "desc": true
+          }
+        ]
       },
-      "id": 9,
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Value #A",
+                "Value #B",
+                "Value #C",
+                "Value #D",
+                "Value #E",
+                "method",
+                "uri"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Value #A": "요청",
+              "Value #B": "4xx",
+              "Value #C": "5xx",
+              "Value #D": "평균",
+              "Value #E": "최대",
+              "method": "메서드",
+              "uri": "API"
+            },
+            "indexByName": {
+              "method": 0,
+              "uri": 1,
+              "Value #A": 2,
+              "Value #B": 3,
+              "Value #C": 4,
+              "Value #D": 5,
+              "Value #E": 6
+            }
+          }
+        }
+      ],
+      "id": 12,
       "gridPos": {
-        "h": 8,
+        "h": 10,
         "w": 24,
         "x": 0,
-        "y": 12
+        "y": 15
+      }
+    },
+    {
+      "type": "row",
+      "title": "작업 큐 (RabbitMQ, 선택 기간)",
+      "collapsed": false,
+      "panels": [],
+      "id": 13,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 25
+      }
+    },
+    {
+      "type": "table",
+      "title": "큐별 처리",
+      "description": "큐에서 꺼내 끝낼 때까지 걸린 시간 = 작업 1건 시간",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (queue) (increase(spring_rabbitmq_listener_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (queue) (increase(spring_rabbitmq_listener_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range])) / sum by (queue) (increase(spring_rabbitmq_listener_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max by (queue) (max_over_time(spring_rabbitmq_listener_seconds_max{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "처리 건수"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "평균 처리시간"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최대 처리시간"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "큐"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "sona.review-analysis.run": {
+                        "text": "문서 분석",
+                        "index": 0
+                      },
+                      "sona.experiment.run": {
+                        "text": "실험",
+                        "index": 1
+                      },
+                      "sona.revision.run": {
+                        "text": "수정 제안",
+                        "index": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "처리 건수",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Value #A",
+                "Value #B",
+                "Value #C",
+                "queue"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Value #A": "처리 건수",
+              "Value #B": "평균 처리시간",
+              "Value #C": "최대 처리시간",
+              "queue": "큐"
+            },
+            "indexByName": {
+              "queue": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3
+            }
+          }
+        }
+      ],
+      "id": 14,
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 26
+      }
+    },
+    {
+      "type": "stat",
+      "title": "발행 실패",
+      "description": "작업을 큐에 못 넣은 횟수. DB 상태 기반으로 다시 발행됨",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "round(sum(increase(rabbitmq_failed_to_publish_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 15,
+      "gridPos": {
+        "h": 7,
+        "w": 3,
+        "x": 12,
+        "y": 26
+      }
+    },
+    {
+      "type": "stat",
+      "title": "거절",
+      "description": "처리 중 예외로 거절된 메시지. 3번 넘으면 .dead 큐로",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "round(sum(increase(rabbitmq_rejected_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 16,
+      "gridPos": {
+        "h": 7,
+        "w": 3,
+        "x": 15,
+        "y": 26
+      }
+    },
+    {
+      "type": "stat",
+      "title": "재전달",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "round(sum(increase(rabbitmq_requeued_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 17,
+      "gridPos": {
+        "h": 7,
+        "w": 3,
+        "x": 18,
+        "y": 26
+      }
+    },
+    {
+      "type": "stat",
+      "title": "브로커 연결",
+      "description": "0이면 RabbitMQ 연결 끊김",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(rabbitmq_connections{app=\"sona\", env=\"prd\", job=\"sona-api\"})",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 18,
+      "gridPos": {
+        "h": 7,
+        "w": 3,
+        "x": 21,
+        "y": 26
       }
     }
   ]

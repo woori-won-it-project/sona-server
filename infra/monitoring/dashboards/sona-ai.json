@@ -7,6 +7,14 @@
       "type": "datasource",
       "pluginId": "prometheus",
       "pluginName": "Prometheus"
+    },
+    {
+      "name": "DS_LOKI",
+      "label": "Loki",
+      "description": "Grafana Cloud Logs (Loki)",
+      "type": "datasource",
+      "pluginId": "loki",
+      "pluginName": "Loki"
     }
   ],
   "__requires": [
@@ -21,11 +29,17 @@
       "id": "prometheus",
       "name": "Prometheus",
       "version": "1.0.0"
+    },
+    {
+      "type": "datasource",
+      "id": "loki",
+      "name": "Loki",
+      "version": "1.0.0"
     }
   ],
   "uid": "sona-ai",
   "title": "SONA · AI 비용·품질",
-  "description": "LLM 호출 수·실패율·응답시간, 토큰, 예상 비용 (단가는 sona.llm.pricing 설정 기준)",
+  "description": "GPT 사용량·비용·실패, 문서 분석·실험·수정 제안의 소요시간. p95 대신 실제 평균·최대",
   "tags": [
     "sona",
     "prd"
@@ -34,24 +48,66 @@
   "editable": true,
   "graphTooltip": 1,
   "time": {
-    "from": "now-6h",
+    "from": "now/d",
     "to": "now"
   },
   "refresh": "1m",
   "schemaVersion": 39,
-  "version": 1,
+  "fiscalYearStartMonth": 0,
+  "liveNow": false,
+  "weekStart": "",
   "templating": {
     "list": []
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "앱 재시작 (배포·롤백 포함)",
+        "enable": false,
+        "iconColor": "orange",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "expr": "changes(process_start_time_seconds{app=\"sona\", env=\"prd\", job=\"sona-api\"}[2m]) > 0",
+        "step": "1m",
+        "titleFormat": "앱 재시작",
+        "textFormat": "배포·롤백·재시작으로 앱이 다시 시작됨"
+      }
+    ]
   },
-  "links": [],
+  "links": [
+    {
+      "title": "SONA 대시보드",
+      "type": "dashboards",
+      "tags": [
+        "sona"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false
+    }
+  ],
   "panels": [
     {
+      "type": "row",
+      "title": "GPT 사용량 (선택 기간)",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
       "type": "stat",
-      "title": "호출 수 (선택 기간)",
-      "description": "",
+      "title": "GPT 호출",
+      "description": "모든 GPT 호출 수 (분석·실험·수정 제안)",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -63,19 +119,19 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "round(sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range])))",
+          "expr": "round(sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))) or vector(0)",
           "legendFormat": "",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -85,6 +141,7 @@
               }
             ]
           },
+          "mappings": [],
           "decimals": 0
         },
         "overrides": []
@@ -99,22 +156,24 @@
         },
         "colorMode": "value",
         "graphMode": "none",
-        "justifyMode": "auto",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
-      "id": 1,
+      "id": 2,
       "gridPos": {
-        "h": 5,
+        "h": 4,
         "w": 4,
         "x": 0,
-        "y": 0
+        "y": 1
       }
     },
     {
       "type": "stat",
-      "title": "실패율 (선택 기간)",
-      "description": "",
+      "title": "호출 실패",
+      "description": "타임아웃·429·5xx 등으로 실패한 GPT 호출",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -126,19 +185,19 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"failure\"}[$__range])) / sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
+          "expr": "round(sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"failure\"}[$__range]))) or vector(0)",
           "legendFormat": "",
-          "range": true,
-          "instant": false,
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
             "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -148,80 +207,16 @@
               },
               {
                 "color": "orange",
-                "value": 0.02
+                "value": 1
               },
               {
                 "color": "red",
-                "value": 0.1
+                "value": 10
               }
             ]
-          },
-          "unit": "percentunit",
-          "decimals": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "textMode": "auto",
-        "orientation": "auto"
-      },
-      "id": 2,
-      "gridPos": {
-        "h": 5,
-        "w": 4,
-        "x": 4,
-        "y": 0
-      }
-    },
-    {
-      "type": "stat",
-      "title": "응답시간 p95 (선택 기간)",
-      "description": "고정 SLO 버킷(1s~300s) 근사값 (이슈 #76)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "histogram_quantile(0.95, sum by (le) (increase(sona_llm_calls_seconds_bucket{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range])))",
-          "legendFormat": "",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
           },
           "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "s",
-          "decimals": 1
+          "decimals": 0
         },
         "overrides": []
       },
@@ -235,151 +230,23 @@
         },
         "colorMode": "value",
         "graphMode": "none",
-        "justifyMode": "auto",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
       "id": 3,
       "gridPos": {
-        "h": 5,
+        "h": 4,
         "w": 4,
-        "x": 8,
-        "y": 0
+        "x": 4,
+        "y": 1
       }
     },
     {
       "type": "stat",
-      "title": "예상 비용 (선택 기간 합계)",
-      "description": "토큰 × sona.llm.pricing 단가. 단가 설정이 없는 모델은 0. 앱 재시작과 관계없이 선택 기간 동안 늘어난 양",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(increase(sona_llm_cost_usd_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
-          "legendFormat": "",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "currencyUSD",
-          "decimals": 2
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "textMode": "auto",
-        "orientation": "auto"
-      },
-      "id": 4,
-      "gridPos": {
-        "h": 5,
-        "w": 6,
-        "x": 12,
-        "y": 0
-      }
-    },
-    {
-      "type": "stat",
-      "title": "오늘 예상 비용",
-      "description": "오늘 0시부터",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum(increase(sona_llm_cost_usd_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
-          "legendFormat": "",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "currencyUSD",
-          "decimals": 2
-        },
-        "overrides": []
-      },
-      "options": {
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "textMode": "auto",
-        "orientation": "auto"
-      },
-      "timeFrom": "now/d",
-      "hideTimeOverride": false,
-      "id": 5,
-      "gridPos": {
-        "h": 5,
-        "w": 6,
-        "x": 18,
-        "y": 0
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "호출 수 (provider / model / prompt, 10분 단위)",
+      "title": "실패율",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -392,19 +259,302 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (provider, model, prompt) (increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[10m]))",
-          "legendFormat": "{{provider}} · {{model}} · {{prompt}}",
-          "range": true,
-          "instant": false,
+          "expr": "(sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"failure\"}[$__range])) or vector(0)) / sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "percentunit",
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 0.01
+              },
+              {
+                "color": "red",
+                "value": 0.05
+              }
+            ]
           },
           "mappings": [],
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 4,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "입력 토큰",
+      "description": "비용은 호출 수보다 토큰이 결정",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(increase(sona_llm_tokens_total{app=\"sona\", env=\"prd\", job=\"sona-api\", type=\"input\"}[$__range])) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "출력 토큰",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(increase(sona_llm_tokens_total{app=\"sona\", env=\"prd\", job=\"sona-api\", type=\"output\"}[$__range])) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 6,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 1
+      }
+    },
+    {
+      "type": "stat",
+      "title": "예상 비용",
+      "description": "Parameter Store 에 sona.llm.pricing.<model>.input/.output 단가가 없으면 $0 으로 나옴",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(increase(sona_llm_cost_usd_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range])) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "currencyUSD",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 7,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 1
+      }
+    },
+    {
+      "type": "row",
+      "title": "문서 분석 (선택 기간, 로그의 실제 소요시간 totalMs 기준)",
+      "collapsed": false,
+      "panels": [],
+      "id": 8,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      }
+    },
+    {
+      "type": "stat",
+      "title": "분석 성공",
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(count_over_time({app=\"sona\", env=\"prd\", service=\"api-spring\"} |= \"Review analysis timing\" | regexp \"pipeline=(?P<pipeline>[a-z-]+), saved=(?P<saved>[a-z]+), totalMs=(?P<totalMs>[0-9]+)\" | saved=\"true\" [$__range])) or vector(0)",
+          "legendFormat": "",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -414,19 +564,715 @@
               }
             ]
           },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 9,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 6
+      }
+    },
+    {
+      "type": "stat",
+      "title": "분석 실패",
+      "description": "0문항·AI 오류로 저장 못 한 분석. 원인은 로그 대시보드 '분석·실험 결과'",
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "sum(count_over_time({app=\"sona\", env=\"prd\", service=\"api-spring\"} |= \"Review analysis timing\" | regexp \"pipeline=(?P<pipeline>[a-z-]+), saved=(?P<saved>[a-z]+), totalMs=(?P<totalMs>[0-9]+)\" | saved=\"false\" [$__range])) or vector(0)",
+          "legendFormat": "",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 10,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 6
+      }
+    },
+    {
+      "type": "stat",
+      "title": "성공 1건 평균",
+      "description": "목표 4분(240초) 이내",
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "avg_over_time({app=\"sona\", env=\"prd\", service=\"api-spring\"} |= \"Review analysis timing\" | regexp \"pipeline=(?P<pipeline>[a-z-]+), saved=(?P<saved>[a-z]+), totalMs=(?P<totalMs>[0-9]+)\" | saved=\"true\" | unwrap totalMs [$__range]) by () / 1000",
+          "legendFormat": "",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:초",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 240
+              },
+              {
+                "color": "red",
+                "value": 360
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 11,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 6
+      }
+    },
+    {
+      "type": "stat",
+      "title": "성공 1건 최대",
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "max_over_time({app=\"sona\", env=\"prd\", service=\"api-spring\"} |= \"Review analysis timing\" | regexp \"pipeline=(?P<pipeline>[a-z-]+), saved=(?P<saved>[a-z]+), totalMs=(?P<totalMs>[0-9]+)\" | saved=\"true\" | unwrap totalMs [$__range]) by () / 1000",
+          "legendFormat": "",
+          "queryType": "instant"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:초",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 240
+              },
+              {
+                "color": "red",
+                "value": 360
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 12,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 12,
+        "y": 6
+      }
+    },
+    {
+      "type": "bargauge",
+      "title": "단계별 평균 시간 (성공한 단계)",
+      "description": "분석 한 번이 어느 단계에서 오래 걸리는지 (위에서부터 실행 순서)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"DOCUMENT_READ\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"DOCUMENT_READ\"}[$__range]))",
+          "legendFormat": "1 문서 읽기 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"SECTION_SCOPE\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"SECTION_SCOPE\"}[$__range]))",
+          "legendFormat": "2 범위 고르기 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_INPUT\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_INPUT\"}[$__range]))",
+          "legendFormat": "2 입력 준비 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_GENERATION\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_GENERATION\"}[$__range]))",
+          "legendFormat": "3 질문 생성 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "E",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_REVIEW\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_REVIEW\"}[$__range]))",
+          "legendFormat": "4 품질·찍기 심사 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "F",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_REWRITE\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_REWRITE\"}[$__range]))",
+          "legendFormat": "5 오답 다시 쓰기 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "G",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"EVIDENCE_VALIDATION\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"EVIDENCE_VALIDATION\"}[$__range]))",
+          "legendFormat": "6 근거 확인 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "H",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"REASON_REWRITE\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"REASON_REWRITE\"}[$__range]))",
+          "legendFormat": "6 이유 다듬기 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "I",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_SAVE\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"QUESTION_SAVE\"}[$__range]))",
+          "legendFormat": "7 저장 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "J",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (pipeline) (increase(sona_analysis_stage_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"RECOVERY\"}[$__range])) / sum by (pipeline) (increase(sona_analysis_stage_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\", stage=\"RECOVERY\"}[$__range]))",
+          "legendFormat": "정리 · {{pipeline}}",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "blue",
+                "value": null
+              }
+            ]
+          },
+          "decimals": 1
+        },
+        "overrides": []
+      },
+      "options": {
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        }
+      },
+      "id": 13,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 6
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "분석 1건 소요시간 (실행마다)",
+      "description": "점 하나가 분석 한 번",
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "max_over_time({app=\"sona\", env=\"prd\", service=\"api-spring\"} |= \"Review analysis timing\" | regexp \"pipeline=(?P<pipeline>[a-z-]+), saved=(?P<saved>[a-z]+), totalMs=(?P<totalMs>[0-9]+)\" | saved=\"true\" | unwrap totalMs [5m]) by (pipeline) / 1000",
+          "legendFormat": "성공 · {{pipeline}}",
+          "queryType": "range"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "max_over_time({app=\"sona\", env=\"prd\", service=\"api-spring\"} |= \"Review analysis timing\" | regexp \"pipeline=(?P<pipeline>[a-z-]+), saved=(?P<saved>[a-z]+), totalMs=(?P<totalMs>[0-9]+)\" | saved=\"false\" | unwrap totalMs [5m]) by (pipeline) / 1000",
+          "legendFormat": "실패 · {{pipeline}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "실패.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 8
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byRegexp",
+              "options": "성공.*"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "green"
+                }
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "points"
+              },
+              {
+                "id": "custom.pointSize",
+                "value": 8
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 14,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 14
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "분석 GPT 호출 (프롬프트별, 10분 단위)",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (prompt) (increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", prompt=~\"section_.*|review_.*\"}[$__interval]))",
+          "legendFormat": "{{prompt}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
           "custom": {
             "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 60,
+            "lineWidth": 2,
+            "fillOpacity": 80,
+            "gradientMode": "opacity",
             "showPoints": "never",
             "spanNulls": true,
             "stacking": {
               "mode": "normal",
               "group": "A"
-            }
-          }
+            },
+            "axisSoftMin": 0
+          },
+          "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "section_rider_issue"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "분석(section) · 특약 쟁점 판정"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "section_question_generation"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "분석(section) · 질문 생성"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "section_question_review"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "분석(section) · 품질 심사"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "section_option_rewrite"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "분석(section) · 오답 다시 쓰기"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "review_product_analysis"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "분석(pdf) · 상품 분석"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "review_question_drafts"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "분석(pdf) · 질문 생성"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "review_question_reasons"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "분석(pdf) · 이유 다듬기"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "guide_hard_terms"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "실험 · 어려운 용어 뽑기"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "persona_read"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "실험 · 페르소나 메모"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "persona_answer"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "실험 · 페르소나 답변"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "revision_suggest"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "수정 제안"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -440,18 +1286,31 @@
         }
       },
       "interval": "10m",
-      "id": 6,
+      "id": 15,
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 5
+        "w": 8,
+        "x": 8,
+        "y": 14
       }
     },
     {
-      "type": "timeseries",
-      "title": "실패율 (prompt 별, 30분 창)",
-      "description": "호출이 드물어 30분 창으로 계산",
+      "type": "row",
+      "title": "실험 · 수정 제안 (선택 기간)",
+      "collapsed": false,
+      "panels": [],
+      "id": 16,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      }
+    },
+    {
+      "type": "stat",
+      "title": "실험 성공",
+      "description": "",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -463,19 +1322,19 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (prompt) (increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"failure\"}[30m])) / sum by (prompt) (increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[30m]))",
-          "legendFormat": "{{prompt}}",
-          "range": true,
-          "instant": false,
+          "expr": "round(sum(increase(sona_experiment_runs_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -485,45 +1344,257 @@
               }
             ]
           },
-          "unit": "percentunit",
-          "min": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
-      "id": 7,
+      "id": 17,
       "gridPos": {
-        "h": 8,
-        "w": 12,
+        "h": 4,
+        "w": 4,
+        "x": 0,
+        "y": 23
+      }
+    },
+    {
+      "type": "stat",
+      "title": "실험 실패",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "round(sum(increase(sona_experiment_runs_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"failure\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 18,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 4,
+        "y": 23
+      }
+    },
+    {
+      "type": "stat",
+      "title": "실험 평균 시간",
+      "description": "페르소나 수에 따라 달라짐 (81명 기준 약 5분)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum(increase(sona_experiment_runs_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\"}[$__range])) / sum(increase(sona_experiment_runs_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:초",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 300
+              },
+              {
+                "color": "red",
+                "value": 600
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 19,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 8,
+        "y": 23
+      }
+    },
+    {
+      "type": "stat",
+      "title": "실험 최대 시간",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max(max_over_time(sona_experiment_runs_seconds_max{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix:초",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "orange",
+                "value": 300
+              },
+              {
+                "color": "red",
+                "value": 600
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 20,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
         "x": 12,
-        "y": 5
+        "y": 23
       }
     },
     {
-      "type": "timeseries",
-      "title": "응답시간 p95 (prompt 별, 30분 창)",
-      "description": "고정 SLO 버킷 근사값. 호출이 드물어 30분 창으로 계산",
+      "type": "stat",
+      "title": "수정 제안 성공",
+      "description": "수정 제안 GPT 호출 기준 (재시도 포함)",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -535,19 +1606,19 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "histogram_quantile(0.95, sum by (prompt, le) (increase(sona_llm_calls_seconds_bucket{app=\"sona\", env=\"prd\", job=\"sona-api\"}[30m])))",
-          "legendFormat": "{{prompt}}",
-          "range": true,
-          "instant": false,
+          "expr": "round(sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", prompt=\"revision_suggest\", outcome=\"success\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -557,38 +1628,374 @@
               }
             ]
           },
-          "unit": "s",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
+          "mappings": [],
+          "decimals": 0
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
-      "id": 8,
+      "id": 21,
       "gridPos": {
-        "h": 8,
+        "h": 4,
+        "w": 4,
+        "x": 16,
+        "y": 23
+      }
+    },
+    {
+      "type": "stat",
+      "title": "수정 제안 실패",
+      "description": "",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "round(sum(increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", prompt=\"revision_suggest\", outcome=\"failure\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 22,
+      "gridPos": {
+        "h": 4,
+        "w": 4,
+        "x": 20,
+        "y": 23
+      }
+    },
+    {
+      "type": "row",
+      "title": "프롬프트별 상세 (선택 기간)",
+      "collapsed": false,
+      "panels": [],
+      "id": 23,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 27
+      }
+    },
+    {
+      "type": "table",
+      "title": "프롬프트별 호출·실패·응답시간",
+      "description": "같은 작업이 느려지거나 실패가 몰리면 여기서 보임",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (prompt) (increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (prompt) (increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"failure\"}[$__range])) or (0 * sum by (prompt) (increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range])))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "sum by (prompt) (increase(sona_llm_calls_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range])) / sum by (prompt) (increase(sona_llm_calls_seconds_count{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        },
+        {
+          "refId": "D",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max by (prompt) (max_over_time(sona_llm_calls_seconds_max{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            }
+          },
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "호출"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "실패"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "short"
+              },
+              {
+                "id": "decimals",
+                "value": 0
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "평균 응답"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최대 응답"
+            },
+            "properties": [
+              {
+                "id": "unit",
+                "value": "s"
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "작업"
+            },
+            "properties": [
+              {
+                "id": "mappings",
+                "value": [
+                  {
+                    "type": "value",
+                    "options": {
+                      "section_rider_issue": {
+                        "text": "분석(section) · 특약 쟁점 판정",
+                        "index": 0
+                      },
+                      "section_question_generation": {
+                        "text": "분석(section) · 질문 생성",
+                        "index": 1
+                      },
+                      "section_question_review": {
+                        "text": "분석(section) · 품질 심사",
+                        "index": 2
+                      },
+                      "section_option_rewrite": {
+                        "text": "분석(section) · 오답 다시 쓰기",
+                        "index": 3
+                      },
+                      "review_product_analysis": {
+                        "text": "분석(pdf) · 상품 분석",
+                        "index": 4
+                      },
+                      "review_question_drafts": {
+                        "text": "분석(pdf) · 질문 생성",
+                        "index": 5
+                      },
+                      "review_question_reasons": {
+                        "text": "분석(pdf) · 이유 다듬기",
+                        "index": 6
+                      },
+                      "guide_hard_terms": {
+                        "text": "실험 · 어려운 용어 뽑기",
+                        "index": 7
+                      },
+                      "persona_read": {
+                        "text": "실험 · 페르소나 메모",
+                        "index": 8
+                      },
+                      "persona_answer": {
+                        "text": "실험 · 페르소나 답변",
+                        "index": 9
+                      },
+                      "revision_suggest": {
+                        "text": "수정 제안",
+                        "index": 10
+                      }
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "cellHeight": "sm",
+        "sortBy": [
+          {
+            "displayName": "호출",
+            "desc": true
+          }
+        ]
+      },
+      "transformations": [
+        {
+          "id": "merge",
+          "options": {}
+        },
+        {
+          "id": "filterFieldsByName",
+          "options": {
+            "include": {
+              "names": [
+                "Value #A",
+                "Value #B",
+                "Value #C",
+                "Value #D",
+                "prompt"
+              ]
+            }
+          }
+        },
+        {
+          "id": "organize",
+          "options": {
+            "renameByName": {
+              "Value #A": "호출",
+              "Value #B": "실패",
+              "Value #C": "평균 응답",
+              "Value #D": "최대 응답",
+              "prompt": "작업"
+            },
+            "indexByName": {
+              "prompt": 0,
+              "Value #A": 1,
+              "Value #B": 2,
+              "Value #C": 3,
+              "Value #D": 4
+            }
+          }
+        }
+      ],
+      "id": 24,
+      "gridPos": {
+        "h": 10,
         "w": 12,
         "x": 0,
-        "y": 13
+        "y": 28
       }
     },
     {
@@ -606,7 +2013,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (type) (increase(sona_llm_tokens_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[10m]))",
+          "expr": "sum by (type) (increase(sona_llm_tokens_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__interval]))",
           "legendFormat": "{{type}}",
           "range": true,
           "instant": false,
@@ -615,33 +2022,65 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
             "mode": "palette-classic"
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short",
           "custom": {
             "drawStyle": "bars",
-            "lineWidth": 1,
-            "fillOpacity": 60,
+            "lineWidth": 2,
+            "fillOpacity": 80,
+            "gradientMode": "opacity",
             "showPoints": "never",
             "spanNulls": true,
             "stacking": {
-              "mode": "none",
+              "mode": "normal",
               "group": "A"
-            }
-          }
+            },
+            "axisSoftMin": 0
+          },
+          "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "input"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "입력"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "output"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "출력"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -655,356 +2094,12 @@
         }
       },
       "interval": "10m",
-      "id": 9,
+      "id": 25,
       "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 13
-      }
-    },
-    {
-      "type": "bargauge",
-      "title": "예상 비용 (model 별, 선택 기간 합계)",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum by (provider, model) (increase(sona_llm_cost_usd_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
-          "legendFormat": "{{provider}} · {{model}}",
-          "range": false,
-          "instant": true,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "currencyUSD",
-          "decimals": 2,
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "valueMode": "color",
-        "namePlacement": "left",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "id": 10,
-      "gridPos": {
-        "h": 7,
-        "w": 12,
-        "x": 0,
-        "y": 21
-      }
-    },
-    {
-      "type": "bargauge",
-      "title": "토큰 (model · type 별, 선택 기간 합계)",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum by (model, type) (increase(sona_llm_tokens_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))",
-          "legendFormat": "{{model}} · {{type}}",
-          "range": false,
-          "instant": true,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short",
-          "decimals": 0,
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "valueMode": "color",
-        "namePlacement": "left",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "id": 11,
-      "gridPos": {
-        "h": 7,
-        "w": 12,
-        "x": 12,
-        "y": 21
-      }
-    },
-    {
-      "type": "bargauge",
-      "title": "분석 단계별 p95 (선택 기간, 성공한 단계, pdf·section)",
-      "description": "문서 분석 한 건의 단계별 소요 시간 p95 (sona.analysis.stage, 고정 SLO 버킷 1s~300s 근사값, 이슈 #81)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "histogram_quantile(0.95, sum by (pipeline, stage, le) (increase(sona_analysis_stage_seconds_bucket{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\"}[$__range])))",
-          "legendFormat": "{{pipeline}} · {{stage}}",
-          "range": false,
-          "instant": true,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "s",
-          "decimals": 1,
-          "min": 0
-        },
-        "overrides": []
-      },
-      "options": {
-        "orientation": "horizontal",
-        "displayMode": "gradient",
-        "showUnfilled": true,
-        "valueMode": "color",
-        "namePlacement": "left",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        }
-      },
-      "id": 12,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 28
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "분석 단계별 p95 (1시간 창, pdf·section)",
-      "description": "분석이 드물어 1시간 창으로 계산",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "histogram_quantile(0.95, sum by (pipeline, stage, le) (increase(sona_analysis_stage_seconds_bucket{app=\"sona\", env=\"prd\", job=\"sona-api\", outcome=\"success\"}[1h])))",
-          "legendFormat": "{{pipeline}} · {{stage}}",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "s",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 13,
-      "gridPos": {
-        "h": 8,
+        "h": 10,
         "w": 12,
         "x": 12,
         "y": 28
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "재시도·429 (prompt 별, 10분 증가)",
-      "description": "sona.llm.retries: 429·5xx·시간 초과로 다시 부른 횟수 (페르소나 읽기·답하기, 이슈 #136). sona.llm.rate.limited: 429 를 받은 횟수(마지막 실패 포함)",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "sum by (prompt, reason) (increase(sona_llm_retries_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[10m]))",
-          "legendFormat": "재시도 {{prompt}} / {{reason}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          }
-        },
-        {
-          "refId": "B",
-          "expr": "sum by (prompt) (increase(sona_llm_rate_limited_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[10m]))",
-          "legendFormat": "429 {{prompt}}",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short",
-          "min": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 14,
-      "gridPos": {
-        "h": 8,
-        "w": 24,
-        "x": 0,
-        "y": 36
       }
     }
   ]

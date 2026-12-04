@@ -25,7 +25,7 @@
   ],
   "uid": "sona-system",
   "title": "SONA · 시스템",
-  "description": "서버(CPU·메모리·디스크·네트워크)와 JVM(힙·GC)·DB 커넥션 풀",
+  "description": "EC2 자원, JVM, 작업 스레드 풀, DB 커넥션",
   "tags": [
     "sona",
     "prd"
@@ -39,31 +39,60 @@
   },
   "refresh": "1m",
   "schemaVersion": 39,
-  "version": 1,
+  "fiscalYearStartMonth": 0,
+  "liveNow": false,
+  "weekStart": "",
   "templating": {
     "list": []
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "앱 재시작 (배포·롤백 포함)",
+        "enable": false,
+        "iconColor": "orange",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "expr": "changes(process_start_time_seconds{app=\"sona\", env=\"prd\", job=\"sona-api\"}[2m]) > 0",
+        "step": "1m",
+        "titleFormat": "앱 재시작",
+        "textFormat": "배포·롤백·재시작으로 앱이 다시 시작됨"
+      }
+    ]
   },
-  "links": [],
+  "links": [
+    {
+      "title": "SONA 대시보드",
+      "type": "dashboards",
+      "tags": [
+        "sona"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false
+    }
+  ],
   "panels": [
     {
       "type": "row",
-      "title": "서버",
+      "title": "지금 상태 (EC2 t3.medium 1대)",
       "collapsed": false,
+      "panels": [],
       "id": 1,
       "gridPos": {
         "h": 1,
         "w": 24,
         "x": 0,
         "y": 0
-      },
-      "panels": []
+      }
     },
     {
       "type": "stat",
-      "title": "CPU 사용률",
+      "title": "CPU",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -85,10 +114,10 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "percent",
           "color": {
             "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -102,12 +131,12 @@
               },
               {
                 "color": "red",
-                "value": 90
+                "value": 85
               }
             ]
           },
-          "unit": "percent",
-          "decimals": 0
+          "mappings": [],
+          "decimals": 1
         },
         "overrides": []
       },
@@ -120,10 +149,12 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "graphMode": "area",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
       "id": 2,
       "gridPos": {
@@ -135,7 +166,7 @@
     },
     {
       "type": "stat",
-      "title": "메모리 사용률",
+      "title": "메모리",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -157,10 +188,10 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "percent",
           "color": {
             "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -174,12 +205,12 @@
               },
               {
                 "color": "red",
-                "value": 90
+                "value": 85
               }
             ]
           },
-          "unit": "percent",
-          "decimals": 0
+          "mappings": [],
+          "decimals": 1
         },
         "overrides": []
       },
@@ -192,10 +223,12 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "graphMode": "area",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
       "id": 3,
       "gridPos": {
@@ -207,7 +240,7 @@
     },
     {
       "type": "stat",
-      "title": "디스크 사용률 (/)",
+      "title": "디스크 (/)",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -220,7 +253,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "100 * (1 - node_filesystem_avail_bytes{app=\"sona\", env=\"prd\", job=\"integrations/unix\", fstype!~\"tmpfs|overlay|squashfs|nsfs|proc|sysfs|devtmpfs\", mountpoint=\"/\"} / node_filesystem_size_bytes{app=\"sona\", env=\"prd\", job=\"integrations/unix\", fstype!~\"tmpfs|overlay|squashfs|nsfs|proc|sysfs|devtmpfs\", mountpoint=\"/\"})",
+          "expr": "100 * (1 - node_filesystem_avail_bytes{app=\"sona\", env=\"prd\", job=\"integrations/unix\", mountpoint=\"/\", fstype!~\"tmpfs|overlay\"} / node_filesystem_size_bytes{app=\"sona\", env=\"prd\", job=\"integrations/unix\", mountpoint=\"/\", fstype!~\"tmpfs|overlay\"})",
           "legendFormat": "",
           "range": true,
           "instant": false,
@@ -229,10 +262,10 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "percent",
           "color": {
             "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -246,12 +279,12 @@
               },
               {
                 "color": "red",
-                "value": 90
+                "value": 85
               }
             ]
           },
-          "unit": "percent",
-          "decimals": 0
+          "mappings": [],
+          "decimals": 1
         },
         "overrides": []
       },
@@ -264,10 +297,12 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "graphMode": "area",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
       "id": 4,
       "gridPos": {
@@ -279,7 +314,7 @@
     },
     {
       "type": "stat",
-      "title": "힙 사용률",
+      "title": "JVM 힙",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -301,10 +336,10 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "percent",
           "color": {
             "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
@@ -318,12 +353,12 @@
               },
               {
                 "color": "red",
-                "value": 90
+                "value": 85
               }
             ]
           },
-          "unit": "percent",
-          "decimals": 0
+          "mappings": [],
+          "decimals": 1
         },
         "overrides": []
       },
@@ -336,10 +371,12 @@
           "values": false
         },
         "colorMode": "value",
-        "graphMode": "none",
-        "justifyMode": "auto",
+        "graphMode": "area",
+        "justifyMode": "center",
         "textMode": "auto",
-        "orientation": "auto"
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
       },
       "id": 5,
       "gridPos": {
@@ -350,8 +387,21 @@
       }
     },
     {
+      "type": "row",
+      "title": "추이",
+      "collapsed": false,
+      "panels": [],
+      "id": 6,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 5
+      }
+    },
+    {
       "type": "timeseries",
-      "title": "CPU 사용률",
+      "title": "CPU · 메모리",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -369,70 +419,9 @@
           "range": true,
           "instant": false,
           "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "percent",
-          "min": 0,
-          "max": 100,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
         },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 6,
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 0,
-        "y": 5
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "메모리 사용률",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
         {
-          "refId": "A",
+          "refId": "B",
           "datasource": {
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
@@ -446,35 +435,56 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "percent",
           "color": {
             "mode": "palette-classic"
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "percent",
-          "min": 0,
-          "max": 100,
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
             "showPoints": "never",
             "spanNulls": true,
             "stacking": {
               "mode": "none",
               "group": "A"
-            }
+            },
+            "axisSoftMin": 0
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "CPU"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "blue"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "메모리"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "purple"
+                }
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -490,183 +500,14 @@
       "id": 7,
       "gridPos": {
         "h": 8,
-        "w": 8,
-        "x": 8,
-        "y": 5
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "디스크 사용률",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "100 * (1 - node_filesystem_avail_bytes{app=\"sona\", env=\"prd\", job=\"integrations/unix\", fstype!~\"tmpfs|overlay|squashfs|nsfs|proc|sysfs|devtmpfs\"} / node_filesystem_size_bytes{app=\"sona\", env=\"prd\", job=\"integrations/unix\", fstype!~\"tmpfs|overlay|squashfs|nsfs|proc|sysfs|devtmpfs\"})",
-          "legendFormat": "{{mountpoint}}",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "percent",
-          "min": 0,
-          "max": 100,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 8,
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 5
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "네트워크 (받기 + / 보내기 −)",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${DS_PROMETHEUS}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "sum by (device) (rate(node_network_receive_bytes_total{app=\"sona\", env=\"prd\", job=\"integrations/unix\", device!~\"lo|veth.*|docker.*|br-.*\"}[$__rate_interval])) * 8",
-          "legendFormat": "받기 {{device}}",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${DS_PROMETHEUS}"
-          },
-          "expr": "-sum by (device) (rate(node_network_transmit_bytes_total{app=\"sona\", env=\"prd\", job=\"integrations/unix\", device!~\"lo|veth.*|docker.*|br-.*\"}[$__rate_interval])) * 8",
-          "legendFormat": "보내기 {{device}}",
-          "range": true,
-          "instant": false,
-          "format": "time_series"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "color": {
-            "mode": "palette-classic"
-          },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "bps",
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 9,
-      "gridPos": {
-        "h": 7,
-        "w": 24,
+        "w": 12,
         "x": 0,
-        "y": 13
+        "y": 6
       }
     },
     {
-      "type": "row",
-      "title": "JVM · DB 커넥션",
-      "collapsed": false,
-      "id": 10,
-      "gridPos": {
-        "h": 1,
-        "w": 24,
-        "x": 0,
-        "y": 20
-      },
-      "panels": []
-    },
-    {
       "type": "timeseries",
-      "title": "JVM 힙",
+      "title": "JVM 힙 (사용 / 최대)",
       "description": "",
       "datasource": {
         "type": "prometheus",
@@ -700,34 +541,270 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "bytes",
           "color": {
             "mode": "palette-classic"
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "bytes",
-          "min": 0,
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
             "showPoints": "never",
             "spanNulls": true,
             "stacking": {
               "mode": "none",
               "group": "A"
-            }
+            },
+            "axisSoftMin": 0
           }
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최대"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 8,
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 6
+      }
+    },
+    {
+      "type": "row",
+      "title": "작업 스레드 풀 (동시에 도는 작업 수)",
+      "collapsed": false,
+      "panels": [],
+      "id": 9,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "일하는 스레드",
+      "description": "페르소나가 최대치(지금 4)에 붙어 있으면 실험 속도의 병목",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max by (name) (executor_active_threads{app=\"sona\", env=\"prd\", job=\"sona-api\", name=~\"personaExecutor|experimentExecutor|reviewAnalysisExecutor\"})",
+          "legendFormat": "{{name}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "personaExecutor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "페르소나"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "experimentExecutor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "실험"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "reviewAnalysisExecutor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "문서 분석"
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "id": 10,
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 15
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "대기 중인 작업",
+      "description": "스레드가 모자라 줄 서 있는 작업 수 (81명 실험이면 페르소나가 크게 쌓임)",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max by (name) (executor_queued_tasks{app=\"sona\", env=\"prd\", job=\"sona-api\", name=~\"personaExecutor|experimentExecutor|reviewAnalysisExecutor\"})",
+          "legendFormat": "{{name}}",
+          "range": true,
+          "instant": false,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
+            "showPoints": "never",
+            "spanNulls": true,
+            "stacking": {
+              "mode": "none",
+              "group": "A"
+            },
+            "axisSoftMin": 0
+          },
+          "decimals": 0
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "personaExecutor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "페르소나"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "experimentExecutor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "실험"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "reviewAnalysisExecutor"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "문서 분석"
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -744,14 +821,14 @@
       "gridPos": {
         "h": 8,
         "w": 8,
-        "x": 0,
-        "y": 21
+        "x": 8,
+        "y": 15
       }
     },
     {
-      "type": "timeseries",
-      "title": "GC 멈춤 시간 (초당)",
-      "description": "1초 동안 GC 로 멈춘 시간",
+      "type": "bargauge",
+      "title": "스레드 최대치 (설정값)",
+      "description": "코드·설정으로 정한 동시 실행 상한",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -763,67 +840,97 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (gc) (rate(jvm_gc_pause_seconds_sum{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__rate_interval]))",
-          "legendFormat": "{{gc}}",
-          "range": true,
-          "instant": false,
+          "expr": "max(executor_pool_max_threads{app=\"sona\", env=\"prd\", job=\"sona-api\", name=\"personaExecutor\"})",
+          "legendFormat": "페르소나",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max(executor_pool_max_threads{app=\"sona\", env=\"prd\", job=\"sona-api\", name=\"experimentExecutor\"})",
+          "legendFormat": "실험",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "max(executor_pool_max_threads{app=\"sona\", env=\"prd\", job=\"sona-api\", name=\"reviewAnalysisExecutor\"})",
+          "legendFormat": "문서 분석",
+          "range": false,
+          "instant": true,
           "format": "time_series"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
+          "min": 0,
           "color": {
-            "mode": "palette-classic"
+            "mode": "thresholds"
           },
-          "mappings": [],
           "thresholds": {
             "mode": "absolute",
             "steps": [
               {
-                "color": "green",
+                "color": "blue",
                 "value": null
               }
             ]
           },
-          "unit": "s",
-          "min": 0,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
-            "showPoints": "never",
-            "spanNulls": true,
-            "stacking": {
-              "mode": "none",
-              "group": "A"
-            }
-          }
+          "decimals": 0
         },
         "overrides": []
       },
       "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
+        "orientation": "horizontal",
+        "displayMode": "basic",
+        "showUnfilled": true,
+        "valueMode": "color",
+        "namePlacement": "left",
+        "sizing": "auto",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
         }
       },
       "id": 12,
       "gridPos": {
         "h": 8,
         "w": 8,
-        "x": 8,
-        "y": 21
+        "x": 16,
+        "y": 15
+      }
+    },
+    {
+      "type": "row",
+      "title": "DB 커넥션 (Hikari)",
+      "collapsed": false,
+      "panels": [],
+      "id": 13,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 23
       }
     },
     {
       "type": "timeseries",
-      "title": "Hikari 커넥션",
-      "description": "대기가 계속 0 보다 크면 커넥션 풀이 모자람",
+      "title": "커넥션 (사용 중 · 대기 · 최대)",
+      "description": "대기가 0보다 크면 커넥션 부족",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -835,8 +942,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (pool) (hikaricp_connections_active{app=\"sona\", env=\"prd\", job=\"sona-api\"})",
-          "legendFormat": "활성 {{pool}}",
+          "expr": "sum(hikaricp_connections_active{app=\"sona\", env=\"prd\", job=\"sona-api\"})",
+          "legendFormat": "사용 중",
           "range": true,
           "instant": false,
           "format": "time_series"
@@ -847,8 +954,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (pool) (hikaricp_connections_pending{app=\"sona\", env=\"prd\", job=\"sona-api\"})",
-          "legendFormat": "대기 {{pool}}",
+          "expr": "sum(hikaricp_connections_pending{app=\"sona\", env=\"prd\", job=\"sona-api\"})",
+          "legendFormat": "대기",
           "range": true,
           "instant": false,
           "format": "time_series"
@@ -859,8 +966,8 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum by (pool) (hikaricp_connections_max{app=\"sona\", env=\"prd\", job=\"sona-api\"})",
-          "legendFormat": "최대 {{pool}}",
+          "expr": "sum(hikaricp_connections_max{app=\"sona\", env=\"prd\", job=\"sona-api\"})",
+          "legendFormat": "최대",
           "range": true,
           "instant": false,
           "format": "time_series"
@@ -868,34 +975,64 @@
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
             "mode": "palette-classic"
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
-          "unit": "short",
-          "min": 0,
           "custom": {
             "drawStyle": "line",
-            "lineWidth": 1,
-            "fillOpacity": 10,
+            "lineWidth": 2,
+            "fillOpacity": 12,
+            "gradientMode": "opacity",
             "showPoints": "never",
             "spanNulls": true,
             "stacking": {
               "mode": "none",
               "group": "A"
-            }
-          }
+            },
+            "axisSoftMin": 0
+          },
+          "decimals": 0
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "대기"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "최대"
+            },
+            "properties": [
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    10,
+                    10
+                  ]
+                }
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              }
+            ]
+          }
+        ]
       },
       "options": {
         "legend": {
@@ -908,12 +1045,82 @@
           "sort": "desc"
         }
       },
-      "id": 13,
+      "id": 14,
+      "gridPos": {
+        "h": 8,
+        "w": 16,
+        "x": 0,
+        "y": 24
+      }
+    },
+    {
+      "type": "stat",
+      "title": "커넥션 타임아웃 (선택 기간)",
+      "description": "커넥션을 못 얻어 실패한 횟수",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
+          "expr": "round(sum(increase(hikaricp_connections_timeout_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range]))) or vector(0)",
+          "legendFormat": "",
+          "range": false,
+          "instant": true,
+          "format": "time_series"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "red",
+                "value": 1
+              }
+            ]
+          },
+          "mappings": [],
+          "decimals": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "center",
+        "textMode": "auto",
+        "orientation": "auto",
+        "showPercentChange": false,
+        "wideLayout": true
+      },
+      "id": 15,
       "gridPos": {
         "h": 8,
         "w": 8,
         "x": 16,
-        "y": 21
+        "y": 24
       }
     }
   ]

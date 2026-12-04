@@ -1,9 +1,17 @@
 {
   "__inputs": [
     {
+      "name": "DS_PROMETHEUS",
+      "label": "Prometheus",
+      "description": "Grafana Cloud Prometheus (Mimir)",
+      "type": "datasource",
+      "pluginId": "prometheus",
+      "pluginName": "Prometheus"
+    },
+    {
       "name": "DS_LOKI",
       "label": "Loki",
-      "description": "Grafana Cloud Loki",
+      "description": "Grafana Cloud Logs (Loki)",
       "type": "datasource",
       "pluginId": "loki",
       "pluginName": "Loki"
@@ -18,6 +26,12 @@
     },
     {
       "type": "datasource",
+      "id": "prometheus",
+      "name": "Prometheus",
+      "version": "1.0.0"
+    },
+    {
+      "type": "datasource",
       "id": "loki",
       "name": "Loki",
       "version": "1.0.0"
@@ -25,7 +39,7 @@
   ],
   "uid": "sona-logs",
   "title": "SONA · 로그",
-  "description": "앱(api-spring) JSON 로그. level 별 양, ERROR/WARN 목록, requestId 로 한 요청의 로그 찾기",
+  "description": "ERROR / WARN 로그, 분석·실험 결과 로그, requestId 로 요청 추적. PDF 글꼴 경고는 숨김",
   "tags": [
     "sona",
     "prd"
@@ -34,12 +48,14 @@
   "editable": true,
   "graphTooltip": 1,
   "time": {
-    "from": "now-6h",
+    "from": "now-3h",
     "to": "now"
   },
   "refresh": "1m",
   "schemaVersion": 39,
-  "version": 1,
+  "fiscalYearStartMonth": 0,
+  "liveNow": false,
+  "weekStart": "",
   "templating": {
     "list": [
       {
@@ -51,25 +67,63 @@
           "text": "",
           "value": ""
         },
-        "options": [],
-        "hide": 0,
-        "description": "응답 헤더 X-Request-Id 값. 비우면 아래 요청 로그 패널은 비어 있음"
+        "description": "화면 오류의 X-Request-Id 나 로그의 requestId 를 붙여 넣기"
       }
     ]
   },
   "annotations": {
-    "list": []
+    "list": [
+      {
+        "name": "앱 재시작 (배포·롤백 포함)",
+        "enable": false,
+        "iconColor": "orange",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${DS_PROMETHEUS}"
+        },
+        "expr": "changes(process_start_time_seconds{app=\"sona\", env=\"prd\", job=\"sona-api\"}[2m]) > 0",
+        "step": "1m",
+        "titleFormat": "앱 재시작",
+        "textFormat": "배포·롤백·재시작으로 앱이 다시 시작됨"
+      }
+    ]
   },
-  "links": [],
+  "links": [
+    {
+      "title": "SONA 대시보드",
+      "type": "dashboards",
+      "tags": [
+        "sona"
+      ],
+      "asDropdown": true,
+      "includeVars": false,
+      "keepTime": true,
+      "icon": "external link",
+      "targetBlank": false
+    }
+  ],
   "panels": [
     {
+      "type": "row",
+      "title": "양",
+      "collapsed": false,
+      "panels": [],
+      "id": 1,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      }
+    },
+    {
       "type": "timeseries",
-      "title": "level 별 로그 양",
+      "title": "로그 양 (level별, 5분)",
+      "description": "",
       "datasource": {
         "type": "loki",
         "uid": "${DS_LOKI}"
       },
-      "description": "1분 단위 줄 수",
       "targets": [
         {
           "refId": "A",
@@ -77,36 +131,31 @@
             "type": "loki",
             "uid": "${DS_LOKI}"
           },
-          "expr": "sum by (level) (count_over_time({app=\"sona\", env=\"prd\", service=\"api-spring\"} [1m]))",
+          "expr": "sum by (level) (count_over_time({app=\"sona\", env=\"prd\", service=\"api-spring\", level=~\"ERROR|WARN|INFO\"} !~ \"org.apache.(pdfbox|fontbox)\" [$__interval]))",
           "legendFormat": "{{level}}",
           "queryType": "range"
         }
       ],
       "fieldConfig": {
         "defaults": {
+          "unit": "short",
           "color": {
             "mode": "palette-classic"
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          },
           "custom": {
             "drawStyle": "bars",
-            "fillOpacity": 70,
-            "lineWidth": 1,
+            "lineWidth": 2,
+            "fillOpacity": 80,
+            "gradientMode": "opacity",
             "showPoints": "never",
+            "spanNulls": true,
             "stacking": {
               "mode": "normal",
               "group": "A"
-            }
-          }
+            },
+            "axisSoftMin": 0
+          },
+          "decimals": 0
         },
         "overrides": [
           {
@@ -163,48 +212,27 @@
           "showLegend": true
         },
         "tooltip": {
-          "mode": "multi"
+          "mode": "multi",
+          "sort": "desc"
         }
       },
-      "id": 1,
+      "interval": "5m",
+      "id": 2,
       "gridPos": {
-        "h": 7,
+        "h": 6,
         "w": 24,
         "x": 0,
-        "y": 0
+        "y": 1
       }
     },
     {
-      "type": "logs",
-      "title": "ERROR / WARN 로그",
-      "description": "최근 것부터. 펼치면 예외 정보(error.*) 등 전체 필드",
-      "datasource": {
-        "type": "loki",
-        "uid": "${DS_LOKI}"
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "loki",
-            "uid": "${DS_LOKI}"
-          },
-          "expr": "{app=\"sona\", env=\"prd\", service=\"api-spring\", level=~\"ERROR|WARN\"} | json | line_format \"{{.log_level}} [{{.log_logger}}] {{.message}}  requestId={{.requestId}}\"",
-          "legendFormat": "",
-          "queryType": "range"
-        }
-      ],
-      "options": {
-        "showTime": true,
-        "wrapLogMessage": true,
-        "sortOrder": "Descending",
-        "enableLogDetails": true,
-        "prettifyLogMessage": false,
-        "dedupStrategy": "none"
-      },
-      "id": 2,
+      "type": "row",
+      "title": "문제",
+      "collapsed": false,
+      "panels": [],
+      "id": 3,
       "gridPos": {
-        "h": 10,
+        "h": 1,
         "w": 24,
         "x": 0,
         "y": 7
@@ -212,8 +240,8 @@
     },
     {
       "type": "logs",
-      "title": "요청 로그 (requestId = $requestId)",
-      "description": "위 requestId 칸에 값을 넣으면 그 요청이 남긴 로그만 보인다",
+      "title": "ERROR",
+      "description": "",
       "datasource": {
         "type": "loki",
         "uid": "${DS_LOKI}"
@@ -225,8 +253,7 @@
             "type": "loki",
             "uid": "${DS_LOKI}"
           },
-          "expr": "{app=\"sona\", env=\"prd\", service=\"api-spring\"} |= \"$requestId\" | json | requestId != \"\" | requestId = \"$requestId\" | line_format \"{{.log_level}} [{{.log_logger}}] {{.message}}  requestId={{.requestId}}\"",
-          "legendFormat": "",
+          "expr": "{app=\"sona\", env=\"prd\", service=\"api-spring\", level=\"ERROR\"} | json | line_format \"{{.log_level}} [{{.log_logger}}] {{.message}}{{ if .requestId }}  requestId={{.requestId}}{{ end }}\"",
           "queryType": "range"
         }
       ],
@@ -236,14 +263,153 @@
         "sortOrder": "Descending",
         "enableLogDetails": true,
         "prettifyLogMessage": false,
-        "dedupStrategy": "none"
+        "dedupStrategy": "none",
+        "showCommonLabels": false,
+        "showLabels": false
       },
-      "id": 3,
+      "id": 4,
+      "gridPos": {
+        "h": 12,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      }
+    },
+    {
+      "type": "logs",
+      "title": "WARN (PDF 글꼴 경고 제외)",
+      "description": "",
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "{app=\"sona\", env=\"prd\", service=\"api-spring\", level=\"WARN\"} !~ \"org.apache.(pdfbox|fontbox)\" | json | line_format \"{{.log_level}} [{{.log_logger}}] {{.message}}{{ if .requestId }}  requestId={{.requestId}}{{ end }}\"",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none",
+        "showCommonLabels": false,
+        "showLabels": false
+      },
+      "id": 5,
+      "gridPos": {
+        "h": 12,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      }
+    },
+    {
+      "type": "row",
+      "title": "분석 · 실험 결과",
+      "collapsed": false,
+      "panels": [],
+      "id": 6,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 20
+      }
+    },
+    {
+      "type": "logs",
+      "title": "분석 · 실험 결과",
+      "description": "분석 1건 소요시간(totalMs)·문항 수·실패 단계와 이유, 실험 완료/실패",
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "{app=\"sona\", env=\"prd\", service=\"api-spring\"} |~ \"Review analysis (timing|saved|rejected)|Review section analysis|Section scope|Section fallback|실험 완료|실험 실패\" !~ \"org.apache.(pdfbox|fontbox)\" | json | line_format \"{{.log_level}} [{{.log_logger}}] {{.message}}{{ if .requestId }}  requestId={{.requestId}}{{ end }}\"",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none",
+        "showCommonLabels": false,
+        "showLabels": false
+      },
+      "id": 7,
       "gridPos": {
         "h": 10,
         "w": 24,
         "x": 0,
-        "y": 17
+        "y": 21
+      }
+    },
+    {
+      "type": "row",
+      "title": "요청 추적",
+      "collapsed": false,
+      "panels": [],
+      "id": 8,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 31
+      }
+    },
+    {
+      "type": "logs",
+      "title": "requestId = $requestId",
+      "description": "위 requestId 칸에 값을 넣으면 그 요청의 로그만",
+      "datasource": {
+        "type": "loki",
+        "uid": "${DS_LOKI}"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "${DS_LOKI}"
+          },
+          "expr": "{app=\"sona\", env=\"prd\", service=\"api-spring\"} |= \"$requestId\" | json | requestId != \"\" | requestId = \"$requestId\" | line_format \"{{.log_level}} [{{.log_logger}}] {{.message}}\"",
+          "queryType": "range"
+        }
+      ],
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "sortOrder": "Descending",
+        "enableLogDetails": true,
+        "prettifyLogMessage": false,
+        "dedupStrategy": "none",
+        "showCommonLabels": false,
+        "showLabels": false
+      },
+      "id": 9,
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 32
       }
     }
   ]
