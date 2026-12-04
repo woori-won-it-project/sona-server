@@ -59,9 +59,17 @@ public class ExperimentSteps {
     private final QuestionApprovalChecker questionApprovalChecker;
     private final GuideTextReader guideTextReader;
 
-    /** @param evidenceSeen 정답 근거 문장을 하나라도 읽었나. 핵심 문구가 없는 질문이면 null */
+    /**
+     * @param evidenceSeen 정답 근거 문장을 하나라도 읽었나. 핵심 문구가 없는 질문이면 null
+     * @param memoLines 이 답을 고를 때 본 메모 줄 번호 (1부터)
+     */
     public record GradedAnswer(
-            long questionId, String option, String reason, GradingResult result, Boolean evidenceSeen) {}
+            long questionId,
+            String option,
+            String reason,
+            GradingResult result,
+            Boolean evidenceSeen,
+            List<Integer> memoLines) {}
 
     @Transactional(readOnly = true)
     public RunPlan prepare(long experimentId) {
@@ -221,7 +229,7 @@ public class ExperimentSteps {
         }
     }
 
-    public record PriorAnswer(String option, String reason) {}
+    public record PriorAnswer(String option, String reason, List<Integer> memoLines) {}
 
     /** 재실험: 첫 실험의 용어 목록. 첫 실험이거나 이 칸이 생기기 전 실험이면 null */
     @Transactional(readOnly = true)
@@ -258,7 +266,12 @@ public class ExperimentSteps {
         Map<Long, PriorAnswer> answers = new HashMap<>();
         for (ExperimentResponse r :
                 experimentResponseRepository.findByExperimentIdAndReviewPersonaId(rootExperimentId, reviewPersonaId)) {
-            answers.put(r.getQuestion().getId(), new PriorAnswer(r.getSelectedOption(), r.getResponseReason()));
+            answers.put(
+                    r.getQuestion().getId(),
+                    new PriorAnswer(
+                            r.getSelectedOption(),
+                            r.getResponseReason(),
+                            r.memoLineNumbers() == null ? List.of() : r.memoLineNumbers()));
         }
         return new Reusable(parts, memo, answers);
     }
@@ -319,6 +332,7 @@ public class ExperimentSteps {
                     .responseReason(a.reason())
                     .gradingResult(a.result())
                     .evidenceSeen(a.evidenceSeen())
+                    .memoLines(a.memoLines())
                     .build());
         }
     }

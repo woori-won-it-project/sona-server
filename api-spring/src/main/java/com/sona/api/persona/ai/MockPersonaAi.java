@@ -69,8 +69,12 @@ public class MockPersonaAi implements PersonaAi {
                 .map(q -> {
                     int pick = (int)
                             ((q.questionId() + memo.length()) % q.options().size());
+                    // 모의: 첫 메모 줄을 보고 골랐다고 둔다 (리포트 메모 칠하기 확인용)
                     return new PersonaAnswer(
-                            q.questionId(), q.options().get(pick).key(), "(모의 응답) 메모를 보고 골랐습니다.");
+                            q.questionId(),
+                            q.options().get(pick).key(),
+                            "(모의 응답) 메모를 보고 골랐습니다.",
+                            memo.isBlank() ? List.of() : List.of(1));
                 })
                 .toList();
     }

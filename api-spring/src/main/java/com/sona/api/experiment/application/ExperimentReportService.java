@@ -267,7 +267,8 @@ public class ExperimentReportService {
                         r.response().getGradingResult(),
                         r.critical(),
                         r.response().getResponseReason(),
-                        r.cause()))
+                        r.cause(),
+                        r.response().memoLineNumbers()))
                 .toList();
         Memo memoReport = memo == null
                 ? null

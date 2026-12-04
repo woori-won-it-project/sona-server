@@ -169,6 +169,7 @@ CREATE TABLE experiment_responses (
     evidence_page      INT,
     evidence_text      TEXT,
     evidence_seen      BOOLEAN,      -- 정답 근거 문장을 하나라도 읽었나 (db/migration V202612011700)
+    memo_lines         VARCHAR(100), -- 답할 때 본 메모 줄 번호, 쉼표 구분 (db/migration V202612042000)
     created_at         TIMESTAMP    NOT NULL DEFAULT now(),
     UNIQUE (experiment_id, review_persona_id, question_id)
 );

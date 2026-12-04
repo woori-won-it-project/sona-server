@@ -35,5 +35,10 @@ public interface PersonaAi {
 
     record OptionView(String key, String text) {}
 
-    record PersonaAnswer(long questionId, String choice, String reason) {}
+    /** @param memoLines 이 답을 고를 때 본 메모 줄 번호 (1부터). 없으면 빈 목록 */
+    record PersonaAnswer(long questionId, String choice, String reason, List<Integer> memoLines) {
+        public PersonaAnswer(long questionId, String choice, String reason) {
+            this(questionId, choice, reason, List.of());
+        }
+    }
 }

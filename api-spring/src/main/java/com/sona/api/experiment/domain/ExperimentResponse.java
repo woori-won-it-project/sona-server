@@ -17,6 +17,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.Table;
 import jakarta.persistence.UniqueConstraint;
+import java.util.List;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.Getter;
@@ -77,6 +78,10 @@ public class ExperimentResponse extends BaseCreatedEntity {
     @Column(name = "evidence_seen")
     private Boolean evidenceSeen;
 
+    /** 이 문항에 답할 때 본 메모 줄 번호 (1부터, 쉼표 구분). 예전 실험이면 null */
+    @Column(name = "memo_lines", length = 100)
+    private String memoLines;
+
     @Builder
     private ExperimentResponse(
             Experiment experiment,
@@ -89,7 +94,8 @@ public class ExperimentResponse extends BaseCreatedEntity {
             GradingResult gradingResult,
             Integer evidencePage,
             String evidenceText,
-            Boolean evidenceSeen) {
+            Boolean evidenceSeen,
+            List<Integer> memoLines) {
         this.experiment = experiment;
         this.reviewPersona = reviewPersona;
         this.document = document;
@@ -101,6 +107,24 @@ public class ExperimentResponse extends BaseCreatedEntity {
         this.evidencePage = evidencePage;
         this.evidenceText = evidenceText;
         this.evidenceSeen = evidenceSeen;
+        this.memoLines = memoLines == null
+                ? null
+                : String.join(",", memoLines.stream().map(String::valueOf).toList());
+    }
+
+    /** 본 메모 줄 번호. 이 칸이 생기기 전 응답이면 null, 본 줄이 없으면 빈 목록 */
+    public List<Integer> memoLineNumbers() {
+        if (memoLines == null) {
+            return null;
+        }
+        if (memoLines.isBlank()) {
+            return List.of();
+        }
+        return java.util.Arrays.stream(memoLines.split(","))
+                .map(String::strip)
+                .filter(s -> s.matches("[0-9]+"))
+                .map(Integer::valueOf)
+                .toList();
     }
 
     /** 오해로 세는 응답인지: 오답 또는 판단 불가 */

@@ -109,6 +109,7 @@ public record ExperimentReportResponse(
             Integer readCount,
             Integer totalSentences) {}
 
+    /** @param memoLines 이 답을 고를 때 본 메모 줄 번호 (1부터). 기록이 없는 예전 실험이면 null, 짐작으로 골랐으면 빈 목록 */
     public record AnswerReport(
             Long questionId,
             String selectedOption,
@@ -116,5 +117,6 @@ public record ExperimentReportResponse(
             GradingResult gradingResult,
             boolean critical,
             String reason,
-            Cause cause) {}
+            Cause cause,
+            List<Integer> memoLines) {}
 }
