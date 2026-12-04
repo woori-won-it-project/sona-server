@@ -34,7 +34,8 @@ public class LlmPersonaAi implements PersonaAi {
         C
     }
 
-    public record AnswerItem(long questionId, Choice choice, String reason) {}
+    /** @param memoLines 이 답을 고를 때 본 메모 줄 번호 (1부터). 메모에서 떠올린 줄이 없으면 빈 목록 */
+    public record AnswerItem(long questionId, Choice choice, String reason, List<Integer> memoLines) {}
 
     public record AnswersOutput(List<AnswerItem> answers) {}
 
@@ -83,13 +84,50 @@ public class LlmPersonaAi implements PersonaAi {
                                 .map(o -> "   " + o.key() + ". " + o.text())
                                 .collect(Collectors.joining("\n")))
                 .collect(Collectors.joining("\n"));
-        String prompt = prompts.render("persona_answer", Map.of("card", personaCard, "memo", memo, "questions", block));
+        List<String> lines = memoLines(memo);
+        String prompt = prompts.render(
+                "persona_answer", Map.of("card", personaCard, "memo", numbered(lines), "questions", block));
         return retry
                 .call("persona_answer", () -> llm.callOnce("persona_answer", prompt, AnswersOutput.class, false, 4000))
                 .answers()
                 .stream()
                 .map(a -> new PersonaAnswer(
-                        a.questionId(), a.choice() == null ? null : a.choice().name(), a.reason()))
+                        a.questionId(),
+                        a.choice() == null ? null : a.choice().name(),
+                        a.reason(),
+                        validLines(a.memoLines(), lines.size())))
+                .toList();
+    }
+
+    /** 메모 줄 (빈 줄 빼고 앞의 "- " 를 뗀다). 리포트 화면도 같은 방식으로 줄을 나눠 번호가 맞는다 */
+    static List<String> memoLines(String memo) {
+        if (memo == null) {
+            return List.of();
+        }
+        return memo.lines()
+                .map(l -> l.replaceFirst("^ *- ?", "").strip())
+                .filter(l -> !l.isEmpty())
+                .toList();
+    }
+
+    /** "1. …" 처럼 줄 번호를 붙인 메모 */
+    static String numbered(List<String> lines) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < lines.size(); i++) {
+            sb.append(i + 1).append(". ").append(lines.get(i)).append("\n");
+        }
+        return sb.toString().stripTrailing();
+    }
+
+    /** 있는 줄 번호만, 겹치지 않게, 최대 3개 */
+    static List<Integer> validLines(List<Integer> picked, int count) {
+        if (picked == null) {
+            return List.of();
+        }
+        return picked.stream()
+                .filter(n -> n != null && n >= 1 && n <= count)
+                .distinct()
+                .limit(3)
                 .toList();
     }
 }

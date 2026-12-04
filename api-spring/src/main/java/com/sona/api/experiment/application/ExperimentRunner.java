@@ -213,7 +213,7 @@ public class ExperimentRunner {
         if (reusedAnswers) {
             for (QuestionWithOptions q : views) {
                 PriorAnswer a = prior.answers().get(q.questionId());
-                answers.put(q.questionId(), new PersonaAnswer(q.questionId(), a.option(), a.reason()));
+                answers.put(q.questionId(), new PersonaAnswer(q.questionId(), a.option(), a.reason(), a.memoLines()));
             }
         } else {
             for (PersonaAnswer a : ai.answer(slot.card(), memoText, views)) {
@@ -230,7 +230,12 @@ public class ExperimentRunner {
             // 핵심 문구가 없는 질문은 근거 문장을 정할 수 없어 null
             Boolean evidenceSeen = unitKeys.contains(key) ? read.seenUnits().contains(key) : null;
             graded.add(new GradedAnswer(
-                    q.questionId(), choice, reason, Grader.grade(options.get(q.questionId()), choice), evidenceSeen));
+                    q.questionId(),
+                    choice,
+                    reason,
+                    Grader.grade(options.get(q.questionId()), choice),
+                    evidenceSeen,
+                    a == null ? List.of() : a.memoLines()));
         }
         steps.saveResult(
                 plan.experimentId(), slot.reviewPersonaId(), memoText, firstImpression, read, graded, partMemos);

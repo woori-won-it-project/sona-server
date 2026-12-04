@@ -119,6 +119,13 @@ class RevisedDocumentFlowTest {
         String parts = "SELECT COUNT(*) FROM reading_memo_parts WHERE experiment_id = ?";
         assertThat(jdbc.queryForObject(parts, Integer.class, first)).isPositive();
         assertThat(jdbc.queryForObject(parts, Integer.class, rerun)).isPositive();
+        // 답할 때 본 메모 줄 번호를 남긴다 (모의 AI 는 첫 줄). 재실험에서 답을 다시 쓰면 줄 번호도 함께
+        assertThat(jdbc.queryForList(
+                        "SELECT DISTINCT memo_lines FROM experiment_responses WHERE experiment_id IN (?, ?)",
+                        String.class,
+                        first,
+                        rerun))
+                .containsExactly("1");
 
         // 13 전후 비교: V1 → V2 응답 분포와 문항별 오답률
         String compare =
