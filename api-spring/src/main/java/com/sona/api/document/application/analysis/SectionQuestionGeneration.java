@@ -88,7 +88,7 @@ final class SectionQuestionGeneration {
         this.model = model;
         this.requestTimeout = requestTimeout;
         this.reasoningEffort = reasoningEffort;
-        String base = AnalysisPrompt.read("section_question_generation_v2.md");
+        String base = AnalysisPrompt.read("section_question_generation_v3.md");
         this.instructions = numericOnly ? base + NUMERIC_ONLY_NOTE : base;
     }
 
