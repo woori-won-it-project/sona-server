@@ -218,7 +218,7 @@ final class SectionQuestionReview {
         private final String model;
         private final Duration requestTimeout;
         private final String reasoningEffort;
-        private final String instructions = AnalysisPrompt.read("section_question_review_v1.md");
+        private final String instructions = AnalysisPrompt.read("section_question_review_v2.md");
 
         Judge(
                 ResponsesClient client,
