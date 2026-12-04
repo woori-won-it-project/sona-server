@@ -3,10 +3,14 @@ package com.sona.api.global.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
@@ -33,6 +37,57 @@ class CookieAuthFlowTest extends AuthHttpTestSupport {
         assertCookie(login, AuthCookies.REFRESH, "/api/v1/auth", true, 86400);
         assertCookie(login, AuthCookies.CSRF, "/", false, null);
         assertThat(cookieValue(login, AuthCookies.CSRF).equals(originalCsrf)).isFalse();
+    }
+
+    @Test
+    void returnsOnlyCurrentMemberNameAndEmployeeNumberWithoutCsrf() throws Exception {
+        var login = login();
+        var response = currentMember(login);
+
+        assertThat(response.statusCode()).isEqualTo(200);
+        assertThat(response.headers().firstValue("cache-control")).contains("no-store");
+        assertThat(response.headers().allValues("set-cookie")).isEmpty();
+        assertThat(body(response).size()).isEqualTo(1);
+        var data = body(response).path("data");
+        assertThat(data.size()).isEqualTo(1);
+        var member = data.path("member");
+        assertThat(member.size()).isEqualTo(2);
+        assertThat(member.path("name").asText()).isEqualTo("인증 테스트");
+        assertThat(member.path("employeeNumber").asText()).isEqualTo(EMPLOYEE);
+        verify(members).findById(1L);
+    }
+
+    @Test
+    void currentMemberRejectsMissingAndExpiredAccessAndAcceptsRefreshedAccess() throws Exception {
+        assertError(request("GET", AUTH + "/me", null), 401, "UNAUTHORIZED");
+
+        var login = login();
+        time.set(NOW.plusSeconds(1800));
+        assertError(currentMember(login), 401, "UNAUTHORIZED");
+        verify(members, never()).findById(any());
+
+        var refreshed =
+                authPost("/refresh", cookieValue(login, AuthCookies.CSRF), pairCookie(login, AuthCookies.REFRESH));
+        assertThat(refreshed.statusCode()).isEqualTo(200);
+        assertThat(currentMember(refreshed).statusCode()).isEqualTo(200);
+    }
+
+    @Test
+    void currentMemberRejectsRevokedSession() throws Exception {
+        var login = login();
+        assertDeleted(authPost("/logout", cookieValue(login, AuthCookies.CSRF), pairCookie(login, AuthCookies.ACCESS)));
+
+        assertError(currentMember(login), 401, "UNAUTHORIZED");
+        verify(members, never()).findById(any());
+    }
+
+    @Test
+    void currentMemberRejectsADeletedMemberWithAnActiveSession() throws Exception {
+        var login = login();
+        when(members.findById(1L)).thenReturn(Optional.empty());
+
+        assertError(currentMember(login), 401, "UNAUTHORIZED");
+        verify(members).findById(1L);
     }
 
     @Test
@@ -238,6 +293,15 @@ class CookieAuthFlowTest extends AuthHttpTestSupport {
         assertThat(response.statusCode()).isEqualTo(status);
         assertThat(body(response).path("code").asText()).isEqualTo(code);
         assertThat(body(response).path("message").isTextual()).isTrue();
+    }
+
+    private HttpResponse<String> currentMember(HttpResponse<String> login) throws Exception {
+        return request(
+                "GET",
+                AUTH + "/me",
+                null,
+                "Cookie",
+                cookie(AuthCookies.ACCESS, cookieValue(login, AuthCookies.ACCESS)));
     }
 
     private HttpResponse<String> getWithAccess(HttpResponse<String> auth) throws Exception {

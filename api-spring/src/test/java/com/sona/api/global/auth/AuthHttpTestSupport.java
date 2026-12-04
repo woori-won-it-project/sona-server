@@ -130,6 +130,7 @@ abstract class AuthHttpTestSupport {
                 .build();
         ReflectionTestUtils.setField(member, "id", 1L);
         when(members.findByEmployeeNumber(EMPLOYEE)).thenReturn(Optional.of(member));
+        when(members.findById(1L)).thenReturn(Optional.of(member));
         Member other = Member.builder().employeeNumber("ANOTHER").build();
         ReflectionTestUtils.setField(other, "id", 2L);
         when(reviews.findById(42L))

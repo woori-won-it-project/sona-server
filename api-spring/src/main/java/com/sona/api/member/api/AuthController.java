@@ -3,6 +3,7 @@ package com.sona.api.member.api;
 import com.sona.api.global.auth.AuthCookies;
 import com.sona.api.global.auth.AuthSessionService;
 import com.sona.api.global.auth.CsrfTokenService;
+import com.sona.api.global.auth.LoginMember;
 import com.sona.api.global.response.ApiResponse;
 import com.sona.api.global.response.MessageResponse;
 import com.sona.api.member.application.AuthService;
@@ -13,7 +14,9 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -49,6 +52,14 @@ public class AuthController {
         cookies.writeTokens(response, pair);
         cookies.writeCsrf(response, csrfToken);
         return ApiResponse.of(new LoginResponse(member));
+    }
+
+    @Operation(summary = "로그인 회원 정보 조회", description = "Access 쿠키로 인증한 회원의 이름과 사번을 반환합니다. 응답은 캐시하지 않습니다.")
+    @GetMapping("/me")
+    public ResponseEntity<ApiResponse<CurrentMemberResponse>> me(@LoginMember Long memberId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(ApiResponse.of(new CurrentMemberResponse(authService.findCurrentMember(memberId))));
     }
 
     @Operation(summary = "토큰 재발급", description = "Refresh 쿠키로 두 인증 쿠키를 갱신합니다.")
