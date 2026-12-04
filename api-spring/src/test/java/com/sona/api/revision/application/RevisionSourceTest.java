@@ -1,0 +1,63 @@
+package com.sona.api.revision.application;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import com.sona.api.document.domain.Clause;
+import com.sona.api.experiment.application.GuideTextReader;
+import com.sona.api.persona.engine.SentenceSplitter;
+import java.util.List;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+
+/** 수정 제안 근거: 쪽수는 문장 위치로, 표 칸이면 표 방식으로 고치라고 알린다 (이슈 #173) */
+class RevisionSourceTest {
+
+    private static Clause clause(int page, String content) {
+        return Clause.builder()
+                .content(content)
+                .startPage(page)
+                .endPage(page)
+                .sequence(page)
+                .build();
+    }
+
+    @Test
+    void 쪽수는_짧은_표_조각을_글자로_찾지_않고_문장_위치로_찾는다() {
+        // 6쪽 표에도 "최초계약의" 가 먼저 나온다. 근거는 41쪽 다빈치 표의 칸
+        List<Clause> clauses = List.of(
+                clause(6, "계속받는항암약물치료비\n특약 보험가입금액\n(다만, 최초계약의 경우 계약일로부터 1년미만에 50%)"),
+                clause(41, "암다빈치\n로봇수술비Ⅰ\n최초계약의\n계약일로부터\n180일 경과 이내\n특약보험가입금액의\n25%\n주)"));
+        List<String> sentences = SentenceSplitter.split(
+                clauses.stream().map(GuideTextReader::clauseText).collect(Collectors.joining("\n")));
+        int first = sentences.indexOf("최초계약의");
+
+        assertThat(RevisionSuggestionService.pageOf(clauses, sentences, first, "최초계약의 계약일로부터 180일 경과 이내"))
+                .isEqualTo(41);
+    }
+
+    @Test
+    void 문장_수가_맞지_않으면_근거_전체_글로_찾는다() {
+        List<Clause> clauses = List.of(clause(3, "보험료는 매월 냅니다."), clause(9, "입원 1일당 3만원을 지급합니다."));
+
+        assertThat(RevisionSuggestionService.pageOf(clauses, List.of("다른 글"), 0, "입원 1일당 3만원을 지급합니다."))
+                .isEqualTo(9);
+    }
+
+    @Test
+    void 표_칸_근거를_알아본다() {
+        // 칸 단위로 읽은 표 (#169)
+        assertThat(RevisionSuggestionService.tableCell(
+                        "지급금액: 최초 500만원, 2회이후 150만원", "지급사유: 수술을 받았을 때", "■ 급부명: 소액암수술비"))
+                .isTrue();
+        // 예전처럼 글자만 뽑은 표 조각
+        assertThat(RevisionSuggestionService.tableCell("최초계약의 계약일로부터 180일 경과 이내 특약보험가입금액의 25%", "특약보험가입금액의 50%", "주)"))
+                .isTrue();
+        // 금액으로 끝나는 표 조각 ("원" 은 문장 끝이 아니다)
+        assertThat(RevisionSuggestionService.tableCell("최초 2회이후 500만원 150만원", "최초", "(수술 1회당, 다만, 1년 미만에 50%지급)"))
+                .isTrue();
+        // 본문 문장
+        assertThat(RevisionSuggestionService.tableCell(
+                        "암 진단비는 계약일로부터 1년 미만이면 50%를 지급합니다.", "이 특약은 암보장개시일 이후 보장합니다.", "갱신할 때 보험료가 오를 수 있습니다."))
+                .isFalse();
+    }
+}
