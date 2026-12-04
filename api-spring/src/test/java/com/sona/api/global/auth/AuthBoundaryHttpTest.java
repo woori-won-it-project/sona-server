@@ -10,6 +10,33 @@ import org.springframework.mock.web.MockHttpServletResponse;
 class AuthBoundaryHttpTest extends AuthHttpTestSupport {
 
     @Test
+    void revisionBulkRequiresAccessCookieAndCsrf() throws Exception {
+        String path = "/api/v1/experiments/999999/revisions/bulk";
+        String data = "{\"items\":[{\"questionId\":1}]}";
+        assertError(request("POST", path, data, "Content-Type", "application/json"), 401, "UNAUTHORIZED");
+        var login = login();
+        String access = cookie(AuthCookies.ACCESS, cookieValue(login, AuthCookies.ACCESS));
+        assertError(
+                request("POST", path, data, "Content-Type", "application/json", "Cookie", access),
+                403,
+                "INVALID_CSRF_TOKEN");
+        String csrf = cookieValue(login, AuthCookies.CSRF);
+        assertError(
+                request(
+                        "POST",
+                        path,
+                        data,
+                        "Content-Type",
+                        "application/json",
+                        "Cookie",
+                        access + "; " + cookie(AuthCookies.CSRF, csrf),
+                        CsrfTokenService.HEADER,
+                        csrf),
+                404,
+                "NOT_FOUND");
+    }
+
+    @Test
     void preservesPublicNotFoundAndOwnershipBoundaries() throws Exception {
         assertThat(request("GET", "/api/health", null).statusCode()).isEqualTo(200);
         assertThat(request("GET", "/swagger-ui/index.html", null).statusCode()).isEqualTo(200);
