@@ -249,8 +249,8 @@ final class SectionQuestionGeneration {
             return new SegmentResult(
                     segment, cases, List.of(), List.of(), response.getClass().getSimpleName());
         }
-        verify(completed.json(), segment, cases, questions, rejected);
-        return new SegmentResult(segment, cases, List.copyOf(questions), List.copyOf(rejected), null);
+        String error = verify(completed.json(), segment, cases, questions, rejected);
+        return new SegmentResult(segment, cases, List.copyOf(questions), List.copyOf(rejected), error);
     }
 
     String input(Segment segment, List<DisputeHit> cases) {
@@ -293,7 +293,7 @@ final class SectionQuestionGeneration {
         }
     }
 
-    void verify(
+    String verify(
             String json, Segment segment, List<DisputeHit> cases, List<Question> questions, List<Rejected> rejected) {
         Set<String> caseKeys = new HashSet<>();
         cases.forEach(c -> caseKeys.add(c.caseKey()));
@@ -302,14 +302,22 @@ final class SectionQuestionGeneration {
         String compactSegment = SectionSegments.compact(segment.text());
         JsonNode root;
         try {
-            root = mapper.readTree(json);
-        } catch (Exception failure) {
-            rejected.add(new Rejected("", "INVALID_JSON"));
-            return;
+            root = new AnalysisJson(mapper).read(json);
+        } catch (BusinessException failure) {
+            return "INVALID_JSON";
+        }
+        if (root == null || root.size() != 1 || !root.path("questions").isArray()) {
+            return "INVALID_MODEL_RESPONSE";
         }
         boolean hasRuleCandidates = segment.candidates().stream().anyMatch(Candidate::rule);
+        boolean malformed = false;
         for (JsonNode item : root.path("questions")) {
             String text = item.path("questionText").asText("");
+            if (!hasQuestionShape(item)) {
+                malformed = true;
+                rejected.add(new Rejected(text, "INVALID_MODEL_RESPONSE"));
+                continue;
+            }
             String reason = problem(item, candidateNumbers, hasRuleCandidates, compactSegment, caseKeys);
             if (reason == null && questions.size() >= MAX_QUESTIONS_PER_SEGMENT) {
                 reason = "OVER_SEGMENT_LIMIT";
@@ -341,6 +349,49 @@ final class SectionQuestionGeneration {
                     item.path("evidenceQuote").asText(""),
                     List.copyOf(keys)));
         }
+        return malformed ? "INVALID_MODEL_RESPONSE" : null;
+    }
+
+    private static boolean hasQuestionShape(JsonNode item) {
+        if (!item.isObject() || item.size() != 8 || !hasEnumValue(item.path("type"), QuestionType.class)) {
+            return false;
+        }
+        for (String field : List.of("questionText", "answer", "answerReason", "evidenceSentence", "evidenceQuote")) {
+            if (!item.path(field).isTextual()) {
+                return false;
+            }
+        }
+        if (!item.path("options").isArray() || !item.path("caseKeys").isArray()) {
+            return false;
+        }
+        for (var option : item.path("options")) {
+            if (!option.isObject()
+                    || option.size() != 4
+                    || !option.path("value").isTextual()
+                    || !hasEnumValue(option.path("kind"), OptionKind.class)
+                    || !option.path("correct").isBoolean()
+                    || !option.path("critical").isBoolean()) {
+                return false;
+            }
+        }
+        for (var key : item.path("caseKeys")) {
+            if (!key.isTextual()) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static <E extends Enum<E>> boolean hasEnumValue(JsonNode node, Class<E> type) {
+        if (!node.isTextual()) {
+            return false;
+        }
+        try {
+            Enum.valueOf(type, node.textValue());
+            return true;
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
     }
 
     /**
@@ -348,7 +399,7 @@ final class SectionQuestionGeneration {
      * 숫자형만: 정답이 후보 숫자 그대로, 세 보기 같은 단위, 근거 문구에 정답 숫자. 조건·예외형은 구간에 조건·예외 후보가 있어야 하고, 조건·예외형·대상형
      * 근거 문구는 {@value #MIN_RULE_QUOTE_CHARS}자 이상.
      */
-    static String problem(
+    private static String problem(
             JsonNode item,
             Set<String> candidateNumbers,
             boolean hasRuleCandidates,
@@ -357,12 +408,7 @@ final class SectionQuestionGeneration {
         if (item.path("questionText").asText("").isBlank()) {
             return "EMPTY_QUESTION";
         }
-        QuestionType type;
-        try {
-            type = QuestionType.valueOf(item.path("type").asText(""));
-        } catch (IllegalArgumentException unknown) {
-            return "UNKNOWN_TYPE";
-        }
+        var type = QuestionType.valueOf(item.path("type").textValue());
         boolean numeric = type == QuestionType.NUMERIC;
         String answer = SectionSegments.compact(item.path("answer").asText(""));
         if (answer.isEmpty()) {

@@ -76,12 +76,8 @@ class ReviewQuestionDraftsTest {
                         QuestionDraftOutput.SourceType.CASE_BASED, QuestionDraftOutput.SourceType.MISUNDERSTANDING);
         assertThat(result.getFirst().caseEvidence())
                 .containsExactly(new QuestionDraftOutput.CaseEvidence("C7", "The applicant omitted the notice.", 8L));
-        assertThatThrownBy(() -> drafts.validate(
-                        wrapCases(caseDraft.replace("E2", "E999")), caseSources, citationSources, () -> {}))
-                .isInstanceOfSatisfying(
-                        BusinessException.class,
-                        failure -> assertThat(failure.getDetails())
-                                .containsEntry("rejected", java.util.Map.of("DISPUTE_EXCERPT_ID_UNKNOWN", 1)));
+        assertThat(drafts.validate(wrapCases(caseDraft.replace("E2", "E999")), caseSources, citationSources, () -> {}))
+                .isEmpty();
 
         assertThat(result.getFirst().generationReason()).isEqualTo("Potential confusion");
         assertThat(result.getFirst().termsEvidence().getFirst().quote().text()).isEqualTo("1. Pay in 30% after proof.");
@@ -117,10 +113,9 @@ class ReviewQuestionDraftsTest {
     @Test
     void rejectsMissingCaseContractAndUnverifiableQuotes() throws Exception {
         var documents = documents();
-        assertThatThrownBy(() -> drafts.validate(wrapCases(DRAFT), documents, () -> {}))
-                .isInstanceOf(BusinessException.class);
-        assertThatThrownBy(() -> drafts.validate(wrap(DRAFT.replace("G2", "Pay after proof.")), documents, () -> {}))
-                .isInstanceOf(BusinessException.class);
+        assertThat(drafts.validate(wrapCases(DRAFT), documents, () -> {})).isEmpty();
+        assertThat(drafts.validate(wrap(DRAFT.replace("G2", "Pay after proof.")), documents, () -> {}))
+                .isEmpty();
     }
 
     @Test
@@ -168,8 +163,8 @@ class ReviewQuestionDraftsTest {
         assertThat(result.termsEvidence().getFirst().quote().text()).isEqualTo("1. Pay in 30% after proof.");
         assertThat(result.productGuideEvidence().getFirst().text()).isEqualTo("Standard refund:\nWithin 30 days.");
         assertThat(result.productGuideEvidence().getFirst().startPage()).isEqualTo(2);
-        assertThatThrownBy(() -> drafts.validate(wrap(draft.replace("G2", "G99")), documents, () -> {}))
-                .isInstanceOf(BusinessException.class);
+        assertThat(drafts.validate(wrap(draft.replace("G2", "G99")), documents, () -> {}))
+                .isEmpty();
     }
 
     @Test

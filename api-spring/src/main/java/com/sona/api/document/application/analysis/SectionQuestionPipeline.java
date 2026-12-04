@@ -112,6 +112,8 @@ final class SectionQuestionPipeline {
         }
     }
 
+    record ScopeSelection(List<Block> blocks, boolean failed) {}
+
     /** 상품요약서 PDF → 쪽별 줄. 운영은 {@link #readPdf}, 테스트는 한글 글꼴 없이 줄을 바로 준다 */
     @FunctionalInterface
     interface GuideReader {
@@ -166,7 +168,7 @@ final class SectionQuestionPipeline {
         return SectionText.read(guide, checkDeadline);
     }
 
-    List<Block> select(List<Line> lines, Duration requestTimeout, ResponsesUsage usage) {
+    ScopeSelection select(List<Line> lines, Duration requestTimeout, ResponsesUsage usage) {
         var scope = SectionScope.judge(SectionBlocks.split(lines));
         var candidates =
                 scope.with(Decision.CANDIDATE).stream().map(Judged::block).toList();
@@ -185,6 +187,8 @@ final class SectionQuestionPipeline {
                 selected.riders().size(),
                 selected.total(),
                 scores.searchFailures());
+        boolean failed =
+                scores.searchFailures() > 0 || scores.riders().stream().anyMatch(rider -> rider.error() != null);
         if (!SectionSelection.hasPayoutChapter(scope)) {
             // 장 구조를 못 찾았다 (형식이 다른 문서). 쪽 순서대로 한도까지 읽는다 (이슈 #124)
             var pages = SectionSelection.byPage(lines, SectionSelection.CHAR_BUDGET);
@@ -192,9 +196,9 @@ final class SectionQuestionPipeline {
                     "Section scope fallback: pages={}, selectedChars={}",
                     pages.size(),
                     pages.stream().mapToInt(Block::chars).sum());
-            return pages;
+            return new ScopeSelection(pages, failed);
         }
-        return List.copyOf(blocks);
+        return new ScopeSelection(List.copyOf(blocks), failed);
     }
 
     SectionQuestionGeneration.Result generate(List<Block> selected, Duration requestTimeout, ResponsesUsage usage) {

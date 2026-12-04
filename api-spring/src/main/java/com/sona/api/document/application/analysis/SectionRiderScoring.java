@@ -202,7 +202,7 @@ final class SectionRiderScoring {
                     usage,
                     reasoningEffort));
             if (response instanceof Completed completed) {
-                verify(completed.json(), rider.text(), cases, issues, rejected);
+                error = verify(completed.json(), rider.text(), cases, issues, rejected);
             } else {
                 error = response.getClass().getSimpleName();
             }
@@ -289,26 +289,39 @@ final class SectionRiderScoring {
         }
     }
 
-    void verify(String json, String riderText, List<DisputeHit> cases, List<Issue> issues, List<Rejected> rejected) {
+    String verify(String json, String riderText, List<DisputeHit> cases, List<Issue> issues, List<Rejected> rejected) {
         Set<String> caseKeys = new LinkedHashSet<>();
         cases.forEach(c -> caseKeys.add(c.caseKey()));
         String compactRider = SectionSegments.compact(riderText);
         JsonNode root;
         try {
-            root = mapper.readTree(json);
-        } catch (Exception failure) {
-            rejected.add(new Rejected("", "", "", "INVALID_JSON"));
-            return;
+            root = new AnalysisJson(mapper).read(json);
+        } catch (BusinessException failure) {
+            return "INVALID_JSON";
         }
+        if (root == null || root.size() != 1 || !root.path("issues").isArray()) {
+            return "INVALID_MODEL_RESPONSE";
+        }
+        boolean malformed = false;
         for (JsonNode item : root.path("issues")) {
             String caseKey = item.path("caseKey").asText("");
             String type = item.path("issueType").asText("");
             String quote = item.path("riderQuote").asText("");
+            if (!item.isObject()
+                    || item.size() != 3
+                    || !item.path("caseKey").isTextual()
+                    || !item.path("issueType").isTextual()
+                    || !item.path("riderQuote").isTextual()) {
+                malformed = true;
+                rejected.add(new Rejected(caseKey, type, quote, "INVALID_MODEL_RESPONSE"));
+                continue;
+            }
             String compactQuote = SectionSegments.compact(quote);
             IssueType issueType;
             try {
                 issueType = IssueType.valueOf(type);
             } catch (IllegalArgumentException unknown) {
+                malformed = true;
                 rejected.add(new Rejected(caseKey, type, quote, "UNKNOWN_ISSUE_TYPE"));
                 continue;
             }
@@ -322,6 +335,7 @@ final class SectionRiderScoring {
                 issues.add(new Issue(issueType, caseKey, quote));
             }
         }
+        return malformed ? "INVALID_MODEL_RESPONSE" : null;
     }
 
     ObjectNode schema() {

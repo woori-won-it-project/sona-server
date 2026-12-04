@@ -312,6 +312,9 @@ class QuestionManagementIntegrationTest {
 
     @Test
     void createsDraftManualQuestionAndReadsItByReturnedId() throws Exception {
+        mvc.perform(auth(get(LIST, review), owner))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
         mvc.perform(auth(post(LIST, review), owner)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(ORIGINAL)))

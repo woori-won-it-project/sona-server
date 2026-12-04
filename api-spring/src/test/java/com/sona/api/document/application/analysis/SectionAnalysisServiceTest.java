@@ -6,6 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sona.api.dispute.search.DisputeSearchService;
 import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.domain.Document;
 import com.sona.api.document.domain.DocumentRepository;
@@ -26,6 +27,8 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -111,29 +114,49 @@ class SectionAnalysisServiceTest {
                 .isEqualTo(1);
     }
 
-    @Test
-    void 남는_문항이_없으면_실패하고_다시_요청할_수_있게_문서_업로드_단계로_돌아간다() {
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void 정상적으로_후보가_없거나_모두_탈락하면_작업을_완료한다(boolean blank) {
         long id = reviewWithDocuments();
+        var base = SectionBench.mockServices().client();
+        ResponsesClient client = request -> blank && SectionQuestionGeneration.SCHEMA_NAME.equals(request.schemaName())
+                ? new ResponsesClient.Completed("{\"questions\":[]}")
+                : base.respond(request);
+        var workflow = service(
+                client,
+                mock(ResponsesClient.class),
+                SectionPipelineTest.alwaysCorrect(),
+                List.of("카드"),
+                new ReviewAnalysisJobs(jdbc));
+        workflow.submit(1L, id);
+        var jobId = jdbc.queryForObject("SELECT id FROM review_analysis_jobs WHERE review_id = ?", UUID.class, id);
+        workflow.runQueued(jobId);
+
+        assertThat(jdbc.queryForObject("SELECT state FROM review_analysis_jobs WHERE id = ?", String.class, jobId))
+                .isEqualTo("SUCCEEDED");
+        assertThat(step(id)).isEqualTo(ReviewStep.QUESTION_SELECT);
+        assertThat(questions.findByReviewIdOrderByIdAsc(id)).isEmpty();
+        assertThat(jdbc.queryForList("SELECT s3_path FROM documents WHERE review_id = ?", String.class, id))
+                .containsExactlyInAnyOrder("TERMS", "PRODUCT_GUIDE");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{", "{}", "{\"questions\":{}}"})
+    void 생성_응답_형식_오류로_생긴_0건은_실패한다(String payload) {
+        long id = reviewWithDocuments();
+        var base = SectionBench.mockServices().client();
+        ResponsesClient client = request -> SectionQuestionGeneration.SCHEMA_NAME.equals(request.schemaName())
+                ? new ResponsesClient.Completed(payload)
+                : base.respond(request);
 
         assertThatThrownBy(() -> service(
-                                SectionBench.mockServices().client(),
-                                mock(ResponsesClient.class),
-                                SectionPipelineTest.alwaysCorrect(),
-                                List.of("카드"))
+                                client, mock(ResponsesClient.class), SectionPipelineTest.neverCorrect(), List.of("카드"))
                         .analyze(1L, id))
                 .isInstanceOfSatisfying(BusinessException.class, failure -> {
                     assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.AI_CALL_FAILED);
-                    assertThat(failure.getDetails())
-                            .containsEntry("reason", "NO_VERIFIED_QUESTIONS")
-                            .containsEntry("stage", "EVIDENCE_VALIDATION");
+                    assertThat(failure.getDetails()).containsEntry("stage", "QUESTION_GENERATION");
                 });
         assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
-        assertThat(questions.findByReviewIdOrderByIdAsc(id)).isEmpty();
-        assertThat(registry.get(AnalysisStageMetrics.NAME)
-                        .tags("pipeline", "section", "stage", "EVIDENCE_VALIDATION", "outcome", "failure")
-                        .timer()
-                        .count())
-                .isEqualTo(1);
     }
 
     @Test
@@ -151,6 +174,93 @@ class SectionAnalysisServiceTest {
                         failure -> assertThat(failure.getDetails())
                                 .containsEntry("reason", SectionQuestionPipeline.NO_PERSONA_PANEL)
                                 .containsEntry("stage", "QUESTION_REVIEW"));
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"{", "{}", "{\"issues\":{}}"})
+    void 점수_응답이_잘못됐고_문항이_남지_않으면_실패한다(String payload) {
+        long id = reviewWithDocuments();
+        var base = SectionBench.mockServices().client();
+        ResponsesClient client = request -> SectionRiderScoring.SCHEMA_NAME.equals(request.schemaName())
+                ? new ResponsesClient.Completed(payload)
+                : base.respond(request);
+        assertThatThrownBy(() -> service(
+                                client, mock(ResponsesClient.class), SectionPipelineTest.alwaysCorrect(), List.of("카드"))
+                        .analyze(1L, id))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails())
+                                .containsEntry("stage", "SECTION_SCOPE")
+                                .containsEntry("reason", "SECTION_SCORING_FAILED"));
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+    }
+
+    @Test
+    void 일부_생성_응답이_불완전하고_나머지_후보가_탈락하면_실패한다() {
+        long id = reviewWithDocuments();
+        var base = SectionBench.mockServices();
+        var generationCalls = new AtomicInteger();
+        var judgeCalls = new AtomicInteger();
+        ResponsesClient client = request -> {
+            if (SectionQuestionGeneration.SCHEMA_NAME.equals(request.schemaName())
+                    && generationCalls.incrementAndGet() == 1) {
+                return new ResponsesClient.Incomplete("incomplete");
+            }
+            if (SectionQuestionReview.SCHEMA_NAME.equals(request.schemaName())) {
+                judgeCalls.incrementAndGet();
+            }
+            return base.client().respond(request);
+        };
+        var lines = List.of(new SectionText.Line(3, "암 수술 1회당 지급"), new SectionText.Line(4, "질병 입원 1회당 지급"));
+        var workflow = service(
+                client,
+                mock(ResponsesClient.class),
+                SectionPipelineTest.alwaysCorrect(),
+                List.of("카드"),
+                false,
+                null,
+                base.search(),
+                lines);
+        assertThatThrownBy(() -> workflow.analyze(1L, id))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails())
+                                .containsEntry("stage", "QUESTION_GENERATION")
+                                .containsEntry("reason", "Incomplete"));
+        assertThat(generationCalls.get()).isGreaterThan(1);
+        assertThat(judgeCalls.get()).isPositive();
+        assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
+    }
+
+    @Test
+    void 구간_검색이_실패하면_생성기의_빈_배열을_성공으로_보지_않는다() {
+        long id = reviewWithDocuments();
+        var base = SectionBench.mockServices();
+        ResponsesClient client = request -> SectionQuestionGeneration.SCHEMA_NAME.equals(request.schemaName())
+                ? new ResponsesClient.Completed("{\"questions\":[]}")
+                : base.client().respond(request);
+        DisputeSearchService search = query -> {
+            if ("GENERATING_QUESTIONS".equals(reviewPhase(id))) {
+                throw new BusinessException(ErrorCode.AI_CALL_FAILED);
+            }
+            return base.search().search(query);
+        };
+        var workflow = service(
+                client,
+                mock(ResponsesClient.class),
+                SectionPipelineTest.neverCorrect(),
+                List.of("카드"),
+                false,
+                null,
+                search,
+                AnalysisBenchTest.SECTION_LINES);
+        assertThatThrownBy(() -> workflow.analyze(1L, id))
+                .isInstanceOfSatisfying(
+                        BusinessException.class,
+                        failure -> assertThat(failure.getDetails())
+                                .containsEntry("stage", "QUESTION_GENERATION")
+                                .containsEntry("reason", "DISPUTE_SEARCH_FAILED"));
         assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
     }
 
@@ -227,12 +337,12 @@ class SectionAnalysisServiceTest {
     void 큐_실행_경로에서_section_방식이_실패하면_작업을_실패로_끝내고_문서_업로드_단계로_돌아간다() {
         long id = reviewWithDocuments();
         var jobs = new ReviewAnalysisJobs(jdbc);
-        var workflow = service(
-                SectionBench.mockServices().client(),
-                mock(ResponsesClient.class),
-                SectionPipelineTest.alwaysCorrect(),
-                List.of("카드"),
-                jobs);
+        var base = SectionBench.mockServices().client();
+        ResponsesClient client = request -> SectionQuestionReview.SCHEMA_NAME.equals(request.schemaName())
+                ? new ResponsesClient.Incomplete("timeout")
+                : base.respond(request);
+        var workflow =
+                service(client, mock(ResponsesClient.class), SectionPipelineTest.alwaysCorrect(), List.of("카드"), jobs);
 
         workflow.submit(1L, id);
         var jobId = jdbc.queryForObject("SELECT id FROM review_analysis_jobs WHERE review_id = ?", UUID.class, id);
@@ -242,6 +352,8 @@ class SectionAnalysisServiceTest {
                 .isEqualTo("FAILED");
         assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
         assertThat(questions.findByReviewIdOrderByIdAsc(id)).isEmpty();
+        var retry = service(base, mock(ResponsesClient.class), SectionPipelineTest.neverCorrect(), List.of("카드"));
+        assertThat(retry.analyze(1L, id).questions()).hasSize(1);
     }
 
     private ReviewQuestionAnalysisService service(
@@ -275,15 +387,35 @@ class SectionAnalysisServiceTest {
             List<String> cards,
             boolean rewrite,
             ReviewAnalysisJobs jobs) {
+        return service(
+                sectionClient,
+                pdfClient,
+                persona,
+                cards,
+                rewrite,
+                jobs,
+                SectionBench.mockServices().search(),
+                AnalysisBenchTest.SECTION_LINES);
+    }
+
+    private ReviewQuestionAnalysisService service(
+            ResponsesClient sectionClient,
+            ResponsesClient pdfClient,
+            PersonaAi persona,
+            List<String> cards,
+            boolean rewrite,
+            ReviewAnalysisJobs jobs,
+            DisputeSearchService search,
+            List<SectionText.Line> lines) {
         var services = SectionBench.mockServices();
         var section = new SectionQuestionPipeline(
                 sectionClient,
-                services.search(),
+                search,
                 persona,
                 () -> cards,
                 mapper,
                 new SectionQuestionPipeline.Settings("mock", "", "", "", services.commonNumbers(), rewrite),
-                (storage, key, deadline) -> AnalysisBenchTest.SECTION_LINES);
+                (storage, key, deadline) -> lines);
         return new ReviewQuestionAnalysisService(
                 reviews,
                 documents,
@@ -291,7 +423,7 @@ class SectionAnalysisServiceTest {
                         storage, pdfClient, mapper, new ReviewProductAnalyzer.Settings("test-model", null, null)),
                 storage,
                 pdfClient,
-                services.search(),
+                search,
                 questions,
                 evidences,
                 options,
@@ -324,5 +456,9 @@ class SectionAnalysisServiceTest {
 
     private ReviewStep step(long id) {
         return reviews.findById(id).orElseThrow().getCurrentStep();
+    }
+
+    private String reviewPhase(long id) {
+        return jdbc.queryForObject("SELECT analysis_phase FROM reviews WHERE id = ?", String.class, id);
     }
 }

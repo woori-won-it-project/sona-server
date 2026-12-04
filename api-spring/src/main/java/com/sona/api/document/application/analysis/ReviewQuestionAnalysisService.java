@@ -258,7 +258,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_GENERATION";
                 lease.recordPhase(reviewId, attempt, AnalysisPhase.GENERATING_QUESTIONS);
-                var sectionGenerated = section.generate(selected, remaining(started), usage);
+                var sectionGenerated = section.generate(selected.blocks(), remaining(started), usage);
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_REVIEW";
                 lease.recordPhase(reviewId, attempt, AnalysisPhase.REVIEWING_QUESTIONS);
@@ -289,15 +289,22 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                         sectionDrafts.size(),
                         SectionQuestionPipeline.types(chosen),
                         usage.snapshot());
-                // 최종 고르기 하한(8)보다 적어도 저장한다. 하나도 없을 때만 실패
                 if (sectionDrafts.isEmpty()) {
-                    throw new BusinessException(
-                            ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
+                    remaining(started);
+                    var diagnostic = sectionZeroFailure(selected, sectionGenerated, reviewed);
+                    if (diagnostic != null) {
+                        stage = diagnostic.stage();
+                        throw new BusinessException(ErrorCode.AI_CALL_FAILED, Map.of("reason", diagnostic.reason()));
+                    }
+                    log.info(
+                            "Review section analysis completed without questions: reviewId={}, candidates={}",
+                            reviewId,
+                            reviewed.generated());
                 }
                 stageStarted = finishStage(timings, stage, stageStarted);
                 stage = "QUESTION_SAVE";
-                List<CreatedQuestion> saved =
-                        transaction.execute(status -> persist(memberId, reviewId, sectionDrafts, attempt, jobId));
+                List<CreatedQuestion> saved = transaction.execute(
+                        status -> persist(memberId, reviewId, sectionDrafts, attempt, jobId, started));
                 persisted = true;
                 log.info("Review analysis saved: reviewId={}, questions={}", reviewId, saved.size());
                 return new Result(null, saved);
@@ -307,7 +314,8 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             stageStarted = finishStage(timings, stage, stageStarted);
             stage = "DISPUTE_SEARCH";
             lease.recordPhase(reviewId, attempt, AnalysisPhase.SELECTING_TARGETS);
-            List<DisputeHit> hits = search(product, started, reviewId);
+            var searchResult = search(product, started, reviewId);
+            List<DisputeHit> hits = searchResult.hits();
             log.info("Review dispute search: reviewId={}, selectedCases={}", reviewId, hits.size());
             var caseSources = new DisputeCitationSources(hits);
             stageStarted = finishStage(timings, stage, stageStarted);
@@ -346,12 +354,15 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             lease.recordPhase(reviewId, attempt, AnalysisPhase.REVIEWING_QUESTIONS);
             List<Draft> generated = drafts.validate(completed.json(), caseSources, sources, () -> remaining(started));
             if (generated.isEmpty()) {
-                throw new BusinessException(
-                        ErrorCode.AI_CALL_FAILED, Map.of("stage", stage, "reason", "NO_VERIFIED_QUESTIONS"));
+                if (searchResult.unrecoveredFailure() != null) {
+                    stage = "DISPUTE_SEARCH";
+                    throw searchResult.unrecoveredFailure();
+                }
+                log.info("Review PDF analysis completed without questions: reviewId={}", reviewId);
             }
             stageStarted = finishStage(timings, stage, stageStarted);
             lease.recordPhase(reviewId, attempt, AnalysisPhase.FINALIZING);
-            if (pdfsInRequest.size() == 1) {
+            if (!generated.isEmpty() && pdfsInRequest.size() == 1) {
                 stage = "REASON_REWRITE";
                 var timeout = reasonRewriteTimeout(started);
                 if (timeout == null) {
@@ -364,7 +375,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             stage = "QUESTION_SAVE";
             var readyToSave = generated;
             List<CreatedQuestion> saved =
-                    transaction.execute(status -> persist(memberId, reviewId, readyToSave, attempt, jobId));
+                    transaction.execute(status -> persist(memberId, reviewId, readyToSave, attempt, jobId, started));
             persisted = true;
             log.info("Review analysis saved: reviewId={}, questions={}", reviewId, saved.size());
             return new Result(product, saved);
@@ -450,7 +461,28 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
         return Duration.ofNanos(end - start).toMillis();
     }
 
-    private List<DisputeHit> search(ProductAnalysis product, long started, long reviewId) {
+    private static SectionFailure sectionZeroFailure(
+            SectionQuestionPipeline.ScopeSelection selected,
+            SectionQuestionGeneration.Result generated,
+            SectionQuestionPipeline.ReviewOutcome reviewed) {
+        if (selected.failed()) {
+            return new SectionFailure("SECTION_SCOPE", "SECTION_SCORING_FAILED");
+        }
+        if (generated.searchFailures() > 0) {
+            return new SectionFailure("QUESTION_GENERATION", "DISPUTE_SEARCH_FAILED");
+        }
+        for (var segment : generated.segments()) {
+            if (segment.error() != null) {
+                return new SectionFailure("QUESTION_GENERATION", segment.error());
+            }
+        }
+        if (reviewed.dropped().stream().anyMatch(drop -> SectionQuestionReview.JUDGE_FAILED.equals(drop.reason()))) {
+            return new SectionFailure("QUESTION_REVIEW", SectionQuestionReview.JUDGE_FAILED);
+        }
+        return null;
+    }
+
+    private SearchResult search(ProductAnalysis product, long started, long reviewId) {
         Map<Long, DisputeHit> unique = new LinkedHashMap<>();
         var byScore =
                 Comparator.comparingDouble(DisputeHit::score).reversed().thenComparingLong(DisputeHit::bestChunkId);
@@ -461,7 +493,8 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 .forEach(queries::add);
         product.searchTermCandidates().stream().limit(5).forEach(queries::add);
         var selectedQueries = queries.stream().limit(5).toList();
-        var results = searchQueries(selectedQueries, started, reviewId);
+        var search = searchQueries(selectedQueries, started, reviewId);
+        var results = search.hits();
         // Select across topics before applying the overall limit.
         int depth = results.stream().mapToInt(List::size).max().orElse(0);
         for (int rank = 0; rank < depth && unique.size() < 20; rank++) {
@@ -478,10 +511,10 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
                 }
             }
         }
-        return unique.values().stream().sorted(byScore).toList();
+        return new SearchResult(unique.values().stream().sorted(byScore).toList(), search.unrecoveredFailure());
     }
 
-    private List<List<DisputeHit>> searchQueries(List<String> queries, long started, long reviewId) {
+    private QueryResults searchQueries(List<String> queries, long started, long reviewId) {
         var results = new ArrayList<List<DisputeHit>>();
         BusinessException firstFailure = null;
         int firstFailedIndex = -1;
@@ -503,7 +536,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
             }
         }
         if (firstFailure == null) {
-            return results;
+            return new QueryResults(results, null);
         }
         boolean canRetry = !Thread.currentThread().isInterrupted()
                 && (totalTimeout == null
@@ -529,7 +562,7 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
         if (failedQueries > 0 && results.stream().allMatch(List::isEmpty)) {
             throw firstFailure;
         }
-        return results;
+        return new QueryResults(results, failedQueries > 0 ? firstFailure : null);
     }
 
     private DocumentKeys reserve(Long memberId, Long reviewId, UUID attempt, boolean queued) {
@@ -555,10 +588,17 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
     }
 
     private List<CreatedQuestion> persist(
-            Long memberId, Long reviewId, List<Draft> generated, UUID attempt, UUID jobId) {
+            Long memberId, Long reviewId, List<Draft> generated, UUID attempt, UUID jobId, long started) {
         Review review = lock(memberId, reviewId);
+        if (generated.isEmpty()) {
+            remaining(started);
+        }
         if (!finish(reviewId, attempt, jobId, true)) {
             throw new BusinessException(ErrorCode.REVIEW_PROCESSING);
+        }
+        if (generated.isEmpty()) {
+            remaining(started);
+            return List.of();
         }
         var result = new ArrayList<CreatedQuestion>();
         for (Draft draft : generated) {
@@ -720,6 +760,12 @@ public final class ReviewQuestionAnalysisService implements ReviewQuestionAnalys
     }
 
     public record CreatedOption(String optionKey, String optionText, boolean correct, boolean critical) {}
+
+    private record SectionFailure(String stage, String reason) {}
+
+    private record SearchResult(List<DisputeHit> hits, BusinessException unrecoveredFailure) {}
+
+    private record QueryResults(List<List<DisputeHit>> hits, BusinessException unrecoveredFailure) {}
 
     private record DocumentKeys(String terms, String productGuide) {}
 }

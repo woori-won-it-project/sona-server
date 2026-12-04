@@ -24,7 +24,8 @@ class SectionPipelineTest {
         var usage = new ResponsesUsage();
         var pipeline = pipeline(neverCorrect(), List.of("카드"));
 
-        var selected = pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage);
+        var selected =
+                pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage).blocks();
         var generated = pipeline.generate(selected, null, usage);
         var reviewed = pipeline.review(generated, null, usage);
         var chosen = SectionQuestionPipeline.choose(reviewed.reviewed());
@@ -61,7 +62,8 @@ class SectionPipelineTest {
     void 찍기율이_80퍼센트를_넘으면_최종에서_빠진다() {
         var usage = new ResponsesUsage();
         var pipeline = pipeline(alwaysCorrect(), List.of("카드"));
-        var generated = pipeline.generate(pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage), null, usage);
+        var generated = pipeline.generate(
+                pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage).blocks(), null, usage);
 
         var reviewed = pipeline.review(generated, null, usage);
 
@@ -73,7 +75,8 @@ class SectionPipelineTest {
     void 찍기_검사_패널이_없으면_이유를_붙여_실패한다() {
         var usage = new ResponsesUsage();
         var pipeline = pipeline(neverCorrect(), List.of());
-        var generated = pipeline.generate(pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage), null, usage);
+        var generated = pipeline.generate(
+                pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage).blocks(), null, usage);
 
         assertThatThrownBy(() -> pipeline.review(generated, null, usage))
                 .isInstanceOfSatisfying(BusinessException.class, failure -> {
@@ -86,7 +89,8 @@ class SectionPipelineTest {
     void 근거_쪽을_못_찾는_문항은_저장하지_않는다() {
         var usage = new ResponsesUsage();
         var pipeline = pipeline(neverCorrect(), List.of("카드"));
-        var generated = pipeline.generate(pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage), null, usage);
+        var generated = pipeline.generate(
+                pipeline.select(AnalysisBenchTest.SECTION_LINES, null, usage).blocks(), null, usage);
         var reviewed = pipeline.review(generated, null, usage);
 
         var drafts = SectionDrafts.from(

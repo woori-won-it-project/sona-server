@@ -151,11 +151,21 @@ class SectionReviewTest {
         assertThat(SectionQuestionReview.scoreProblem(scores(3, 3, 1, 1, 1))).isNull();
     }
 
-    @Test
-    void 심사_응답이_형식에_맞지_않으면_JUDGE_FAILED_로_남긴다() {
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(
+            strings = {
+                "{\"score\":2}",
+                "{\"score\":2,\"reason\":false}",
+                "{\"score\":\"2\",\"reason\":\"x\"}",
+                "{\"score\":2.7,\"reason\":\"x\"}",
+                "{\"score\":9,\"reason\":\"x\"}",
+                "{\"score\":4294967298,\"reason\":\"x\"}",
+                "[]"
+            })
+    void 심사_응답이_형식에_맞지_않으면_JUDGE_FAILED_로_남긴다(String malformed) {
         ResponsesClient fake =
                 request -> request.content().getFirst().toString().contains("문항2")
-                        ? new Completed("{\"clarity\":{\"score\":9,\"reason\":\"x\"}}")
+                        ? new Completed(judgeJson(4).replace("{\"score\":4,\"reason\":\"이유\"}", malformed))
                         : new Completed(judgeJson(4));
         var judge = new SectionQuestionReview.Judge(fake, new ObjectMapper(), "m", null, null);
         var dropped = new ArrayList<Drop>();

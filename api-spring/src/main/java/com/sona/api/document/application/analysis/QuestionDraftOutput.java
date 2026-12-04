@@ -59,6 +59,7 @@ final class QuestionDraftOutput {
             DraftCitationSources sources,
             DisputeCitationSources caseSources,
             Runnable checkDeadline) {
+        checkDeadline.run();
         JsonNode caseRows;
         JsonNode misunderstandingRows;
         try {
@@ -83,6 +84,7 @@ final class QuestionDraftOutput {
         misunderstandingRows.forEach(rows::add);
         int caseCount = 0;
         int misunderstandingCount = 0;
+        boolean malformed = false;
         for (int index = 0; index < rows.size(); index++) {
             boolean caseBased = index < caseRows.size();
             var source = caseBased ? SourceType.CASE_BASED : SourceType.MISUNDERSTANDING;
@@ -91,6 +93,14 @@ final class QuestionDraftOutput {
                 continue;
             }
             checkDeadline.run();
+            if (!hasQuestionShape(row)) {
+                malformed = true;
+                rejected.merge("INVALID_QUESTION_FORMAT", 1, Integer::sum);
+                rejectedByType
+                        .computeIfAbsent(source.name(), ignored -> new LinkedHashMap<>())
+                        .merge("INVALID_QUESTION_FORMAT", 1, Integer::sum);
+                continue;
+            }
             try {
                 var draft = parseQuestion(row, source, sources, caseSources);
                 if (caseBased ? caseCount >= limits.caseBased() : misunderstandingCount >= limits.misunderstanding()) {
@@ -128,12 +138,48 @@ final class QuestionDraftOutput {
                 caseCount,
                 misunderstandingCount,
                 rejectedByType);
-        if (!rows.isEmpty() && accepted.isEmpty()) {
+        if (malformed && accepted.isEmpty()) {
             throw new BusinessException(
                     ErrorCode.AI_CALL_FAILED,
-                    Map.of("reason", "NO_VERIFIED_QUESTIONS", "rejected", Map.copyOf(rejected)));
+                    Map.of("reason", "INVALID_MODEL_RESPONSE", "rejected", Map.copyOf(rejected)));
         }
         return List.copyOf(accepted);
+    }
+
+    private boolean hasQuestionShape(JsonNode row) {
+        try {
+            requireFields(
+                    row,
+                    "text",
+                    "generationReason",
+                    "options",
+                    "caseEvidence",
+                    "termsEvidence",
+                    "productGuideEvidence");
+            AnalysisJson.list(row.path("options"), option -> {
+                requireFields(option, "value", "correct", "critical");
+                if (!option.path("value").isTextual()
+                        || !option.path("correct").isBoolean()
+                        || !option.path("critical").isBoolean()) {
+                    throw invalid();
+                }
+                return option;
+            });
+            AnalysisJson.list(row.path("termsEvidence"), evidence -> {
+                requireFields(evidence, "excerptId", "kind");
+                excerptId(evidence);
+                return enumValue(evidence.path("kind"), Kind.class);
+            });
+            for (String field : List.of("caseEvidence", "productGuideEvidence")) {
+                AnalysisJson.list(row.path(field), evidence -> {
+                    requireFields(evidence, "excerptId");
+                    return excerptId(evidence);
+                });
+            }
+            return row.path("text").isTextual() && row.path("generationReason").isTextual();
+        } catch (BusinessException failure) {
+            return false;
+        }
     }
 
     private Draft parseQuestion(

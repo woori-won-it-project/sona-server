@@ -136,6 +136,28 @@ class SectionScoringTest {
     }
 
     @Test
+    void 알_수_없는_쟁점_열거값과_잘못된_형식은_유효한_쟁점과_별도로_기록한다() {
+        var scoring = new SectionRiderScoring(request -> null, query -> List.of(), new ObjectMapper(), "m", null);
+        var issues = new ArrayList<SectionRiderScoring.Issue>();
+        var rejected = new ArrayList<SectionRiderScoring.Rejected>();
+        var cases = List.of(hit(1, "C1", 0.9));
+        String valid = "{\"caseKey\":\"C1\",\"issueType\":\"LIMIT\",\"riderQuote\":\"최초 1회에 한하여\"}";
+        String wrongType = valid.replace("LIMIT", "UNKNOWN");
+        String wrongQuote = valid.replace("\"최초 1회에 한하여\"", "1");
+        assertThat(scoring.verify(
+                        "{\"issues\":[" + wrongType + "," + wrongQuote + "]}", RIDER, cases, issues, rejected))
+                .isEqualTo("INVALID_MODEL_RESPONSE");
+        assertThat(issues).isEmpty();
+        assertThat(rejected)
+                .extracting(SectionRiderScoring.Rejected::reason)
+                .containsExactly("UNKNOWN_ISSUE_TYPE", "INVALID_MODEL_RESPONSE");
+        assertThat(scoring.verify(
+                        "{\"issues\":[" + wrongType + "," + valid + "]}", RIDER, cases, issues, new ArrayList<>()))
+                .isEqualTo("INVALID_MODEL_RESPONSE");
+        assertThat(issues).extracting(SectionRiderScoring.Issue::type).containsExactly(IssueType.LIMIT);
+    }
+
+    @Test
     void 사례가_없거나_쟁점이_확인되지_않으면_0점이고_GPT를_부르지_않는다() {
         var calls = new AtomicInteger();
         ResponsesClient fake = request -> {
