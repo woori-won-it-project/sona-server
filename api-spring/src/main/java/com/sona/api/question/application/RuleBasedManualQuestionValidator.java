@@ -23,6 +23,16 @@ final class RuleBasedManualQuestionValidator implements ManualQuestionValidator 
     private static final Pattern YES_NO = Pattern.compile(
             "(?:여부|가능한가요|가능합니까|지급되나요|보장되나요|받나요|받을\\s*수\\s*있나요|되나요|됩니까|인가요|입니까|있나요|하나요|했나요|됩니까)[?.?!。]*$",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
+    /** "각각 얼마"처럼 대상마다 숫자를 따로 묻는 질문. */
+    private static final Pattern EACH = Pattern.compile("각각|각기");
+    /** "A랑 B는 얼마", "A와 B의 지급액은 몇 %"처럼 묻는 대상을 둘 이상 늘어놓은 질문. */
+    private static final Pattern LISTED_TARGETS = Pattern.compile(
+            "([가-힣A-Za-z0-9]+?)(이랑|랑|와|과|\\s+및)\\s+[가-힣A-Za-z0-9]+(?:은|는|의)\\s+(?:[가-힣A-Za-z0-9]+(?:은|는|이|가)\\s+)?(?:얼마|며칠|몇)");
+    /** '과'로 끝나는 낱말(경과, 초과, 치과 …)은 나열이 아니다. */
+    private static final Pattern WORD_ENDING_IN_GWA = Pattern.compile("(?:경|초|결|효|통|부|성|일|치|외|내|안|인|학|기)과$");
+    /** 두 대상의 차이·합계는 숫자 하나로 답한다. */
+    private static final Pattern SINGLE_COMBINED = Pattern.compile("차이|합계|합산|합친|총액");
+
     private static final Pattern DESCRIPTIVE = Pattern.compile("어떻게|왜|무엇|무슨|어떤|설명|방법|절차|알려\\s*줘");
     private static final Pattern SUBJECTIVE = Pattern.compile("만족도|만족|추천|선호|좋다고|나쁘다고|어떻게\\s*생각|원하는");
     private static final Pattern VAGUE_REFERENCE = Pattern.compile("이것|이거|그것|그거|해당\\s*(?:내용|사항)|저것");
@@ -143,10 +153,25 @@ final class RuleBasedManualQuestionValidator implements ManualQuestionValidator 
         while (markers.find()) {
             asks++;
         }
-        if (asks > 1) {
+        if (asks > 1 || (asks == 1 && (EACH.matcher(normalized).find() || listsTargets(normalized)))) {
             return "MULTIPLE_NUMERIC_ANSWERS";
         }
         return null;
+    }
+
+    private static boolean listsTargets(String question) {
+        if (SINGLE_COMBINED.matcher(question).find()) {
+            return false;
+        }
+        Matcher listed = LISTED_TARGETS.matcher(question);
+        while (listed.find()) {
+            String joiner = listed.group(2);
+            if (joiner.strip().equals("및")
+                    || !WORD_ENDING_IN_GWA.matcher(listed.group(1) + joiner).find()) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private boolean containsOnlyHangulJamo(String value) {
