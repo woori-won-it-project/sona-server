@@ -2,6 +2,7 @@ package com.sona.api.review.api;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.sona.api.document.domain.DocumentType;
+import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.ReviewStatus;
 import com.sona.api.review.domain.ReviewStep;
 import java.time.LocalDateTime;
@@ -15,7 +16,8 @@ public record ReviewDetailResponse(
         List<DocumentItem> documents,
         LocalDateTime createdAt,
         LocalDateTime updatedAt,
-        LocalDateTime completedAt) {
+        LocalDateTime completedAt,
+        @JsonInclude(JsonInclude.Include.NON_NULL) AnalysisPhase analysisPhase) {
 
     public record DocumentItem(
             Long documentId,

@@ -26,7 +26,9 @@ CREATE TABLE reviews (
     updated_at       TIMESTAMP    NOT NULL DEFAULT now(),
     completed_at     TIMESTAMP,
     analysis_attempt_id UUID,
-    analysis_lease_expires_at TIMESTAMP WITH TIME ZONE
+    analysis_lease_expires_at TIMESTAMP WITH TIME ZONE,
+    analysis_phase VARCHAR(32) CHECK (analysis_phase IN ('READING_DOCUMENTS', 'SELECTING_TARGETS', 'GENERATING_QUESTIONS',
+                                   'REVIEWING_QUESTIONS', 'FINALIZING'))
 );
 CREATE INDEX idx_reviews_member ON reviews (member_id, status);
 

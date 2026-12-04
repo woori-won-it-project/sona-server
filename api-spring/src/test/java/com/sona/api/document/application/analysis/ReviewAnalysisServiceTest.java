@@ -27,6 +27,7 @@ import com.sona.api.question.domain.QuestionOptionRepository;
 import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.review.application.ReviewDeletionService;
 import com.sona.api.review.application.ReviewQueryService;
+import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStep;
@@ -214,6 +215,13 @@ class ReviewAnalysisServiceTest {
         var searchCalls = new AtomicInteger();
         ResponsesClient fake = request -> {
             calls.incrementAndGet();
+            var expectedPhase = switch (request.schemaName()) {
+                case "review_product_analysis" -> AnalysisPhase.READING_DOCUMENTS;
+                case "review_question_drafts" -> AnalysisPhase.GENERATING_QUESTIONS;
+                case QuestionReasonRewriter.SCHEMA_NAME -> AnalysisPhase.FINALIZING;
+                default -> throw new AssertionError(request.schemaName());
+            };
+            assertThat(reviewQuery.getDetailSnapshot(1L, id).analysisPhase()).isEqualTo(expectedPhase);
             if (limited) {
                 assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(2));
             } else if (request.schemaName().equals(QuestionReasonRewriter.SCHEMA_NAME)) {
@@ -246,6 +254,8 @@ class ReviewAnalysisServiceTest {
                 storage,
                 fake,
                 (DisputeSearchService) query -> {
+                    assertThat(reviewQuery.getDetailSnapshot(1L, id).analysisPhase())
+                            .isEqualTo(AnalysisPhase.SELECTING_TARGETS);
                     if (searchCalls.incrementAndGet() == 1) {
                         throw new BusinessException(
                                 ErrorCode.AI_CALL_FAILED, java.util.Map.of("reason", "EMBEDDING_TIMEOUT"));
@@ -453,6 +463,7 @@ class ReviewAnalysisServiceTest {
 
         var detail = reviewQuery.getDetailSnapshot(1L, id);
         assertThat(detail.currentStep()).isEqualTo(ReviewStep.DOC_UPLOAD);
+        assertThat(storedPhase(id)).isNull();
         assertThat(questions.findByReviewIdOrderByIdAsc(id)).isEmpty();
         assertThat(detail.documents()).hasSize(2);
     }
@@ -562,9 +573,17 @@ class ReviewAnalysisServiceTest {
         var oldAttempt = UUID.randomUUID();
         var newAttempt = UUID.randomUUID();
         lease.start(id, oldAttempt);
+        lease.recordPhase(id, oldAttempt, AnalysisPhase.READING_DOCUMENTS);
         expireLease(id);
+        lease.recordPhase(id, oldAttempt, AnalysisPhase.FINALIZING);
+        assertThat(storedPhase(id)).isEqualTo(AnalysisPhase.READING_DOCUMENTS.name());
+        assertThat(reviewQuery.getDetailSnapshot(1L, id).analysisPhase()).isNull();
         lease.maintain();
+        assertThat(storedPhase(id)).isNull();
         lease.start(id, newAttempt);
+        lease.recordPhase(id, newAttempt, AnalysisPhase.SELECTING_TARGETS);
+        lease.recordPhase(id, oldAttempt, AnalysisPhase.FINALIZING);
+        assertThat(storedPhase(id)).isEqualTo(AnalysisPhase.SELECTING_TARGETS.name());
 
         assertThat(lease.renew(id, oldAttempt)).isFalse();
         assertThat(lease.finish(id, oldAttempt, true)).isFalse();
@@ -572,6 +591,7 @@ class ReviewAnalysisServiceTest {
         assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
         assertThat(lease.finish(id, newAttempt, true)).isTrue();
         assertThat(step(id)).isEqualTo(ReviewStep.QUESTION_SELECT);
+        assertThat(storedPhase(id)).isNull();
     }
 
     @Test
@@ -604,10 +624,13 @@ class ReviewAnalysisServiceTest {
             var attempt = UUID.randomUUID();
             assertThat(lease.claimQueued(id, jobId, attempt)).isTrue();
             assertThat(jobs.start(jobId, attempt)).isTrue();
+            lease.recordPhase(id, attempt, AnalysisPhase.REVIEWING_QUESTIONS);
+            assertThat(storedPhase(id)).isEqualTo(AnalysisPhase.REVIEWING_QUESTIONS.name());
             expireLease(id);
             lease.maintain(); // The legacy thread reaper must leave a queued job for the queue reaper.
             assertThat(step(id)).isEqualTo(ReviewStep.ANALYZING);
             recovery.recoverExpired();
+            assertThat(storedPhase(id)).isNull();
             assertThat(jobs.find(jobId).orElseThrow().runs()).isEqualTo(run);
         }
 
@@ -640,6 +663,10 @@ class ReviewAnalysisServiceTest {
         lease.maintain();
         assertThat(step(id)).isEqualTo(ReviewStep.DOC_UPLOAD);
         assertThat(lease.finish(id, attempt, true)).isFalse();
+    }
+
+    private String storedPhase(long reviewId) {
+        return jdbc.queryForObject("SELECT analysis_phase FROM reviews WHERE id = ?", String.class, reviewId);
     }
 
     private void expireLease(Long reviewId) {

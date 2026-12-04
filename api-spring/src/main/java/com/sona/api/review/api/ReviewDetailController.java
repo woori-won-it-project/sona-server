@@ -54,7 +54,8 @@ public class ReviewDetailController {
                 List.copyOf(documents),
                 snapshot.createdAt(),
                 snapshot.updatedAt(),
-                snapshot.completedAt()));
+                snapshot.completedAt(),
+                snapshot.analysisPhase()));
     }
 
     private Long sizeOf(DocumentStorage documentStorage, DocumentMetadata document, long deadline) {

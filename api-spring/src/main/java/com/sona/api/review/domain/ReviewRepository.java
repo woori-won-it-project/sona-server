@@ -37,6 +37,13 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
             @Param("documentType") DocumentType documentType,
             Limit limit);
 
+    @Query(value = """
+                    select analysis_phase from reviews
+                    where id = :reviewId and current_step = 'ANALYZING' and analysis_attempt_id is not null
+                      and analysis_lease_expires_at > CURRENT_TIMESTAMP
+                    """, nativeQuery = true)
+    Optional<String> findActiveAnalysisPhase(@Param("reviewId") Long reviewId);
+
     // PostgreSQL FOR UPDATE also conflicts with the FK lock acquired when inserting a new experiment.
     @Query(
             value = "select * from reviews where member_id = :memberId and id = :reviewId for update",
