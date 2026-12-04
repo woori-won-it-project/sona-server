@@ -56,6 +56,7 @@ public class ReviewDetailController {
                 snapshot.updatedAt(),
                 snapshot.completedAt(),
                 snapshot.analysisPhase(),
+                snapshot.analysisFailed() ? ReviewDetailResponse.AnalysisStatus.FAILED : null,
                 snapshot.activeExperiment(),
                 snapshot.activeManualQuestionJob()));
     }

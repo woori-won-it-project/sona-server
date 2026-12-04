@@ -44,6 +44,14 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
                     """, nativeQuery = true)
     Optional<String> findActiveAnalysisPhase(@Param("reviewId") Long reviewId);
 
+    @Query(value = """
+                    select exists (
+                        select 1 from review_analysis_jobs
+                        where review_id = :reviewId and state = 'FAILED'
+                    )
+                    """, nativeQuery = true)
+    boolean hasFailedAnalysisJob(@Param("reviewId") Long reviewId);
+
     // PostgreSQL FOR UPDATE also conflicts with the FK lock acquired when inserting a new experiment.
     @Query(
             value = "select * from reviews where member_id = :memberId and id = :reviewId for update",

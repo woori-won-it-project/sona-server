@@ -22,6 +22,7 @@ public record ReviewDetailSnapshot(
         LocalDateTime updatedAt,
         LocalDateTime completedAt,
         AnalysisPhase analysisPhase,
+        boolean analysisFailed,
         ActiveExperiment activeExperiment,
         ActiveJob activeManualQuestionJob) {
 

@@ -8,6 +8,7 @@ import com.sona.api.review.domain.AnalysisPhase;
 import com.sona.api.review.domain.Review;
 import com.sona.api.review.domain.ReviewRepository;
 import com.sona.api.review.domain.ReviewStatus;
+import com.sona.api.review.domain.ReviewStep;
 import java.util.EnumSet;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
@@ -54,6 +55,9 @@ public class ReviewQueryService {
                                 .map(AnalysisPhase::valueOf)
                                 .orElse(null)
                         : null,
+                review.getStatus() == ReviewStatus.IN_PROGRESS
+                        && review.getCurrentStep() == ReviewStep.DOC_UPLOAD
+                        && reviewRepository.hasFailedAnalysisJob(reviewId),
                 // 진행 화면 복원용: 끝나지 않은 실험과 직접 작성 질문 작업 (소유 확인은 위 getOwned)
                 activeExperimentQuery.find(reviewId).orElse(null),
                 manualQuestionJobService.active(memberId, reviewId).orElse(null));
