@@ -7,6 +7,10 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sona.api.dispute.search.DisputeSearchService;
@@ -39,6 +43,7 @@ import java.time.OffsetDateTime;
 import java.util.ArrayDeque;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
@@ -52,9 +57,11 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionSystemException;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
@@ -63,7 +70,11 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
         properties =
                 "spring.datasource.url=jdbc:h2:mem:sona-analysis;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH")
 @ActiveProfiles("mock")
+@AutoConfigureMockMvc
 class ReviewAnalysisServiceTest {
+    @Autowired
+    private MockMvc mvc;
+
     @Autowired
     private ReviewRepository reviews;
 
@@ -193,14 +204,21 @@ class ReviewAnalysisServiceTest {
 
     @ParameterizedTest
     @CsvSource({
-        "true, false, false",
-        "false, false, false",
-        "false, true, false",
-        "false, false, true",
-        "false, true, true"
+        "true, false, false, nonempty",
+        "false, false, false, nonempty",
+        "false, true, false, nonempty",
+        "false, false, true, nonempty",
+        "false, true, true, nonempty",
+        "false, false, true, blank",
+        "false, false, true, rejected",
+        "false, false, true, mixed",
+        "false, false, true, malformed",
+        "false, false, true, timeout",
+        "false, false, true, late",
+        "false, false, true, partial-search"
     })
     void analyzesDocumentsSearchesCasesAndAtomicallySavesNumericQuestionOptions(
-            boolean limited, boolean saveFails, boolean rabbitMode) throws Exception {
+            boolean limited, boolean saveFails, boolean rabbitMode, String candidateOutcome) throws Exception {
         var review = review();
         saveDocument(review, DocumentType.TERMS);
         saveDocument(review, DocumentType.PRODUCT_GUIDE);
@@ -222,7 +240,9 @@ class ReviewAnalysisServiceTest {
                 default -> throw new AssertionError(request.schemaName());
             };
             assertThat(reviewQuery.getDetailSnapshot(1L, id).analysisPhase()).isEqualTo(expectedPhase);
-            if (limited) {
+            if (candidateOutcome.equals("late") && request.schemaName().equals("review_question_drafts")) {
+                assertThat(request.timeout().isPositive()).isTrue();
+            } else if (limited) {
                 assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(2));
             } else if (request.schemaName().equals(QuestionReasonRewriter.SCHEMA_NAME)) {
                 assertThat(request.timeout()).isEqualTo(Duration.ofSeconds(20));
@@ -231,8 +251,23 @@ class ReviewAnalysisServiceTest {
             }
             return switch (request.schemaName()) {
                 case "review_product_analysis" -> new Completed(ReviewProductAnalyzerTest.PRODUCT_JSON);
-                case "review_question_drafts" ->
-                    new Completed(QuestionDraftOutputTest.wrap(QuestionDraftOutputTest.DRAFT));
+                case "review_question_drafts" -> {
+                    String draft = QuestionDraftOutputTest.DRAFT;
+                    String rejected = draft.replace("T1", "T99");
+                    yield switch (candidateOutcome) {
+                        case "blank", "partial-search" -> new Completed(QuestionDraftOutputTest.wrap());
+                        case "late" ->
+                            CompletableFuture.supplyAsync(
+                                            () -> new Completed(QuestionDraftOutputTest.wrap()),
+                                            CompletableFuture.delayedExecutor(5, TimeUnit.SECONDS))
+                                    .join();
+                        case "rejected" -> new Completed(QuestionDraftOutputTest.wrap(rejected));
+                        case "mixed" -> new Completed(QuestionDraftOutputTest.wrap(rejected, "{}"));
+                        case "malformed" -> new Completed("{");
+                        case "timeout" -> ResponsesClient.Failure.TIMEOUT;
+                        default -> new Completed(QuestionDraftOutputTest.wrap(draft));
+                    };
+                }
                 case QuestionReasonRewriter.SCHEMA_NAME -> new Completed("{\"Q1\":\"Check the proof requirement.\"}");
                 default -> throw new AssertionError(request.schemaName());
             };
@@ -256,7 +291,11 @@ class ReviewAnalysisServiceTest {
                 (DisputeSearchService) query -> {
                     assertThat(reviewQuery.getDetailSnapshot(1L, id).analysisPhase())
                             .isEqualTo(AnalysisPhase.SELECTING_TARGETS);
-                    if (searchCalls.incrementAndGet() == 1) {
+                    int call = searchCalls.incrementAndGet();
+                    if (candidateOutcome.equals("partial-search") && !query.equals("claim")) {
+                        return SectionBench.mockServices().search().search(query);
+                    }
+                    if ((call == 1 && !candidateOutcome.equals("late")) || candidateOutcome.equals("partial-search")) {
                         throw new BusinessException(
                                 ErrorCode.AI_CALL_FAILED, java.util.Map.of("reason", "EMBEDDING_TIMEOUT"));
                     }
@@ -269,7 +308,7 @@ class ReviewAnalysisServiceTest {
                 mapper,
                 "test-model",
                 requestTimeout,
-                limited ? Duration.ofSeconds(120) : null,
+                candidateOutcome.equals("late") ? Duration.ofSeconds(4) : limited ? Duration.ofSeconds(120) : null,
                 queued::add,
                 lease,
                 rabbitMode ? new ReviewAnalysisJobs(jdbc) : null);
@@ -282,13 +321,16 @@ class ReviewAnalysisServiceTest {
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         e -> assertThat(e.getErrorCode()).isEqualTo(ErrorCode.REVIEW_PROCESSING));
+        boolean fails = saveFails
+                || java.util.Set.of("mixed", "malformed", "timeout", "late", "partial-search")
+                        .contains(candidateOutcome);
         if (rabbitMode) {
             var jobId = jdbc.queryForObject("SELECT id FROM review_analysis_jobs WHERE review_id = ?", UUID.class, id);
             assertThat(queued).isEmpty();
             workflow.runQueued(jobId);
             workflow.runQueued(jobId);
             assertThat(jdbc.queryForObject("SELECT state FROM review_analysis_jobs WHERE id = ?", String.class, jobId))
-                    .isEqualTo(saveFails ? "FAILED" : "SUCCEEDED");
+                    .isEqualTo(fails ? "FAILED" : "SUCCEEDED");
         } else {
             assertThat(queued).hasSize(1);
             queued.remove().run();
@@ -296,13 +338,39 @@ class ReviewAnalysisServiceTest {
 
         var detail = reviewQuery.getDetailSnapshot(1L, id);
         var savedQuestions = questions.findByReviewIdOrderByIdAsc(id);
-        if (saveFails) {
+        if (fails) {
             assertThat(detail.currentStep()).isEqualTo(ReviewStep.DOC_UPLOAD);
             assertThat(detail.documents()).hasSize(2);
             assertThat(savedQuestions).isEmpty();
+            if (candidateOutcome.equals("late") || candidateOutcome.equals("partial-search")) {
+                assertThat(calls).hasValue(2);
+                assertThat(jdbc.queryForList("SELECT s3_path FROM documents WHERE review_id = ?", String.class, id))
+                        .containsExactlyInAnyOrder("TERMS", "PRODUCT_GUIDE");
+            }
             return;
         }
         assertThat(detail.currentStep()).isEqualTo(ReviewStep.QUESTION_SELECT);
+        if (!candidateOutcome.equals("nonempty")) {
+            assertThat(savedQuestions).isEmpty();
+            assertThat(calls).hasValue(2);
+            assertThat(jdbc.queryForList("SELECT s3_path FROM documents WHERE review_id = ?", String.class, id))
+                    .containsExactlyInAnyOrder("TERMS", "PRODUCT_GUIDE");
+            if (candidateOutcome.equals("blank")) {
+                String url = "/api/v1/reviews/{reviewId}/questions";
+                mvc.perform(get(url, id))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data").isEmpty());
+                mvc.perform(post(url, id)
+                                .contentType("application/json")
+                                .content("{\"questionText\":\"암 입원비는 1회 입원당 최대 며칠까지 지급되나요?\"}"))
+                        .andExpect(status().isCreated())
+                        .andExpect(jsonPath("$.data.questionId").isNumber());
+                mvc.perform(get(url, id))
+                        .andExpect(status().isOk())
+                        .andExpect(jsonPath("$.data[0].sourceType").value("MANUAL"));
+            }
+            return;
+        }
         assertThat(savedQuestions).hasSize(1);
         var savedQuestion = savedQuestions.getFirst();
         assertThat(savedQuestion.getStatus().name()).isEqualTo("DRAFT");

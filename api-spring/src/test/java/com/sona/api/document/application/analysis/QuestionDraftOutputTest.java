@@ -26,8 +26,7 @@ class QuestionDraftOutputTest {
         String distinct = DRAFT.replace("Can I claim?", "Must I provide proof?");
         assertThat(parse(wrap(DRAFT, distinct), new QuestionLimits(2, 1, 2))).hasSize(1);
         assertThat(parse(wrap(DRAFT, distinct), new QuestionLimits(1, 1, 1))).hasSize(1);
-        assertThatThrownBy(() -> parse(wrapCases(DRAFT), new QuestionLimits(0, 3, 3)))
-                .isInstanceOf(BusinessException.class);
+        assertThat(parse(wrapCases(DRAFT), new QuestionLimits(0, 3, 3))).isEmpty();
     }
 
     @Test
@@ -46,8 +45,7 @@ class QuestionDraftOutputTest {
             DRAFT.replace("\"correct\":true", "\"correct\":false"),
             DRAFT.replace("\"value\":\"3\"", "\"value\":\"2\"")
         }) {
-            assertThatThrownBy(() -> parse(wrap(invalid), QuestionLimits.DEFAULT))
-                    .isInstanceOf(BusinessException.class);
+            assertThat(parse(wrap(invalid), QuestionLimits.DEFAULT)).isEmpty();
         }
     }
 
@@ -65,22 +63,32 @@ class QuestionDraftOutputTest {
     }
 
     @Test
-    void keepsValidSiblingAfterInvalidIdAndReportsReasonWhenNoneRemain() {
+    void excludesUnverifiedEvidenceAndKeepsValidSiblings() {
         var outOfRange = DRAFT.replace("T1", "T99");
         assertThat(parse(wrap(outOfRange, DRAFT), QuestionLimits.DEFAULT)).hasSize(1);
-        assertThatThrownBy(() -> parse(wrap(outOfRange), QuestionLimits.DEFAULT))
+        assertThat(parse(wrap(outOfRange), QuestionLimits.DEFAULT)).isEmpty();
+        assertThat(parse(wrap(), QuestionLimits.DEFAULT)).isEmpty();
+    }
+
+    @Test
+    void malformedCandidatePreventsZeroSuccessEvenWithLegitimateRejections() {
+        var rejected = DRAFT.replace("T1", "T99");
+        assertThat(parse(wrap("{}", DRAFT), QuestionLimits.DEFAULT)).hasSize(1);
+        assertThatThrownBy(() -> parse(wrap(rejected, "{}"), QuestionLimits.DEFAULT))
                 .isInstanceOfSatisfying(
                         BusinessException.class,
                         failure -> assertThat(failure.getDetails())
-                                .containsEntry("reason", "NO_VERIFIED_QUESTIONS")
-                                .containsEntry("rejected", java.util.Map.of("TERMS_QUOTE_MISMATCH", 1)));
+                                .containsEntry("reason", "INVALID_MODEL_RESPONSE")
+                                .containsEntry(
+                                        "rejected",
+                                        java.util.Map.of("TERMS_QUOTE_MISMATCH", 1, "INVALID_QUESTION_FORMAT", 1)));
     }
 
     @ParameterizedTest
     @ValueSource(strings = {"Can I claim? Must I prove it?", "Can I claim", "?", "Can I claim?\\nYes"})
     void rejectsMalformedOrMultiQuestionText(String text) {
-        assertThatThrownBy(() -> parse(wrap(DRAFT.replace("Can I claim?", text)), QuestionLimits.DEFAULT))
-                .isInstanceOf(BusinessException.class);
+        assertThat(parse(wrap(DRAFT.replace("Can I claim?", text)), QuestionLimits.DEFAULT))
+                .isEmpty();
     }
 
     @Test
@@ -101,23 +109,25 @@ class QuestionDraftOutputTest {
     void identifiesInvalidOptionsAndMissingMainEvidenceSeparately() {
         String badOptions = DRAFT.replace("\"value\":\"3\"", "\"value\":\"2.0\"");
         String missingMain = DRAFT.replace("\"kind\":\"MAIN\"", "\"kind\":\"EXCEPTION\"");
-        assertThatThrownBy(() -> parse(wrap(badOptions, missingMain), QuestionLimits.DEFAULT))
-                .isInstanceOfSatisfying(
-                        BusinessException.class,
-                        failure -> assertThat(failure.getDetails())
-                                .containsEntry(
-                                        "rejected",
-                                        java.util.Map.of("INVALID_OPTIONS", 1, "MISSING_MAIN_TERMS_EVIDENCE", 1)));
+        assertThat(parse(wrap(badOptions, missingMain), QuestionLimits.DEFAULT)).isEmpty();
     }
 
     @Test
-    void rejectsMissingEvidenceWrongDocumentIdsAndModelSuppliedQuotesOrPages() {
+    void excludesMissingEvidenceAndWrongDocumentIds() {
         for (String invalid : new String[] {
             DRAFT.replace("\"kind\":\"MAIN\"", "\"kind\":\"EXCEPTION\""),
             DRAFT.replace("T1", "G2"),
             DRAFT.replace("G2", "T1"),
             DRAFT.replace("T1", "1. Pay in 30% after proof."),
-            DRAFT.replace("G2", "Pay after proof."),
+            DRAFT.replace("G2", "Pay after proof.")
+        }) {
+            assertThat(parse(wrap(invalid), QuestionLimits.DEFAULT)).isEmpty();
+        }
+    }
+
+    @Test
+    void failsOnMissingFieldsAndModelSuppliedQuoteMetadata() {
+        for (String invalid : new String[] {
             DRAFT.replace("\"excerptId\":\"G2\"", "\"excerptId\":\"G2\",\"startPage\":2"),
             DRAFT.replace("\"excerptId\":\"T1\"", "\"excerptId\":\"T1\",\"number\":\"Article 1\""),
             DRAFT.replaceFirst(",\\s*\"productGuideEvidence\".*?]\\s*}", "}")
