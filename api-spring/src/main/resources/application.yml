@@ -79,6 +79,10 @@ sona:
     # 페르소나 GPT 를 동시에 부르는 수 (이슈 #136). 실험이 여러 개면 실험마다 돌아가며 나눠 쓴다. 운영은 Parameter Store
     # /sona/prd/sona.experiment.persona-concurrency 로 바꾼다
     persona-concurrency: 4
+    # 실험 한 번의 실행 상한 (이슈 #187). 이 시간이 지나면 lease 를 더 늘리지 않아 복구가 다시 돌리거나(최대 3번) FAILED 로 정리한다
+    max-run: 60m
+  # 실험을 맡은 서버 표시 (experiments.run_owner, 로그). 없으면 컨테이너 hostname
+  instance-id: ${SONA_INSTANCE_ID:${HOSTNAME:local}}
   embedding:
     model: text-embedding-3-small
     dimensions: 1536        # db/migration/V1__init.sql 의 vector(1536)과 맞출 것

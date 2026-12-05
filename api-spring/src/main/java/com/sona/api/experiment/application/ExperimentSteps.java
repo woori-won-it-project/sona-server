@@ -37,6 +37,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
@@ -58,6 +59,7 @@ public class ExperimentSteps {
     private final QuestionOptionRepository questionOptionRepository;
     private final QuestionApprovalChecker questionApprovalChecker;
     private final GuideTextReader guideTextReader;
+    private final ExperimentRuns runs;
 
     /**
      * @param evidenceSeen 정답 근거 문장을 하나라도 읽었나. 핵심 문구가 없는 질문이면 null
@@ -285,23 +287,27 @@ public class ExperimentSteps {
     @Transactional
     public void saveResult(
             long experimentId,
+            UUID attempt,
             long reviewPersonaId,
             String memo,
             String firstImpression,
             ReadResult read,
             List<GradedAnswer> answers) {
-        saveResult(experimentId, reviewPersonaId, memo, firstImpression, read, answers, List.of());
+        saveResult(experimentId, attempt, reviewPersonaId, memo, firstImpression, read, answers, List.of());
     }
 
+    /** 이번 실행이 실험을 맡고 있을 때만 저장한다 (이슈 #187). 아니면 {@link ExperimentLeaseLostException} */
     @Transactional
     public void saveResult(
             long experimentId,
+            UUID attempt,
             long reviewPersonaId,
             String memo,
             String firstImpression,
             ReadResult read,
             List<GradedAnswer> answers,
             List<PartMemo> parts) {
+        requireHeld(experimentId, attempt);
         Experiment experiment = experimentRepository.getReferenceById(experimentId);
         ReviewPersona reviewPersona = reviewPersonaRepository.getReferenceById(reviewPersonaId);
         Document guide = guideOf(experimentId);
@@ -343,8 +349,11 @@ public class ExperimentSteps {
         }
     }
 
+    /** 이번 실행이 실험을 맡고 있을 때만 완료한다 (이슈 #187). 아니면 {@link ExperimentLeaseLostException} */
     @Transactional
-    public void complete(long experimentId) {
+    public void complete(long experimentId, UUID attempt) {
+        requireHeld(experimentId, attempt);
+        runs.clearLease(experimentId);
         Experiment experiment = experimentRepository.findById(experimentId).orElseThrow();
         experiment.complete();
         experiment.getReview().moveTo(ReviewStep.REPORT);
@@ -352,13 +361,12 @@ public class ExperimentSteps {
     }
 
     /**
-     * 큐에서 받은 실험을 지금 실행해도 되는지 (이슈 #93). 이미 끝났거나 없는 실험이면 false (같은 메시지가 다시 온 경우).
-     * 실행 중이면 반쯤 저장된 응답·메모를 지우고 true. 앱이 실험 도중 꺼진 뒤 다시 온 메시지는 처음부터 다시 돈다.
+     * 실험 실행을 맡는다 (이슈 #93, #187). 아직 아무도 맡지 않은 RUNNING 실험이면 이번 실행(attempt)으로 맡고, 반쯤 저장된 응답·메모를 지운 뒤
+     * true. 이미 끝났거나, 없거나, 다른 실행이 맡고 있으면 false (같은 메시지가 다시 왔거나 두 서버가 같은 메시지를 받은 경우).
      */
     @Transactional
-    public boolean claimForRun(long experimentId) {
-        Experiment experiment = experimentRepository.findById(experimentId).orElse(null);
-        if (experiment == null || experiment.getStatus() != ExperimentStatus.RUNNING) {
+    public boolean claimForRun(long experimentId, UUID attempt, String owner) {
+        if (!runs.claimRun(experimentId, attempt, owner)) {
             return false;
         }
         experimentResponseRepository.deleteByExperimentId(experimentId);
@@ -367,7 +375,34 @@ public class ExperimentSteps {
         return true;
     }
 
-    /** 아직 실행 중으로 남은 실험만 실패 처리한다 (여러 번 실패해 실패 큐로 간 메시지, 재시작으로 끊긴 실험) */
+    /** 이번 실행이 맡고 있을 때만 실패 처리한다. 다른 실행으로 넘어갔으면 false (새 실행을 실패시키지 않게) */
+    @Transactional
+    public boolean failRun(long experimentId, UUID attempt) {
+        if (!runs.holds(experimentId, attempt)) {
+            return false;
+        }
+        runs.clearLease(experimentId);
+        fail(experimentId);
+        return true;
+    }
+
+    /** 복구: lease 가 지나고 실행 횟수를 다 쓴 실험을 실패 처리한다. 다른 서버가 먼저 처리했으면 false */
+    @Transactional
+    public boolean failExhausted(ExperimentRuns.Expired run) {
+        if (!runs.claimExhausted(run)) {
+            return false;
+        }
+        fail(run.id());
+        return true;
+    }
+
+    private void requireHeld(long experimentId, UUID attempt) {
+        if (!runs.holds(experimentId, attempt)) {
+            throw new ExperimentLeaseLostException(experimentId);
+        }
+    }
+
+    /** 아직 실행 중으로 남은 실험만 실패 처리한다 (스레드 방식에서 재시작으로 끊긴 실험) */
     @Transactional
     public boolean failIfRunning(long experimentId) {
         Experiment experiment = experimentRepository.findById(experimentId).orElse(null);
