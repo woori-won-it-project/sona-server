@@ -25,7 +25,7 @@ final class PersonaRecallPanel {
         final List<GradedAnswer> answers = new ArrayList<>();
 
         String memo() {
-            return String.join("\n", lines);
+            return lines.isEmpty() ? "(기억나는 내용이 없음)" : String.join("\n", lines);
         }
 
         ReadResult reading(int questions) {
@@ -34,15 +34,27 @@ final class PersonaRecallPanel {
         }
     }
 
+    private static final java.util.regex.Pattern AMOUNT =
+            java.util.regex.Pattern.compile("[0-9]+(?:\\.[0-9]+)?(?:억원|만원|천원|원|%|개월|년|일|회)");
+
     private static boolean containsOption(String evidence, String value) {
         if (value == null || value.isBlank()) return false;
         String normalized = value.replaceAll("[,\\s]+", "");
         if (normalized.isEmpty()) return false;
         String prefix = Character.isDigit(normalized.charAt(0)) ? "(?<![0-9.])" : "";
         String suffix = Character.isDigit(normalized.charAt(normalized.length() - 1)) ? "(?![0-9.])" : "";
-        return java.util.regex.Pattern.compile(prefix + java.util.regex.Pattern.quote(normalized) + suffix)
-                .matcher(evidence.replaceAll("[,\\s]+", ""))
-                .find();
+        String source = evidence.replaceAll("[,\\s]+", "");
+        if (java.util.regex.Pattern.compile(prefix + java.util.regex.Pattern.quote(normalized) + suffix)
+                .matcher(source)
+                .find()) return true;
+        // 문장형 금액 보기(예: "500만원만 받아요")도 단위까지 일치하는 값을 찾는다.
+        var amounts = AMOUNT.matcher(normalized);
+        if (!amounts.find()) return false;
+        String amount = amounts.group();
+        return !amounts.find()
+                && java.util.regex.Pattern.compile("(?<![0-9.])" + java.util.regex.Pattern.quote(amount))
+                        .matcher(source)
+                        .find();
     }
 
     static Map<Long, Result> simulate(
