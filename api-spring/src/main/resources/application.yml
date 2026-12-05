@@ -7,6 +7,10 @@ spring:
         static: ap-northeast-2
   profiles:
     default: local
+  # 종료(SIGTERM) 때 단계마다 기다리는 상한 (이슈 #188). 실험 Drain(sona.experiment.drain-timeout 10분)보다 길어야 한다.
+  # 컨테이너 stop_grace_period(infra/prod/docker-compose.yml 11분)는 이보다 길어야 강제 종료되지 않는다
+  lifecycle:
+    timeout-per-shutdown-phase: 630s   # 10분 30초
   servlet:
     multipart:
       max-file-size: 50MB
@@ -81,6 +85,8 @@ sona:
     persona-concurrency: 4
     # 실험 한 번의 실행 상한 (이슈 #187). 이 시간이 지나면 lease 를 더 늘리지 않아 복구가 다시 돌리거나(최대 3번) FAILED 로 정리한다
     max-run: 60m
+    # 종료 때 돌던 실험이 끝나길 기다리는 상한 (이슈 #188). 넘으면 lease 를 놓고 복구가 다시 실행한다
+    drain-timeout: 10m
   # 실험을 맡은 서버 표시 (experiments.run_owner, 로그). 없으면 컨테이너 hostname
   instance-id: ${SONA_INSTANCE_ID:${HOSTNAME:local}}
   embedding:
@@ -95,6 +101,10 @@ sona:
     keyword-weight: 0.3
     base-limit: 14
     decision-limit: 6
+
+# 종료 때 새 요청은 받지 않고 처리 중인 요청은 끝낸다. 실험 Drain 이 끝난 뒤의 단계라 Drain 동안에는 요청을 그대로 받는다
+server:
+  shutdown: graceful
 
 management:
   endpoints:

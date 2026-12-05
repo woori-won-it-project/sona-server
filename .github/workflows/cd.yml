@@ -30,7 +30,7 @@ env:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
 
@@ -63,12 +63,12 @@ jobs:
             --document-name AWS-RunShellScript \
             --comment "sona deploy ${GITHUB_SHA::7}" \
             --timeout-seconds 600 \
-            --parameters "commands=[\"$CMD\"]" \
+            --parameters "commands=[\"$CMD\"],executionTimeout=[\"1800\"]" \
             --query Command.CommandId --output text)
           echo "SSM command: $CMD_ID"
 
-          # 최대 10분 기다리며 결과 확인
-          for _ in $(seq 1 60); do
+          # 최대 20분 기다리며 결과 확인. 옛 컨테이너가 돌던 실험을 끝낼 때까지 최대 11분 기다리고(이슈 #188), 새 컨테이너 health 확인이 최대 3분
+          for _ in $(seq 1 120); do
             sleep 10
             STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \
               --query Status --output text 2> /dev/null || echo Pending)

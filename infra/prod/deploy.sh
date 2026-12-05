@@ -85,7 +85,10 @@ echo "현재 이미지: ${PREV_IMAGE:-없음 (처음 배포)}"
 echo "배포 시작: ${APP_IMAGE}"
 docker compose -f "$COMPOSE" pull api-spring
 # 앱(+ 의존하는 rabbitmq·redis)을 먼저 올린다. 모니터링(alloy)은 따로 올려서, 실패해도 health 확인·롤백까지 그대로 진행한다
+# 옛 컨테이너가 돌던 실험을 끝낼 때까지 최대 11분(stop_grace_period) 기다린 뒤 새 컨테이너가 뜬다 (이슈 #188)
+echo "옛 컨테이너 종료 대기 시작 (돌던 실험이 있으면 최대 11분): $(date -u +%H:%M:%S)"
 docker compose -f "$COMPOSE" up -d api-spring
+echo "새 컨테이너 시작: $(date -u +%H:%M:%S)"
 # --force-recreate: 마운트한 설정 파일(alloy/config.alloy)이 바뀌어도 반영되게
 docker compose -f "$COMPOSE" up -d --force-recreate alloy > /dev/null \
   || echo "경고: alloy 시작 실패 (앱 배포는 계속). docker compose -f $COMPOSE logs alloy 로 확인"

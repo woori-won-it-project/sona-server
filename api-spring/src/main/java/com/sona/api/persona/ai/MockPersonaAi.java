@@ -1,24 +1,43 @@
 package com.sona.api.persona.ai;
 
 import com.sona.api.global.llm.LlmMetrics;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 /**
  * AI 를 부르지 않는 가짜 구현 (기본값, mock 프로필·테스트용). 같은 입력이면 언제나 같은 결과를 낸다.
  * 결과는 화면·흐름 확인용일 뿐 실험 의미는 없다.
+ *
+ * <p>{@code sona.llm.mock-delay}(기본 0)를 주면 페르소나 읽기·답하기 호출마다 그만큼 기다린다. 배포·종료 중 실험이 이어지는지 로컬에서 몇 분짜리
+ * 실험으로 확인할 때 쓴다 (이슈 #188).
  */
 @Component
 @ConditionalOnProperty(name = "sona.llm.provider", havingValue = "mock", matchIfMissing = true)
 public class MockPersonaAi implements PersonaAi {
 
     private final LlmMetrics metrics;
+    private final Duration delay;
 
-    public MockPersonaAi(LlmMetrics metrics) {
+    public MockPersonaAi(LlmMetrics metrics, @Value("${sona.llm.mock-delay:0s}") Duration delay) {
         this.metrics = metrics;
+        this.delay = delay;
+    }
+
+    private void pause() {
+        if (delay.isZero()) {
+            return;
+        }
+        try {
+            Thread.sleep(delay);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("모의 호출 대기 중 중단됨", e);
+        }
     }
 
     private static final List<String> SAMPLE_TERMS = List.of("암 주요치료", "호르몬 관련 치료제", "보험요율", "해약환급금", "갱신형");
@@ -58,6 +77,7 @@ public class MockPersonaAi implements PersonaAi {
     @Override
     public Memo writeMemo(String personaCard, String pathName, String seenText, int memoBudget) {
         metrics.recordMock("persona_read");
+        pause();
         List<String> lines = seenText.lines().filter(l -> !l.isBlank()).limit(5).toList();
         return new Memo("(모의 응답) " + pathName, lines);
     }
@@ -65,6 +85,7 @@ public class MockPersonaAi implements PersonaAi {
     @Override
     public List<PersonaAnswer> answer(String personaCard, String memo, List<QuestionWithOptions> questions) {
         metrics.recordMock("persona_answer");
+        pause();
         return questions.stream()
                 .map(q -> {
                     int pick = (int)
