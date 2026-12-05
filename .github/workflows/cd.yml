@@ -56,8 +56,9 @@ jobs:
         env:
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
         run: |
-          # 서버의 레포를 dev 최신으로 맞춘 뒤 새 deploy.sh 를 실행한다
-          CMD="export HOME=/root && cd /opt/sona && git -c safe.directory=/opt/sona fetch -q origin dev && git -c safe.directory=/opt/sona reset -q --hard origin/dev && bash infra/prod/deploy.sh ${GITHUB_SHA}"
+          # 서버의 레포를 배포하는 커밋(GITHUB_SHA)으로 맞춘 뒤 그 커밋의 deploy.sh·compose 파일로 배포한다 (이미지 태그와 같은 커밋).
+          # SHA 로 바로 받지 못하면(서버 git 이 SHA fetch 를 거절하는 경우) dev 를 받아 그 안의 SHA 로 맞춘다
+          CMD="export HOME=/root && cd /opt/sona && (git -c safe.directory=/opt/sona fetch -q origin ${GITHUB_SHA} || git -c safe.directory=/opt/sona fetch -q origin dev) && git -c safe.directory=/opt/sona reset -q --hard ${GITHUB_SHA} && bash infra/prod/deploy.sh ${GITHUB_SHA}"
           CMD_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript \
