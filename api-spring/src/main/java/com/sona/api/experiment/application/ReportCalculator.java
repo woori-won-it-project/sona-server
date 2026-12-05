@@ -41,6 +41,9 @@ public final class ReportCalculator {
     /** 숫자 + 바로 뒤 한 글자 (예: '1,000만원' → '1000만', '120일' → '120일') */
     private static final Pattern NUMBER_HEAD = Pattern.compile("(\\d+)(\\D?)");
 
+    private static final Pattern NUMERIC_ANSWER =
+            Pattern.compile("[0-9]+(?:\\.[0-9]+)?(?:개월|영업일|차년도|퍼센트|만원|억원|원|일|년|세|회|배|%)");
+
     private ReportCalculator() {}
 
     public static Level level(double accuracy) {
@@ -95,51 +98,57 @@ public final class ReportCalculator {
     /** 근거 문장을 잇는 최대 줄 수 (앞뒤 각각) */
     static final int MAX_JOINED_LINES = 3;
 
-    /**
-     * 핵심 문구가 처음 나오는 설명서 문장. 설명서 글은 PDF 줄 단위라 문장이 줄에서 끊기므로, 앞줄이 문장 끝이 아니면 앞으로, 이 줄이 문장 끝이
-     * 아니거나 괄호가 안 닫혔으면 뒤로 각각 {@value #MAX_JOINED_LINES}줄까지 이어 온전한 문장을 만든다 (이슈 #129). 핵심 문구가 없거나
-     * 설명서에 없으면 null
-     */
+    /** 저장된 근거가 설명서에 그대로 있어야 한다. PDF 줄바꿈은 ContentUnit의 위치 탐색이 처리한다. */
     public static EvidenceSentence evidence(String guideText, List<String> keyPhrases) {
+        return evidence(guideText, keyPhrases, null);
+    }
+
+    static EvidenceSentence evidence(String guideText, List<String> keyPhrases, String correctAnswer) {
         if (guideText == null || keyPhrases == null || keyPhrases.isEmpty()) {
             return null;
         }
         List<String> sentences = SentenceSplitter.split(guideText);
         ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences);
-        // 설명서 글에서 문구 자리를 찾았으면 그 자리부터 본다. 못 찾았으면 문장마다 (긴 문구 겹침) 찾는다 (이슈 #135)
-        int from = Math.max(unit.anchor(), 0);
-        for (int i = from; i < sentences.size(); i++) {
-            if (unit.anchor() < 0 && !unit.appearsIn(sentences.get(i))) {
-                continue;
-            }
-            // 여러 줄에 걸친 문구(표 칸 등)가 줄 처음·끝에 딱 맞으면 그쪽으로 더 잇지 않는다. 한 줄 문구는 #129 규칙 그대로
-            boolean spans = unit.anchor() >= 0 && unit.anchorEnd() > unit.anchor();
-            int start = i;
-            while (!(spans && unit.anchorAtLineStart())
-                    && start > 0
-                    && i - start < MAX_JOINED_LINES
-                    && !SENTENCE_END.matcher(sentences.get(start - 1)).find()) {
-                start--;
-            }
-            // 문구가 여러 줄에 걸쳐 있으면 걸친 줄까지 넣는다 (이슈 #135)
-            int end = unit.anchor() < 0 ? i : Math.max(i, unit.anchorEnd());
-            StringBuilder text = new StringBuilder();
-            for (int k = start; k <= end; k++) {
-                if (!text.isEmpty()) {
-                    text.append(' ');
-                }
-                text.append(sentences.get(k));
-            }
-            for (int j = end + 1;
-                    j < Math.min(sentences.size(), end + 1 + MAX_JOINED_LINES)
-                            && !(spans && unit.anchorAtLineEnd())
-                            && (unclosed(text) || !SENTENCE_END.matcher(text).find());
-                    j++) {
-                text.append(' ').append(sentences.get(j));
-            }
-            return new EvidenceSentence(text.toString(), ReadingRules.isAside(sentences.get(i)));
+        int anchor = unit.anchor();
+        if (anchor < 0) {
+            return null;
         }
-        return null;
+
+        // 줄을 건너는 근거가 표 칸에 딱 맞으면 옆 칸을 이어 붙이지 않는다.
+        int end = unit.anchorEnd();
+        boolean spans = end > anchor;
+        int start = anchor;
+        while (!(spans && unit.anchorAtLineStart())
+                && start > 0
+                && anchor - start < MAX_JOINED_LINES
+                && !sentences.get(start).startsWith("■")
+                && !SENTENCE_END.matcher(sentences.get(start - 1)).find()) {
+            start--;
+        }
+        StringBuilder text = new StringBuilder(String.join(" ", sentences.subList(start, end + 1)));
+        for (int j = end + 1;
+                j < Math.min(sentences.size(), end + 1 + MAX_JOINED_LINES)
+                        && !(spans && unit.anchorAtLineEnd())
+                        && !sentences.get(j).startsWith("■")
+                        && (unclosed(text) || !SENTENCE_END.matcher(text).find());
+                j++) {
+            text.append(' ').append(sentences.get(j));
+        }
+        String sentence = text.toString();
+        if (correctAnswer != null && !containsNumericAnswer(sentence, correctAnswer)) {
+            return null;
+        }
+        return new EvidenceSentence(sentence, ReadingRules.isAside(sentences.get(anchor)));
+    }
+
+    private static boolean containsNumericAnswer(String sentence, String correctAnswer) {
+        String value = normalize(correctAnswer).replace("퍼센트", "%");
+        if (!NUMERIC_ANSWER.matcher(value).matches()) {
+            return true;
+        }
+        // 15만원이나 0.5만원 안에 들어 있는 5만원은 근거가 아니다.
+        var answer = Pattern.compile("(?<![0-9])(?<![0-9]\\.)" + Pattern.quote(value));
+        return answer.matcher(normalize(sentence).replace("퍼센트", "%")).find();
     }
 
     private static boolean unclosed(CharSequence s) {
