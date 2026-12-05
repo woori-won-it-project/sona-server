@@ -24,7 +24,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
 /**
- * 이슈 #93: 실제 RabbitMQ 로 실험이 큐를 거쳐 끝나는지. RabbitMQ 접속 정보가 있을 때만 돈다 (CI 에는 RabbitMQ 가 없다).
+ * 이슈 #93, #187: 실제 RabbitMQ 로 실험이 큐를 거쳐 끝나는지, 큐 메시지 없이 남은 실험도 다시 발행돼 끝나는지. RabbitMQ 접속 정보가 있을 때만 돈다 (CI 에는 RabbitMQ 가 없다).
  *
  * <pre>
  * RABBITMQ_TEST_PASSWORD=... [RABBITMQ_TEST_HOST=localhost RABBITMQ_TEST_PORT=5672 RABBITMQ_TEST_USER=sona] ./gradlew test --tests '*RabbitExperimentQueueTest'
@@ -45,6 +45,8 @@ import org.springframework.test.web.servlet.MockMvc;
             "spring.rabbitmq.username=${RABBITMQ_TEST_USER:sona}",
             "spring.rabbitmq.password=${RABBITMQ_TEST_PASSWORD}",
             "spring.rabbitmq.listener.simple.prefetch=1",
+            "spring.rabbitmq.publisher-confirm-type=correlated",
+            "spring.rabbitmq.publisher-returns=true",
             "sona.experiment.queue=rabbit"
         })
 @AutoConfigureMockMvc
@@ -74,6 +76,14 @@ class RabbitExperimentQueueTest {
         admin.purgeQueue(RabbitExperimentQueue.DEAD_QUEUE, false);
     }
 
+    @AfterEach
+    void removeExperiments() {
+        // 실험이 남으면 검수 3 의 페르소나가 잠겨 다른 테스트가 실험을 시작하지 못한다
+        jdbc.update("DELETE FROM experiments WHERE review_id = 3 AND id >= 80");
+        jdbc.update("DELETE FROM review_personas WHERE id = 81");
+        jdbc.update("UPDATE reviews SET current_step = 'PERSONA_SELECT' WHERE id = 3");
+    }
+
     @Test
     void 실험이_큐를_거쳐_끝나고_같은_메시지가_다시_와도_겹치지_않는다() throws Exception {
         mockMvc.perform(put("/api/v1/reviews/3/personas")
@@ -99,10 +109,26 @@ class RabbitExperimentQueueTest {
     }
 
     @Test
-    void 실패_큐로_간_실험은_FAILED_로_정리한다() throws Exception {
-        jdbc.update("INSERT INTO experiments (id, review_id, round_number, status) VALUES (80, 3, 1, 'RUNNING')");
+    void 큐에_넣기_전에_꺼져_메시지가_없는_실험도_다시_발행돼_끝난다() throws Exception {
+        // 커밋 후 큐에 넣기 전에 앱이 꺼진 상태: RUNNING 이지만 큐에 메시지가 없다 (이슈 #187 전에는 영원히 RUNNING)
+        jdbc.update("INSERT INTO review_personas (id, review_id, persona_id) VALUES (81, 3, 1)");
+        jdbc.update("INSERT INTO experiments (id, review_id, round_number, status) VALUES (81, 3, 1, 'RUNNING')");
+        jdbc.update("INSERT INTO experiment_documents (experiment_id, document_id) VALUES (81, 7)");
+
+        assertThat(waitForStatus(81, "COMPLETED")).isEqualTo("COMPLETED");
+        assertThat(jdbc.queryForObject("SELECT run_count FROM experiments WHERE id = 81", Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test
+    void 실패_큐_메시지는_맡은_실험을_실패시키지_않는다() throws Exception {
+        jdbc.update("INSERT INTO experiments (id, review_id, round_number, status, run_attempt, run_count, "
+                + "lease_expires_at) VALUES (80, 3, 1, 'RUNNING', RANDOM_UUID(), 1, "
+                + "CURRENT_TIMESTAMP + INTERVAL '10' MINUTE)");
         rabbit.convertAndSend("", RabbitExperimentQueue.DEAD_QUEUE, "80");
-        assertThat(waitForStatus(80, "FAILED")).isEqualTo("FAILED");
+        Thread.sleep(1000);
+        assertThat(jdbc.queryForObject("SELECT status FROM experiments WHERE id = 80", String.class))
+                .isEqualTo("RUNNING");
     }
 
     private String waitForStatus(long id, String expected) throws Exception {

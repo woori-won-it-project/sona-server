@@ -145,6 +145,14 @@ CREATE TABLE experiments (
     round_number          INT          NOT NULL DEFAULT 1,
     status                VARCHAR(30)  NOT NULL DEFAULT 'RUNNING' CHECK (status IN ('RUNNING','COMPLETED','FAILED')),
     hard_terms            TEXT,        -- db/migration V202612041500
+    -- 실행 lease·발행 상태 (db/migration V202612051100)
+    run_attempt           UUID,
+    run_owner             VARCHAR(100),
+    run_count             INTEGER      NOT NULL DEFAULT 0,
+    lease_expires_at      TIMESTAMP WITH TIME ZONE,
+    publish_token         UUID,
+    publish_count         INTEGER      NOT NULL DEFAULT 0,
+    dispatch_after        TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     created_at            TIMESTAMP    NOT NULL DEFAULT now()
 );
 CREATE INDEX idx_experiments_review ON experiments (review_id, status);

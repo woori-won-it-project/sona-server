@@ -27,7 +27,7 @@ public class ThreadExperimentLauncher {
     @Async("experimentExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onStarted(ExperimentStartedEvent event) {
-        runner.run(event.experimentId());
+        runner.runQueued(event.experimentId());
     }
 
     @EventListener(ApplicationReadyEvent.class)

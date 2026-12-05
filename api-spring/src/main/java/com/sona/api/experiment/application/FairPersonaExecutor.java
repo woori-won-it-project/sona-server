@@ -130,13 +130,20 @@ public class FairPersonaExecutor implements DisposableBean {
             queued = 0;
             lock.notifyAll();
         }
-        // 기다리던 작업은 실행하지 않고 실패로 끝낸다 (실험은 FAILED 로 정리되고, rabbit 이면 메시지가 다시 온다)
+        // 기다리던 작업은 실행하지 않고 ClosedException 으로 끝낸다. 실험은 lease 를 놓고, 복구가 다시 발행한다 (이슈 #187)
         dropped.forEach(job -> job.done().completeExceptionally(closedFailure()));
         workers.forEach(Thread::interrupt);
     }
 
-    private static IllegalStateException closedFailure() {
-        return new IllegalStateException("페르소나 실행 스레드가 종료됐습니다.");
+    private static ClosedException closedFailure() {
+        return new ClosedException();
+    }
+
+    /** 앱 종료로 실행하지 못한 작업. 실험 실패가 아니라 다시 돌릴 대상이다 (이슈 #187) */
+    public static final class ClosedException extends IllegalStateException {
+        ClosedException() {
+            super("페르소나 실행 스레드가 종료됐습니다.");
+        }
     }
 
     private record Job(Runnable task, CompletableFuture<Void> done) {
