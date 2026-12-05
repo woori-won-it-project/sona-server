@@ -12,9 +12,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
-/** 발표용 합성 패널. 정확한 근거를 회상한 경우와 무정보 선택을 채점 전에 결정한다. */
-final class DemoRecallPanel {
-    static final String LABEL = "시연용 시뮬레이션 · 금융지식별 회상률 보정";
+/** 금융지식별 회상 모델. 정확한 근거를 회상한 경우와 무정보 선택을 채점 전에 결정한다. */
+final class PersonaRecallPanel {
+    static final String LABEL = "가상 고객 시뮬레이션 · 금융지식별 기준 회상률 상 70%, 중 40%, 하 10%";
 
     record Group(FinancialLiteracy literacy, double ageFactor) {}
 
@@ -25,14 +25,17 @@ final class DemoRecallPanel {
         final List<GradedAnswer> answers = new ArrayList<>();
 
         String memo() {
-            return String.join("\n", lines);
+            return lines.isEmpty() ? "(기억나는 내용이 없음)" : String.join("\n", lines);
         }
 
         ReadResult reading(int questions) {
-            // 시연 모드의 읽기 단위는 승인 문항별 보장 사실 하나다.
+            // 이 모델의 읽기 단위는 승인 문항별 보장 사실 하나다.
             return new ReadResult(memo(), seen.size(), questions, missed, 0, List.of(), memo().length(), seen);
         }
     }
+
+    private static final java.util.regex.Pattern AMOUNT =
+            java.util.regex.Pattern.compile("[0-9]+(?:\\.[0-9]+)?(?:억원|만원|천원|원|%|개월|년|일|회)");
 
     private static boolean containsOption(String evidence, String value) {
         if (value == null || value.isBlank()) return false;
@@ -40,9 +43,18 @@ final class DemoRecallPanel {
         if (normalized.isEmpty()) return false;
         String prefix = Character.isDigit(normalized.charAt(0)) ? "(?<![0-9.])" : "";
         String suffix = Character.isDigit(normalized.charAt(normalized.length() - 1)) ? "(?![0-9.])" : "";
-        return java.util.regex.Pattern.compile(prefix + java.util.regex.Pattern.quote(normalized) + suffix)
-                .matcher(evidence.replaceAll("[,\\s]+", ""))
-                .find();
+        String source = evidence.replaceAll("[,\\s]+", "");
+        if (java.util.regex.Pattern.compile(prefix + java.util.regex.Pattern.quote(normalized) + suffix)
+                .matcher(source)
+                .find()) return true;
+        // 문장형 금액 보기(예: "500만원만 받아요")도 단위까지 일치하는 값을 찾는다.
+        var amounts = AMOUNT.matcher(normalized);
+        if (!amounts.find()) return false;
+        String amount = amounts.group();
+        return !amounts.find()
+                && java.util.regex.Pattern.compile("(?<![0-9.])" + java.util.regex.Pattern.quote(amount))
+                        .matcher(source)
+                        .find();
     }
 
     static Map<Long, Result> simulate(
@@ -58,7 +70,7 @@ final class DemoRecallPanel {
             if (options == null
                     || options.size() != 3
                     || options.stream().filter(Grader.Option::correct).count() != 1) {
-                throw new IllegalArgumentException("시연에는 정답 하나와 보기 세 개가 필요합니다: " + id);
+                throw new IllegalArgumentException("실험에는 정답 하나와 보기 세 개가 필요합니다: " + id);
             }
             var fact = ReportCalculator.evidence(plan.guideText(), phrases.getOrDefault(id, List.of()));
             var correct =
@@ -111,10 +123,10 @@ final class DemoRecallPanel {
                         result.seen.add(String.valueOf(id));
                         result.lines.add(
                                 question.questionText() + " — " + fact.text().replaceAll("\\s+", " "));
-                        reason = "시연 · 문항의 보장 조건과 수치를 기억해 골랐습니다.";
+                        reason = "문항의 보장 조건과 수치를 기억해 골랐습니다.";
                     } else {
                         result.missed.add(String.valueOf(id));
-                        reason = "시연 · 정확한 조건과 수치를 회상하지 못해 세 보기에서 균등 선택했습니다.";
+                        reason = "정확한 조건과 수치를 회상하지 못해 세 보기에서 균등 선택했습니다.";
                     }
                     result.answers.add(new GradedAnswer(
                             id,
