@@ -16,14 +16,14 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
-class DemoRecallPanelTest {
+class PersonaRecallPanelTest {
     private final List<PersonaSlot> panel = new ArrayList<>();
     private final List<QuestionSnapshot> questions = new ArrayList<>();
     private final Map<Long, List<Grader.Option>> options = new HashMap<>();
     private final Map<Long, List<String>> anchors = new HashMap<>();
     private final String guide;
 
-    DemoRecallPanelTest() {
+    PersonaRecallPanelTest() {
         for (double age : List.of(.71, 1., .56)) {
             for (var level : FinancialLiteracy.values()) {
                 for (int i = 0; i < 9; i++) {
@@ -64,8 +64,8 @@ class DemoRecallPanelTest {
         guide = String.join(".\n", facts) + ".";
     }
 
-    private Map<Long, DemoRecallPanel.Result> run(String text, String baseline) {
-        return DemoRecallPanel.simulate(
+    private Map<Long, PersonaRecallPanel.Result> run(String text, String baseline) {
+        return PersonaRecallPanel.simulate(
                 new RunPlan(1, baseline == null, 1, text, text.length(), baseline, null, panel, questions),
                 options,
                 anchors);

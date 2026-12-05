@@ -10,7 +10,5 @@ public interface ReadingMemoRepository extends JpaRepository<ReadingMemo, Long> 
 
     Optional<ReadingMemo> findByExperimentIdAndReviewPersonaId(Long experimentId, Long reviewPersonaId);
 
-    boolean existsByExperimentIdAndFirstImpression(Long experimentId, String firstImpression);
-
     void deleteByExperimentId(Long experimentId);
 }

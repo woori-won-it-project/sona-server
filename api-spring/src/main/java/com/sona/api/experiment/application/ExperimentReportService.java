@@ -159,7 +159,9 @@ public class ExperimentReportService {
                 .orElse(null);
         boolean correct = r.getGradingResult() == GradingResult.CORRECT;
         boolean critical = !correct && chosen != null && chosen.isCritical();
-        boolean inMemo = memo != null && DemoRecallPanel.LABEL.equals(memo.getFirstImpression())
+        boolean inMemo = memo != null
+                        && (PersonaRecallPanel.LABEL.equals(memo.getFirstImpression())
+                                || "시연용 시뮬레이션 · 금융지식별 회상률 보정".equals(memo.getFirstImpression()))
                 ? r.memoLineNumbers() != null && !r.memoLineNumbers().isEmpty()
                 : ReportCalculator.inMemo(memo == null ? null : memo.getMemo(), correctText);
         return new Row(r, chosen, correct, critical, ReportCalculator.cause(correct, r.getEvidenceSeen(), inMemo));
