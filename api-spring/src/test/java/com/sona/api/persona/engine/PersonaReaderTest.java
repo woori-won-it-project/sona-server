@@ -66,7 +66,7 @@ class PersonaReaderTest {
     @Test
     void 놓친_내용은_나오는_문장이_모두_빠진다() {
         var unit = new ContentUnit("q1", List.of("50%"));
-        // 꼼꼼함 0, 60대면 볼 확률 (0.2 + 0 + 0.5) x 0.56 = 0.39: 놓친 사람이 있어야 하고, 그 사람의 글에는 문구가 없어야 한다
+        // 꼼꼼함 0, 60대면 볼 확률 (0.2 + 0 + 0.5) x 0.736 ≈ 0.52: 놓친 사람이 있어야 하고, 그 사람의 글에는 문구가 없어야 한다
         int missedPeople = 0;
         for (long seed = 1; seed <= 30; seed++) {
             var p = new PersonaProfile(
@@ -82,11 +82,11 @@ class PersonaReaderTest {
 
     @Test
     void 나이_배수는_1로_자르기_전에_곱해서_상과_중이_달라진다() {
-        // 꼼꼼함 0.55, 60대: 상 (0.2+0.55+0.5) x 0.56 = 0.70, 중 (0.2+0.55+0.3) x 0.56 = 0.588
+        // 꼼꼼함 0.55, 60대: 상 (0.2+0.55+0.5) x 0.736 = 0.92, 중 (0.2+0.55+0.3) x 0.736 = 0.7728
         var high = new PersonaProfile(1, FinancialLiteracy.HIGH, 0.55, Disposition.CAUTIOUS, 0.56, 0.0);
         var mid = new PersonaProfile(1, FinancialLiteracy.MEDIUM, 0.55, Disposition.CAUTIOUS, 0.56, 0.0);
-        assertThat(PersonaReader.catchProbability(high, 1.0)).isCloseTo(0.70, within(1e-9));
-        assertThat(PersonaReader.catchProbability(mid, 1.0)).isCloseTo(0.588, within(1e-9));
+        assertThat(PersonaReader.catchProbability(high, 1.0)).isCloseTo(0.92, within(1e-9));
+        assertThat(PersonaReader.catchProbability(mid, 1.0)).isCloseTo(0.7728, within(1e-9));
         // 40대(1.0)는 둘 다 1로 잘린다
         var high40 = new PersonaProfile(1, FinancialLiteracy.HIGH, 0.55, Disposition.CAUTIOUS, 1.0, 0.0);
         assertThat(PersonaReader.catchProbability(high40, 1.0)).isEqualTo(1.0);
