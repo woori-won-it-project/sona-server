@@ -25,6 +25,9 @@ services:
       redis:
         condition: service_healthy
     restart: unless-stopped
+    # 배포·재시작 때 돌던 실험이 끝날 때까지 기다린다 (이슈 #188). 앱 Drain 10분 + 종료 단계 여유 < 11분.
+    # 이 시간이 지나야 SIGKILL. 기다리는 동안에도 옛 컨테이너가 요청을 받고, 새 컨테이너는 옛 것이 끝난 뒤 뜬다
+    stop_grace_period: 11m
     logging: *default-logging
 
   rabbitmq:

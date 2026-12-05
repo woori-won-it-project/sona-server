@@ -61,6 +61,31 @@ public class ExperimentLease implements DisposableBean {
         return (int) active.values().stream().filter(a -> !a.lost).count();
     }
 
+    /**
+     * 종료 대기 상한을 넘겼을 때: 잡고 있는 lease 를 모두 놓는다 (이슈 #188). 다른 서버(또는 다시 뜬 이 서버)의 복구가 바로 다시 발행하고, 이 서버의
+     * 남은 페르소나는 AI 를 부르지 않는다. 놓은 실행 수를 돌려준다
+     */
+    public int releaseAll() {
+        int released = 0;
+        for (var entry : active.entrySet()) {
+            Active run = entry.getValue();
+            if (run.lost) {
+                continue;
+            }
+            run.lost = true;
+            try {
+                if (runs.release(run.experimentId, entry.getKey())) {
+                    released++;
+                    log.warn("종료 대기 상한을 넘겨 실험 lease 를 놓음 experimentId={}", run.experimentId);
+                }
+            } catch (RuntimeException e) {
+                // 못 놓아도 lease 는 2분 안에 지나 복구된다
+                log.warn("실험 lease 를 놓지 못함 experimentId={}", run.experimentId, e);
+            }
+        }
+        return released;
+    }
+
     void renewAll() {
         active.forEach((attempt, run) -> {
             if (run.lost) {

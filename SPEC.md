@@ -301,6 +301,7 @@ LIMIT 50;
 | 2026-12-04 | 검수 상세(GET /reviews/{id})에 activeExperiment(끝나지 않은, 즉 COMPLETED·FAILED가 아닌 가장 최근 실험: experimentId·experimentType·parentExperimentId·roundNumber·status·documentId·documentVersion)와 activeManualQuestionJob(PENDING·QUEUED·RUNNING인 직접 작성 작업: jobId·status·questionId·questionText)을 담는다. 없으면 null. 화면은 이 값으로 진행 화면을 복원한다. (이슈 #160) | 실험 중인 검수는 진행 중 실험 ID를 얻을 API가 없어 이어하기가 불가했고, 직접 작성 작업은 같은 탭에서만 복원됨 |
 | 2026-12-04 | 회원 프로필 이미지: members.profile_image_key 에 문서 저장소 접두사 아래 상대 경로(profiles/profile-NN.png)를 두고, GET /auth/me 의 profileImageUrl 로 1시간짜리 S3 presigned GET URL 을 준다. 문서 S3 와 같은 리전·자격증명으로 서명하고 버킷은 비공개 유지. 키·저장소가 없거나 서명 실패면 null → 화면 기본 이미지. 시연 계정 20명은 db/seed 에 공통 규칙 비밀번호의 BCrypt 해시만 둔다 (이슈 #171) | 시연용 회원별 이미지. 버킷 공개나 새 IAM 권한 없이 기존 문서 저장소 권한을 재사용 |
 | 2026-12-05 | 실험 실행 lease: experiments 에 run_attempt·run_owner·run_count·lease_expires_at·publish_* 를 둔다. 메시지를 받으면 조건부 UPDATE 로 한 실행만 맡고, 저장·완료·실패는 이번 실행일 때만 한다. lease 2분(30초마다 연장, 상한 60분). 큐 발행은 커밋 직후 + 2초마다 큐에 없는 RUNNING 실험을 다시 발행한다(못 넣어도 FAILED 아님). 5초마다 lease 가 지난 실험을 3번까지 다시 실행하고 넘으면 FAILED. 실패 큐는 로그만. 이 변경 배포 전 RUNNING 실험은 첫 복구 때 FAILED (이슈 #187) | 커밋 후 큐에 넣기 전에 꺼지면 실험이 영원히 RUNNING 이었고, 서버 2대에서 같은 실험을 두 번 돌릴 수 있었다. 수정 제안 작업(#114)과 같은 구조 |
+| 2026-12-05 | 종료(SIGTERM) 때 실험 큐 listener 를 멈추고 돌던 실험을 최대 10분(`sona.experiment.drain-timeout`) 기다린 뒤 종료한다. 넘으면 lease 를 놓아 복구가 다시 실행한다. 종료 단계 대기 630초, 운영 compose stop_grace_period 11분, CD 결과 대기 20분 (이슈 #188) | 10초 뒤 SIGKILL 로 배포 때마다 돌던 실험이 FAILED 됐다. 서버 1대에서는 Drain 동안 옛 컨테이너가 요청을 받고, 끊기는 시간은 새 컨테이너 시작 시간뿐 |
 
 ## 10. 아직 정하지 않은 것
 
