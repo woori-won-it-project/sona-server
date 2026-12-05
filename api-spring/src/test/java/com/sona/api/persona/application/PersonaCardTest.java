@@ -40,6 +40,6 @@ class PersonaCardTest {
     void 메모_습관은_단계마다_숫자를_적는_정도가_다르다() {
         assertThat(PersonaCard.memoHabit(FinancialLiteracy.HIGH)).contains("빠짐없이");
         assertThat(PersonaCard.memoHabit(FinancialLiteracy.MEDIUM)).contains("2~3개만");
-        assertThat(PersonaCard.memoHabit(FinancialLiteracy.LOW)).contains("거의 적지 않고");
+        assertThat(PersonaCard.memoHabit(FinancialLiteracy.LOW)).contains("이해한 숫자", "한 가지 정도", "보장·조건과 함께");
     }
 }

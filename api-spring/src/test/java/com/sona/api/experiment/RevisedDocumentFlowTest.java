@@ -111,18 +111,21 @@ class RevisedDocumentFlowTest {
         assertThat(saved).extracting(Clause::getStartPage).containsExactly(2, 3, 4);
         assertThat(saved.get(0).getContent()).startsWith("Page 2 revised");
 
-        // 별도 설정 없이 첫 실험과 재실험 모두 회상 모델로 저장한다.
-        String modelMemos = "SELECT COUNT(*) FROM reading_memos WHERE experiment_id = ? AND first_impression LIKE ?";
-        for (long id : List.of(first, rerun)) {
-            assertThat(jdbc.queryForObject(modelMemos, Integer.class, id, "가상 고객 시뮬레이션 · 금융지식별 기준 회상률%"))
-                    .isEqualTo(2);
-        }
-        // 수정 PDF에는 보장 근거가 없으므로 모든 답이 무정보 선택이며 메모를 인용하지 않는다.
-        assertThat(jdbc.queryForObject(
-                        "SELECT COUNT(*) FROM experiment_responses WHERE experiment_id = ? AND evidence_seen = false AND COALESCE(memo_lines, '') = ''",
-                        Integer.class,
+        // 재실험은 첫 실험 용어 목록을 그대로 쓰고, 두 실험 모두 구간 메모를 남긴다 (바뀌지 않은 구간은 다시 쓰려고)
+        String sql = "SELECT hard_terms FROM experiments WHERE id = ?";
+        assertThat(jdbc.queryForObject(sql, String.class, rerun))
+                .isNotNull()
+                .isEqualTo(jdbc.queryForObject(sql, String.class, first));
+        String parts = "SELECT COUNT(*) FROM reading_memo_parts WHERE experiment_id = ?";
+        assertThat(jdbc.queryForObject(parts, Integer.class, first)).isPositive();
+        assertThat(jdbc.queryForObject(parts, Integer.class, rerun)).isPositive();
+        // 답할 때 본 메모 줄 번호를 남긴다 (모의 AI 는 첫 줄). 재실험에서 답을 다시 쓰면 줄 번호도 함께
+        assertThat(jdbc.queryForList(
+                        "SELECT DISTINCT memo_lines FROM experiment_responses WHERE experiment_id IN (?, ?)",
+                        String.class,
+                        first,
                         rerun))
-                .isEqualTo(6);
+                .containsExactly("1");
 
         // 13 전후 비교: V1 → V2 응답 분포와 문항별 오답률
         String compare =

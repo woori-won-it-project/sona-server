@@ -13,14 +13,14 @@ import java.util.List;
  * <ol>
  *   <li>문장 읽기: 꼼꼼함·위치·형식·종류 + 금융지식 단계 보정으로 정한 확률로 문장마다 읽을지 정한다 ({@link ReadingRules})
  *   <li>내용 단위 놓치기: 질문별 핵심 문구를 볼 확률 =
- *       (0.2 + 꼼꼼함 + 단계 보너스 + 개인 점수 보정) x 나이 배수 x 형식 가중치, 최대 1 (나이 배수는 1로 자르기 '전에' 곱한다).
+ *       (0.2 + 꼼꼼함 + 단계 보너스 + 개인 점수 보정) x 주의 배수(1 - 0.6 × (1 - 나이 배수)) x 형식 가중치, 최대 1 (나이 배수는 1로 자르기 '전에' 곱한다).
  *       놓치면 그 문구가 든 문장을 모두 가린다
  *   <li>긴 문장 자르기: 금융지식 하 100자, 중·상 그대로
  *   <li>어려운 용어 가리기: 하 40%, 중 10%, 상 없음 → □□
  *   <li>메모 한도: 설명서 길이 x 단계 비율(상 50 · 중 25 · 하 5%) x 꼼꼼함 계수(0.6~1.4) x 나이 배수
  * </ol>
  *
- * 숫자 중 나이 배수·나이대 꼼꼼함은 설문 근거가 있고, 나머지는 목표 정답률(상 70~80 · 중 50~60 · 하 40 이상)에 맞춘 가정값이다
+ * 숫자 중 나이 배수·나이대 꼼꼼함은 설문 근거가 있고, 나머지는 목표 정답률(상 80 · 중 60 · 하 40)에 맞춘 가정값이다
  * (persona-pilot/EVIDENCE.md 8-29 ~ 8-47).
  */
 public final class PersonaReader {
@@ -173,12 +173,14 @@ public final class PersonaReader {
     }
 
     /**
-     * 질문 관련 내용을 볼 확률 = (0.2 + 꼼꼼함 + 단계 보너스 + 개인 점수 보정) x 나이 배수 x 형식 가중치, 최대 1.
+     * 질문 관련 내용을 볼 확률 = (0.2 + 꼼꼼함 + 단계 보너스 + 개인 점수 보정) x 주의 배수(1 - 0.6 × (1 - 나이 배수)) x 형식 가중치, 최대 1.
      * 나이 배수는 1로 자르기 '전에' 곱한다. 자른 뒤 곱하면 상·중이 둘 다 1 → 같은 값이 되어 단계 차이가 사라졌다 (EVIDENCE.md 8-39)
      */
     static double catchProbability(PersonaProfile p, double prominence) {
         double raw = UNIT_BASE + p.diligence() + unitBonus(p.literacy()) + p.finDelta();
-        return Math.min(1.0, raw * p.memoryFactor() * prominence);
+        // 메모 한도에는 나이 배수가 이미 적용된다. 핵심 문구 포착에는 그 차이의 60%만 반영한다.
+        double attentionFactor = 1.0 - 0.6 * (1.0 - p.memoryFactor());
+        return Math.min(1.0, raw * attentionFactor * prominence);
     }
 
     /**

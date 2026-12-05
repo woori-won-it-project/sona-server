@@ -130,6 +130,9 @@ class ExperimentFlowTest {
         assertThat(report.get("personas")).hasSize(4);
         for (JsonNode p : report.get("personas")) {
             assertThat(p.get("answers")).hasSize(3);
+            for (JsonNode answer : p.get("answers")) {
+                assertThat(answer.get("reason").asText()).startsWith("(모의 응답)");
+            }
             assertThat(p.at("/memo/text").asText()).isNotBlank();
             // 새로 저장하는 읽기 결과
             assertThat(p.at("/memo/budget").isNumber()).isTrue();
