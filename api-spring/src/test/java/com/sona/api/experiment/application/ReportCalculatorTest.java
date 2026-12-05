@@ -101,4 +101,33 @@ class ReportCalculatorTest {
         assertThat(ReportCalculator.evidence("암진단비를 지급합니다.", List.of("요양병원"))).isNull();
         assertThat(ReportCalculator.evidence(null, List.of("암"))).isNull();
     }
+
+    @Test
+    void 비슷한_문장이_있어도_원문_근거를_찾지_못하면_표시하지_않는다() {
+        String guide = "암으로 진단확정되고 직접 치료를 목적으로 상급종합병원에 통원하면 15만원을 지급합니다.";
+        String quote = "암으로 진단확정되고 직접 치료를 목적으로 상급종합병원 외 의료기관에 통원하면 5만원을 지급합니다.";
+
+        assertThat(ReportCalculator.evidence(guide, List.of(quote), "5만원")).isNull();
+        assertThat(ReportCalculator.evidence(guide, List.of(guide), "5만원")).isNull();
+    }
+
+    @Test
+    void 올바른_통원_근거가_줄을_넘어도_그_행의_금액을_표시한다() {
+        String guide =
+                String.join("\n", "■ 급부명: 상급종합병원 통원", "지급금액: 15만원", "■ 급부명: 상급종합병원 외 의료기관 통원", "지급금액: 5만 원 (통원 1회당)");
+        String quote = "상급종합병원 외 의료기관 통원 지급금액: 5만원";
+
+        var evidence = ReportCalculator.evidence(guide, List.of(quote), "5만원");
+
+        assertThat(evidence).isNotNull();
+        assertThat(evidence.text()).contains("상급종합병원 외", "5만 원").doesNotContain("15만원");
+    }
+
+    @Test
+    void 다음_급부의_금액을_앞_급부에_붙이지_않는다() {
+        String guide = "■ 급부명: 상급종합병원 통원 지급금액: 15만원\n" + "■ 급부명: 상급종합병원 외 통원 지급금액: 5만원";
+
+        assertThat(ReportCalculator.evidence(guide, List.of("상급종합병원 통원 지급금액: 15만원"), "5만원"))
+                .isNull();
+    }
 }

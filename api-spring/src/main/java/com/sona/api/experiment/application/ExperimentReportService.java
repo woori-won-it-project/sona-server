@@ -213,7 +213,12 @@ public class ExperimentReportService {
         List<String> keyPhrases = q.getKeyPhrases() == null || q.getKeyPhrases().isBlank()
                 ? List.of()
                 : Arrays.asList(q.getKeyPhrases().split("\n"));
-        EvidenceSentence sentence = ReportCalculator.evidence(guideText, keyPhrases);
+        String correctAnswer = options.stream()
+                .filter(QuestionOption::isCorrect)
+                .map(QuestionOption::getOptionText)
+                .findFirst()
+                .orElse(null);
+        EvidenceSentence sentence = ReportCalculator.evidence(guideText, keyPhrases, correctAnswer);
         boolean recorded = rows.stream().anyMatch(r -> r.response().getEvidenceSeen() != null);
         Evidence evidence = sentence == null
                 ? null
@@ -227,11 +232,6 @@ public class ExperimentReportService {
                                         .count()
                                 : null);
 
-        String correctAnswer = options.stream()
-                .filter(QuestionOption::isCorrect)
-                .map(QuestionOption::getOptionText)
-                .findFirst()
-                .orElse(null);
         return new QuestionReport(
                 q.getId(),
                 number,
