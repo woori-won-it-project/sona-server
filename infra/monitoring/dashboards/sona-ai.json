@@ -453,7 +453,7 @@
     {
       "type": "stat",
       "title": "예상 비용",
-      "description": "Parameter Store 에 sona.llm.pricing.<model>.input/.output 단가가 없으면 $0 으로 나옴",
+      "description": "토큰 × 공시 단가로 계산한 추정치, 캐시 할인 미반영(상한). gpt-6-luna 100만 토큰당 입력 $0.10 / 출력 $0.50",
       "datasource": {
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
@@ -465,7 +465,7 @@
             "type": "prometheus",
             "uid": "${DS_PROMETHEUS}"
           },
-          "expr": "sum(increase(sona_llm_cost_usd_total{app=\"sona\", env=\"prd\", job=\"sona-api\"}[$__range])) or vector(0)",
+          "expr": "(sum(increase(sona_llm_tokens_total{app=\"sona\", env=\"prd\", job=\"sona-api\", type=\"input\"}[$__range])) * 0.1 + sum(increase(sona_llm_tokens_total{app=\"sona\", env=\"prd\", job=\"sona-api\", type=\"output\"}[$__range])) * 0.5) / 1e6 or vector(0)",
           "legendFormat": "",
           "range": false,
           "instant": true,

@@ -18,6 +18,10 @@ LOG = 'app="sona", env="prd", service="api-spring"'
 HTTP = f'{P}, uri!~"/actuator.*|/api/health"'
 NOISE = "org.apache.(pdfbox|fontbox)"
 
+# 예상 비용용 gpt-6-luna 공시 단가 (USD / 100만 토큰). 서버 sona.llm.pricing 설정과 별개로 대시보드에서 계산
+LLM_PRICE_INPUT_PER_1M = 0.10
+LLM_PRICE_OUTPUT_PER_1M = 0.50
+
 GREEN, YELLOW, ORANGE, RED, BLUE = "green", "#EAB839", "orange", "red", "blue"
 
 PROMPT_NAMES = {
@@ -243,9 +247,12 @@ def ai():
            decimals=0, thresholds=steps(BLUE), desc="비용은 호출 수보다 토큰이 결정")
     b.stat("출력 토큰", [target(f"sum({inc('sona_llm_tokens_total', 'type=\"output\"')}) or vector(0)", instant=True)],
            decimals=0, thresholds=steps(BLUE))
-    b.stat("예상 비용", [target(f"sum({inc('sona_llm_cost_usd_total')}) or vector(0)", instant=True)],
+    cost = (f"(sum({inc('sona_llm_tokens_total', 'type=\"input\"')}) * {LLM_PRICE_INPUT_PER_1M}"
+            f" + sum({inc('sona_llm_tokens_total', 'type=\"output\"')}) * {LLM_PRICE_OUTPUT_PER_1M}) / 1e6 or vector(0)")
+    b.stat("예상 비용", [target(cost, instant=True)],
            unit="currencyUSD", decimals=2, thresholds=steps(BLUE),
-           desc="Parameter Store 에 sona.llm.pricing.<model>.input/.output 단가가 없으면 $0 으로 나옴")
+           desc=f"토큰 × 공시 단가로 계산한 추정치, 캐시 할인 미반영(상한). "
+                f"gpt-6-luna 100만 토큰당 입력 ${LLM_PRICE_INPUT_PER_1M:.2f} / 출력 ${LLM_PRICE_OUTPUT_PER_1M:.2f}")
 
     b.row("문서 분석 (선택 기간, 로그의 실제 소요시간 totalMs 기준)")
     b.stat("분석 성공", [target(f'sum(count_over_time({timing_log("true")} [$__range])) or vector(0)', ds=LOKI, instant=True)],
