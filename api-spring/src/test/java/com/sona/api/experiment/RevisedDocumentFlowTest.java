@@ -138,18 +138,26 @@ class RevisedDocumentFlowTest {
                 .andExpect(jsonPath("$.data.baseline.documentVersion").value(1))
                 .andExpect(jsonPath("$.data.target.roundNumber").value(2))
                 .andExpect(jsonPath("$.data.target.documentVersion").value(2))
-                .andExpect(jsonPath("$.data.baseline.responseCount").value(6))
-                .andExpect(jsonPath("$.data.target.rates.correctCount").isNumber())
-                .andExpect(jsonPath("$.data.rows.length()").value(3))
-                .andExpect(jsonPath("$.data.rows[0].number").value(1))
+                .andExpect(jsonPath("$.data.baseline.responseCount").value(0))
+                .andExpect(jsonPath("$.data.rows").isEmpty());
+
+        String changed = "호르몬 관련 치료제를 쓰는 치료는 암 주요치료 보장에서 제외합니다.";
+        String unchanged = "갱신할 때 나이가 늘고 보험요율이 바뀌어 보험료가 인상될 수 있습니다.";
+        jdbc.update("UPDATE clauses SET content = ? WHERE document_id = ? AND start_page = 3", changed, v2);
+        jdbc.update("UPDATE clauses SET content = ? WHERE document_id = ? AND start_page = 4", unchanged, v2);
+        String insertSuggestion = "INSERT INTO revision_suggestions "
+                + "(document_id, question_id, experiment_id, source_page, original_text, suggested_text, revision_reason) "
+                + "VALUES (7, ?, ?, ?, ?, ?, '테스트 제안')";
+        jdbc.update(insertSuggestion, 6, first, 3, "호르몬 관련 치료제를 쓰는 치료는 암 주요치료에서 제외합니다.", changed);
+        jdbc.update(insertSuggestion, 7, first, 4, unchanged, "나이와 요율에 따라 보험료가 오를 수 있습니다.");
+        mockMvc.perform(get(compare))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.baseline.responseCount").value(2))
+                .andExpect(jsonPath("$.data.target.responseCount").value(2))
+                .andExpect(jsonPath("$.data.rows.length()").value(1))
+                .andExpect(jsonPath("$.data.rows[0].number").value(2))
+                .andExpect(jsonPath("$.data.rows[0].after").value(org.hamcrest.Matchers.containsString(changed)))
                 .andExpect(jsonPath("$.data.rows[0].result.metric").value("오답률"));
-        int counted = objectMapper
-                .readTree(
-                        mockMvc.perform(get(compare)).andReturn().getResponse().getContentAsString())
-                .at("/data/target")
-                .path("correctCount")
-                .asInt();
-        assertThat(counted).isBetween(0, 6);
         // 회차가 거꾸로이거나 같은 실험이면 비교하지 않는다
         mockMvc.perform(get("/api/v1/reviews/3/experiments/compare?baselineExperimentId=" + rerun
                         + "&targetExperimentId=" + first))
