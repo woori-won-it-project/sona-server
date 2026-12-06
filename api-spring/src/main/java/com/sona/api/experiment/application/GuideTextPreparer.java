@@ -91,7 +91,10 @@ public class GuideTextPreparer {
         if (chosen.isEmpty()) {
             throw GuidePdfText.textPdfRequired();
         }
-        transaction.executeWithoutResult(status -> save(plan.guideId(), pages, chosen));
+        transaction.executeWithoutResult(status -> {
+            reviewFinder.lockOwned(memberId, reviewId);
+            save(plan.guideId(), pages, chosen);
+        });
         log.info(
                 "설명서 글 저장 review={} guide={} pages={} chars={}",
                 reviewId,

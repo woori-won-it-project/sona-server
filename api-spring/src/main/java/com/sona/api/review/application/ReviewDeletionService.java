@@ -7,7 +7,6 @@ import com.sona.api.experiment.domain.ExperimentStatus;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.review.domain.ReviewRepository;
-import com.sona.api.review.domain.ReviewStatus;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -29,12 +28,13 @@ public class ReviewDeletionService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deleteOwned(Long memberId, Long reviewId) {
-        var review = reviews.findOwnedForDeletion(memberId, reviewId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
-        if (review.getStatus() != ReviewStatus.IN_PROGRESS) {
-            throw new BusinessException(ErrorCode.INVALID_REVIEW_STATUS);
-        }
+        var review =
+                reviews.lockOwned(memberId, reviewId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (review.isAnalyzing() || experiments.existsByReviewIdAndStatus(reviewId, ExperimentStatus.RUNNING)) {
+            throw new BusinessException(ErrorCode.REVIEW_PROCESSING);
+        }
+        reviews.lockQuestionsForDeletion(reviewId);
+        if (reviews.hasActiveJobsForDeletion(reviewId)) {
             throw new BusinessException(ErrorCode.REVIEW_PROCESSING);
         }
 
