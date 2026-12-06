@@ -68,7 +68,7 @@ public class ExperimentService {
 
     @Transactional
     public StartExperimentResponse start(Long memberId, Long reviewId, StartExperimentRequest request) {
-        Review review = reviewFinder.getOwned(memberId, reviewId);
+        Review review = reviewFinder.lockOwned(memberId, reviewId);
         boolean initial = request.parentExperimentId() == null;
         if (request.experimentType() != (initial ? ExperimentType.INITIAL : ExperimentType.RERUN)) {
             throw new BusinessException(ErrorCode.INVALID_INPUT);

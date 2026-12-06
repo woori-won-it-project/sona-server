@@ -52,11 +52,30 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
                     """, nativeQuery = true)
     boolean hasFailedAnalysisJob(@Param("reviewId") Long reviewId);
 
-    // PostgreSQL FOR UPDATE also conflicts with the FK lock acquired when inserting a new experiment.
+    // Serialize deletion and experiment admission on the owned review.
     @Query(
             value = "select * from reviews where member_id = :memberId and id = :reviewId for update",
             nativeQuery = true)
-    Optional<Review> findOwnedForDeletion(@Param("memberId") Long memberId, @Param("reviewId") Long reviewId);
+    Optional<Review> lockOwned(@Param("memberId") Long memberId, @Param("reviewId") Long reviewId);
+
+    // Revision admission locks the question before inserting a job with experiment and question FKs.
+    @Query(value = "select id from questions where review_id = :reviewId order by id for update", nativeQuery = true)
+    List<Long> lockQuestionsForDeletion(@Param("reviewId") Long reviewId);
+
+    @Query(value = """
+            select exists (
+                select 1 from review_analysis_jobs
+                where review_id = :reviewId and state in ('PENDING', 'QUEUED', 'RUNNING')
+                union all
+                select 1 from manual_question_jobs
+                where review_id = :reviewId and state in ('PENDING', 'QUEUED', 'RUNNING')
+                union all
+                select 1 from revision_suggestion_jobs j
+                join experiments e on e.id = j.experiment_id
+                where e.review_id = :reviewId and j.state in ('PENDING', 'QUEUED', 'RUNNING')
+            )
+            """, nativeQuery = true)
+    boolean hasActiveJobsForDeletion(@Param("reviewId") Long reviewId);
 
     @Query("""
             select distinct d.s3Path

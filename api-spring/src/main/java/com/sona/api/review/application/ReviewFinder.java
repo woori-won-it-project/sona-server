@@ -14,6 +14,12 @@ public class ReviewFinder {
 
     private final ReviewRepository reviewRepository;
 
+    public Review lockOwned(Long memberId, Long reviewId) {
+        return reviewRepository
+                .lockOwned(memberId, reviewId)
+                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
     public Review getOwned(Long memberId, Long reviewId) {
         return reviewRepository
                 .findById(reviewId)

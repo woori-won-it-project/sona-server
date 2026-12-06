@@ -27,8 +27,8 @@ class QuestionReviewEditing {
 
     Review lock(Long memberId, Long reviewId, ReviewStep... steps) {
         // Share the review row lock with deletion and the manual-question writer.
-        Review review = reviews.findOwnedForDeletion(memberId, reviewId)
-                .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+        Review review =
+                reviews.lockOwned(memberId, reviewId).orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
         if (review.isAnalyzing() || experiments.existsByReviewIdAndStatus(reviewId, ExperimentStatus.RUNNING)) {
             throw new BusinessException(ErrorCode.REVIEW_PROCESSING);
         }
