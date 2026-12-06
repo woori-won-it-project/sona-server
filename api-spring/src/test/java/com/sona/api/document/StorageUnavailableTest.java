@@ -73,7 +73,7 @@ class StorageUnavailableTest {
         var reviews = mock(ReviewRepository.class);
         var review = mock(Review.class);
         when(review.getStatus()).thenReturn(ReviewStatus.IN_PROGRESS);
-        when(reviews.findOwnedForDeletion(1L, 1L)).thenReturn(Optional.of(review));
+        when(reviews.lockOwned(1L, 1L)).thenReturn(Optional.of(review));
         when(reviews.findUnsharedDocumentKeys(1L)).thenReturn(List.of("review-documents/a/terms.pdf"));
         var experiments = mock(ExperimentRepository.class);
         when(experiments.existsByReviewIdAndStatus(1L, ExperimentStatus.RUNNING))

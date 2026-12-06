@@ -1,19 +1,27 @@
 package com.sona.api.review;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.sona.api.document.application.DocumentStorage;
 import com.sona.api.document.application.DocumentStorage.FailureReason;
 import com.sona.api.document.application.DocumentStorage.StorageException;
+import com.sona.api.experiment.api.StartExperimentRequest;
+import com.sona.api.experiment.application.ExperimentService;
+import com.sona.api.experiment.domain.ExperimentType;
 import com.sona.api.global.auth.AuthenticatedMockMvcTest;
+import com.sona.api.global.error.BusinessException;
+import com.sona.api.global.error.ErrorCode;
+import com.sona.api.review.application.ReviewDeletionService;
 import java.sql.SQLException;
 import java.util.List;
 import java.util.UUID;
@@ -27,6 +35,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -37,6 +46,7 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -53,6 +63,15 @@ class ReviewDeletionIntegrationTest extends AuthenticatedMockMvcTest {
 
     @Autowired
     DataSource dataSource;
+
+    @Autowired
+    TransactionTemplate transactions;
+
+    @Autowired
+    ExperimentService experiments;
+
+    @Autowired
+    ReviewDeletionService deletions;
 
     @MockitoBean
     DocumentStorage storage;
@@ -76,6 +95,7 @@ class ReviewDeletionIntegrationTest extends AuthenticatedMockMvcTest {
 
     @Test
     void rejectsAnonymousMissingAndOtherMembersReviews() throws Exception {
+        completeReview();
         mvc.perform(delete(PATH, reviewId))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
@@ -98,12 +118,30 @@ class ReviewDeletionIntegrationTest extends AuthenticatedMockMvcTest {
         verifyNoInteractions(storage);
     }
 
-    @Test
-    void rejectsCompletedReviews() throws Exception {
-        jdbc.update("update reviews set status = 'COMPLETED' where id = ?", reviewId);
+    @ParameterizedTest
+    @CsvSource({
+        "analysis,PENDING", "analysis,QUEUED", "analysis,RUNNING",
+        "manual,PENDING", "manual,QUEUED", "manual,RUNNING",
+        "revision,PENDING", "revision,QUEUED", "revision,RUNNING"
+    })
+    void rejectsCompletedReviewsWithActiveJobs(String job, String state) throws Exception {
+        completeReview();
+        switch (job) {
+            case "analysis" -> jdbc.update("""
+                    insert into review_analysis_jobs(id, review_id, state, dispatch_after)
+                    values (?, ?, ?, current_timestamp + interval '1 hour')
+                    """, UUID.randomUUID(), reviewId, state);
+            case "manual" -> jdbc.update("""
+                    insert into manual_question_jobs
+                      (id, review_id, member_id, question_text, review_updated_at, state, dispatch_after)
+                    values (?, ?, ?, 'test', current_timestamp, ?, current_timestamp + interval '1 hour')
+                    """, UUID.randomUUID(), reviewId, owner, state);
+            case "revision" -> insertRevisionJob(insertCompletedExperiment(null, 1), insertQuestion(), state);
+            default -> throw new IllegalArgumentException(job);
+        }
         mvc.perform(authenticatedDelete(owner, reviewId))
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("INVALID_REVIEW_STATUS"));
+                .andExpect(jsonPath("$.code").value("REVIEW_PROCESSING"));
         assertThat(reviewExistsFromAnotherConnection()).isTrue();
         verifyNoInteractions(storage);
     }
@@ -125,19 +163,37 @@ class ReviewDeletionIntegrationTest extends AuthenticatedMockMvcTest {
 
     @Test
     void hardDeletesOwnedReviewAndCascadesBeforeCleaningAllUnsharedS3Keys() throws Exception {
+        completeReview();
         String termsKey = "test/review-delete/terms.pdf";
         String guideV1 = "test/review-delete/guide-v1.pdf";
         String guideV2 = "test/review-delete/guide-v2.pdf";
         String sharedKey = "test/review-delete/shared.pdf";
         insertDocument(reviewId, "TERMS", 1, termsKey);
-        insertDocument(reviewId, "PRODUCT_GUIDE", 1, guideV1);
-        insertDocument(reviewId, "PRODUCT_GUIDE", 2, guideV2);
+        long firstGuide = insertDocument(reviewId, "PRODUCT_GUIDE", 1, guideV1);
+        long secondGuide = insertDocument(reviewId, "PRODUCT_GUIDE", 2, guideV2);
         insertDocument(reviewId, "SPECIAL_TERMS", 1, sharedKey);
         Long otherReviewId = insertReview(other);
         insertDocument(otherReviewId, "TERMS", 1, sharedKey);
-        jdbc.update(
-                "insert into questions(review_id, source_type, question_text) values (?, 'MANUAL', 'test')", reviewId);
-        jdbc.update("insert into experiments(review_id, status) values (?, 'COMPLETED')", reviewId);
+        long question = insertQuestion();
+        long first = insertCompletedExperiment(null, 1);
+        long second = insertCompletedExperiment(first, 2);
+        long persona = jdbc.queryForObject("""
+                insert into review_personas(review_id, persona_id)
+                select ?, min(id) from personas returning id
+                """, Long.class, reviewId);
+        insertExperimentResult(first, firstGuide, persona, question);
+        insertExperimentResult(second, secondGuide, persona, question);
+        jdbc.update("""
+                insert into revision_suggestions
+                  (document_id, question_id, experiment_id, original_text, suggested_text, revision_reason)
+                values (?, ?, ?, 'original', 'suggested', 'reason')
+                """, firstGuide, question, first);
+        insertRevisionJob(first, question, "SUCCEEDED");
+
+        for (long experiment : List.of(first, second)) {
+            mvc.perform(get("/api/v1/experiments/{id}/report", experiment).cookie(accessCookie(owner)))
+                    .andExpect(status().isOk());
+        }
 
         doAnswer(invocation -> {
                     assertThat(reviewExistsFromAnotherConnection()).isFalse();
@@ -151,6 +207,27 @@ class ReviewDeletionIntegrationTest extends AuthenticatedMockMvcTest {
                 .andExpect(jsonPath("$.message").value("검수가 삭제되었습니다."));
 
         assertReviewAndChildrenDeleted();
+        for (String table : List.of(
+                "experiment_documents",
+                "experiment_responses",
+                "reading_memos",
+                "revision_suggestions",
+                "revision_suggestion_jobs")) {
+            assertThat(jdbc.queryForObject(
+                            "select count(*) from " + table + " where experiment_id in (?, ?)",
+                            Integer.class,
+                            first,
+                            second))
+                    .isZero();
+        }
+        mvc.perform(get("/api/v1/reviews").param("status", "COMPLETED").cookie(accessCookie(owner)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data").isEmpty());
+        mvc.perform(get(PATH, reviewId).cookie(accessCookie(owner))).andExpect(status().isNotFound());
+        for (long experiment : List.of(first, second)) {
+            mvc.perform(get("/api/v1/experiments/{id}/report", experiment).cookie(accessCookie(owner)))
+                    .andExpect(status().isNotFound());
+        }
         assertThat(jdbc.queryForObject("select count(*) from reviews where id = ?", Integer.class, otherReviewId))
                 .isEqualTo(1);
         verify(storage).delete(termsKey);
@@ -200,6 +277,69 @@ class ReviewDeletionIntegrationTest extends AuthenticatedMockMvcTest {
         verify(storage).delete(key);
     }
 
+    @Test
+    void waitsForRevisionReadmissionAndPreservesItsPendingJob() throws Exception {
+        completeReview();
+        long experiment = insertCompletedExperiment(null, 1);
+        long question = insertQuestion();
+        insertRevisionJob(experiment, question, "FAILED");
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var deletion = transactions.execute(transaction -> {
+                // Same question lock and terminal-job replacement order as RevisionJobs.
+                jdbc.queryForObject("select id from questions where id = ? for update", Long.class, question);
+                var request = executor.submit(() -> mvc.perform(authenticatedDelete(owner, reviewId))
+                        .andExpect(status().isConflict())
+                        .andExpect(jsonPath("$.code").value("REVIEW_PROCESSING")));
+                awaitBlockedByCurrentTransaction();
+                jdbc.update("delete from revision_suggestion_jobs where experiment_id = ?", experiment);
+                insertRevisionJob(experiment, question, "PENDING");
+                return request;
+            });
+            deletion.get(10, TimeUnit.SECONDS);
+        }
+        assertThat(reviewExistsFromAnotherConnection()).isTrue();
+        verifyNoInteractions(storage);
+    }
+
+    @Test
+    void rerunWaitingForDeletionGetsNotFound() throws Exception {
+        completeReview();
+        long parent = insertCompletedExperiment(null, 1);
+
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var rerun = transactions.execute(transaction -> {
+                jdbc.queryForObject("select id from reviews where id = ? for update", Long.class, reviewId);
+                var request = executor.submit(() -> assertThatThrownBy(() -> experiments.start(
+                                owner, reviewId, new StartExperimentRequest(ExperimentType.RERUN, parent)))
+                        .isInstanceOfSatisfying(
+                                BusinessException.class,
+                                failure -> assertThat(failure.getErrorCode()).isEqualTo(ErrorCode.NOT_FOUND)));
+                awaitBlockedByCurrentTransaction();
+                deletions.deleteOwned(owner, reviewId);
+                return request;
+            });
+            rerun.get(10, TimeUnit.SECONDS);
+        }
+        assertReviewAndChildrenDeleted();
+    }
+
+    private void awaitBlockedByCurrentTransaction() {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (System.nanoTime() < deadline) {
+            if (Boolean.TRUE.equals(jdbc.queryForObject("""
+                    select exists (
+                        select 1 from pg_locks
+                        where not granted and pg_backend_pid() = any(pg_blocking_pids(pid))
+                    )
+                    """, Boolean.class))) {
+                return;
+            }
+            java.util.concurrent.locks.LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(10));
+        }
+        throw new AssertionError("The concurrent request did not wait for the database lock");
+    }
+
     private int deleteWhenReleased(CountDownLatch start) throws Exception {
         if (!start.await(5, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Concurrent delete did not start");
@@ -225,13 +365,52 @@ class ReviewDeletionIntegrationTest extends AuthenticatedMockMvcTest {
         return jdbc.queryForObject("insert into reviews(member_id) values (?) returning id", Long.class, memberId);
     }
 
-    private void insertDocument(Long id, String type, long version, String key) {
+    private long insertDocument(Long id, String type, long version, String key) {
+        return jdbc.queryForObject("""
+                insert into documents(review_id, document_type, version, original_filename, s3_path)
+                values (?, ?, ?, 'test.pdf', ?) returning id
+                """, Long.class, id, type, version, key);
+    }
+
+    private void completeReview() {
+        jdbc.update("""
+                update reviews set status = 'COMPLETED', current_step = 'REPORT', completed_at = current_timestamp
+                where id = ?
+                """, reviewId);
+    }
+
+    private long insertQuestion() {
+        return jdbc.queryForObject("""
+                insert into questions(review_id, source_type, question_text, status, reference_answer)
+                values (?, 'MANUAL', 'test', 'APPROVED', 'YES') returning id
+                """, Long.class, reviewId);
+    }
+
+    private long insertCompletedExperiment(Long parent, int round) {
+        return jdbc.queryForObject("""
+                insert into experiments(review_id, parent_experiment_id, round_number, status)
+                values (?, ?, ?, 'COMPLETED') returning id
+                """, Long.class, reviewId, parent, round);
+    }
+
+    private void insertRevisionJob(long experiment, long question, String state) {
+        jdbc.update("""
+                insert into revision_suggestion_jobs(id, experiment_id, question_id, member_id, state, dispatch_after)
+                values (?, ?, ?, ?, ?, current_timestamp + interval '1 hour')
+                """, UUID.randomUUID(), experiment, question, owner, state);
+    }
+
+    private void insertExperimentResult(long experiment, long guide, long persona, long question) {
+        jdbc.update("insert into experiment_documents(experiment_id, document_id) values (?, ?)", experiment, guide);
+        jdbc.update("""
+                insert into experiment_responses
+                  (experiment_id, document_id, review_persona_id, question_id, selected_answer, grading_result)
+                values (?, ?, ?, ?, 'YES', 'CORRECT')
+                """, experiment, guide, persona, question);
         jdbc.update(
-                "insert into documents(review_id, document_type, version, original_filename, s3_path) values (?, ?, ?, 'test.pdf', ?)",
-                id,
-                type,
-                version,
-                key);
+                "insert into reading_memos(experiment_id, review_persona_id, memo) values (?, ?, 'memo')",
+                experiment,
+                persona);
     }
 
     private boolean reviewExistsFromAnotherConnection() throws SQLException {
