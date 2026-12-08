@@ -15,6 +15,7 @@ import com.sona.api.document.domain.ClauseRepository;
 import com.sona.api.document.domain.Document;
 import com.sona.api.experiment.api.ExperimentReportResponse;
 import com.sona.api.experiment.api.ExperimentReportResponse.Causes;
+import com.sona.api.experiment.api.ExperimentReportResponse.OptionCount;
 import com.sona.api.experiment.api.ExperimentReportResponse.QuestionReport;
 import com.sona.api.experiment.api.ExperimentReportResponse.Summary;
 import com.sona.api.experiment.application.ExperimentReportService;
@@ -172,7 +173,35 @@ class RevisionSuggestionServiceTest {
         verifyNoInteractions(jobs, events, ai);
     }
 
+    @Test
+    void detailAndAiInputNameTheMostPickedWrongOption() {
+        setupReport(List.of(
+                new OptionCount("A", "After 90 days", true, false, 1),
+                new OptionCount("B", "Right away", false, true, 2),
+                new OptionCount("C", "After 30 days", false, false, 1)));
+        when(jobs.status(10L, 30L)).thenReturn(Optional.empty());
+
+        var detail = service.detail(7L, 10L, 30L);
+
+        assertThat(detail.misread().option()).isEqualTo("Right away");
+        assertThat(detail.misread().count()).isEqualTo(2);
+        var report = reports.report(7L, 10L).questions().get(0);
+        assertThat(RevisionSuggestionService.misreads(report)).contains("가장 많이 고른 오답: Right away (2명)");
+    }
+
+    @Test
+    void noWrongPickMeansNoMisread() {
+        setupReport(List.of(new OptionCount("A", "After 90 days", true, false, 4)));
+        when(jobs.status(10L, 30L)).thenReturn(Optional.empty());
+
+        assertThat(service.detail(7L, 10L, 30L).misread()).isNull();
+    }
+
     private Document setupReport() {
+        return setupReport(List.of());
+    }
+
+    private Document setupReport(List<OptionCount> options) {
         var question = new QuestionReport(
                 30L,
                 1,
@@ -186,7 +215,7 @@ class RevisionSuggestionServiceTest {
                 1,
                 2,
                 0,
-                List.of(),
+                options,
                 Map.of(FinancialLiteracy.LOW, 25.0),
                 new Causes(2, 1, 0, 0),
                 null);

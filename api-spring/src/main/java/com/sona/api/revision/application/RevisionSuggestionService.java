@@ -29,6 +29,7 @@ import com.sona.api.revision.api.RevisionBulkResponse;
 import com.sona.api.revision.api.RevisionBulkResponse.Outcome;
 import com.sona.api.revision.api.RevisionDetailResponse;
 import com.sona.api.revision.api.RevisionDetailResponse.Generation;
+import com.sona.api.revision.api.RevisionDetailResponse.Misread;
 import com.sona.api.revision.api.RevisionDetailResponse.Source;
 import com.sona.api.revision.api.RevisionDetailResponse.Suggestion;
 import com.sona.api.revision.api.RevisionJobResponse;
@@ -637,10 +638,23 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                         o.text() + (o.correct() ? "(정답)" : o.critical() ? "(보장을 더 크게 믿음)" : "") + " " + o.count() + "명")
                 .collect(Collectors.joining(", "));
         Causes c = q.causes();
+        Misread top = topMisread(q);
         return "- 정답률 " + Math.round(q.accuracy()) + "%" + (literacy.isEmpty() ? "" : " (금융지식 " + literacy + ")")
                 + "\n- 고른 보기: " + picks
+                + (top == null ? "" : "\n- 가장 많이 고른 오답: " + top.option() + " (" + top.count() + "명)")
                 + "\n- 틀린 원인: 근거 문장을 못 봄 " + c.notSeen() + "명 · 봤지만 기억 못 함 " + c.notRemembered()
                 + "명 · 기억했는데 틀림 " + c.rememberedButWrong() + "명";
+    }
+
+    /** 가장 많이 고른 오답. 아무도 틀리지 않았으면 null (수정 제안 진단) */
+    static Misread topMisread(QuestionReport q) {
+        return q.options() == null
+                ? null
+                : q.options().stream()
+                        .filter(o -> !o.correct() && o.count() > 0)
+                        .max(Comparator.comparingInt(ExperimentReportResponse.OptionCount::count))
+                        .map(o -> new Misread(o.text(), o.count()))
+                        .orElse(null);
     }
 
     private static String label(FinancialLiteracy l) {
@@ -676,6 +690,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 q.level(),
                 q.accuracy(),
                 q.causes(),
+                topMisread(q),
                 ctx.report().summary().personaCount(),
                 ctx.warningQuestionIds().contains(q.questionId()),
                 source,
