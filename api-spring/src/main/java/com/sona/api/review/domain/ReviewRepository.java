@@ -21,6 +21,9 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
             select r.id as reviewId, guide.originalFilename as filename,
                    (select max(latest.version) from Document latest
                     where latest.review = r and latest.documentType = :documentType) as latestVersion,
+                   (select max(e.roundNumber) from Experiment e
+                    where e.review = r and e.status = com.sona.api.experiment.domain.ExperimentStatus.COMPLETED)
+                       as latestRound,
                    r.status as status, r.currentStep as currentStep, r.updatedAt as updatedAt
             from Review r
             left join Document guide on guide.review = r and guide.documentType = :documentType
@@ -96,6 +99,9 @@ public interface ReviewRepository extends JpaRepository<Review, Long> {
 
         /** 가장 최근 설명서 버전 (V1만 있으면 1, 설명서가 없으면 null) */
         Long getLatestVersion();
+
+        /** 끝난 실험 중 가장 최근 회차. 리포트의 V1·V2… 와 같은 번호다 (실험이 없으면 null) */
+        Integer getLatestRound();
 
         ReviewStatus getStatus();
 
