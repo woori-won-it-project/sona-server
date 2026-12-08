@@ -54,6 +54,8 @@ public class RevisedDocumentController {
             @Parameter(hidden = true) @LoginMember Long memberId,
             @PathVariable Long reviewId,
             @Parameter(hidden = true) @RequestParam("documentType") String documentType,
+            @Parameter(hidden = true) @RequestParam(value = "parentExperimentId", required = false)
+                    Long parentExperimentId,
             HttpServletRequest request)
             throws IOException, ServletException {
         if (!DocumentType.PRODUCT_GUIDE.name().equals(documentType)) {
@@ -65,12 +67,15 @@ public class RevisedDocumentController {
             bytes = input.readAllBytes();
         }
         var pdf = new PdfUpload(checked.filename(), bytes.length, () -> new ByteArrayInputStream(bytes));
-        return ApiResponse.of(revisedDocuments.register(memberId, reviewId, pdf, bytes));
+        return ApiResponse.of(revisedDocuments.register(memberId, reviewId, parentExperimentId, pdf, bytes));
     }
 
     private record RevisedParts(
             @Schema(example = "PRODUCT_GUIDE", requiredMode = Schema.RequiredMode.REQUIRED)
             String documentType,
+
+            @Schema(description = "재실험 기준 실험 ID. 주면 문서를 저장하기 전에 기준이 될 수 있는지 먼저 검사한다", example = "92")
+            Long parentExperimentId,
 
             @Schema(type = "string", format = "binary", requiredMode = Schema.RequiredMode.REQUIRED)
             String files) {}

@@ -91,7 +91,22 @@ class RevisedDocumentFlowTest {
                 .andExpect(status().isUnsupportedMediaType())
                 .andExpect(jsonPath("$.code").value("INVALID_FILE_TYPE"));
 
-        upload(3, "PRODUCT_GUIDE", pdf("revised"))
+        // 재실험 기준이 될 수 없는 실험을 주면 문서를 저장하기 전에 거절한다. 실패한 재실험 때문에 버전이 쌓이지 않게 (이슈 #215)
+        mockMvc.perform(multipart("/api/v1/reviews/3/documents")
+                        .part(
+                                new MockPart("documentType", "PRODUCT_GUIDE".getBytes(StandardCharsets.UTF_8)),
+                                new MockPart("parentExperimentId", "999999".getBytes(StandardCharsets.UTF_8)),
+                                new MockPart("files", "상품설명서_v2.pdf", pdf("revised"))))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("INVALID_PARENT_EXPERIMENT"));
+
+        mockMvc.perform(multipart("/api/v1/reviews/3/documents")
+                        .part(
+                                new MockPart("documentType", "PRODUCT_GUIDE".getBytes(StandardCharsets.UTF_8)),
+                                new MockPart(
+                                        "parentExperimentId",
+                                        String.valueOf(first).getBytes(StandardCharsets.UTF_8)),
+                                new MockPart("files", "상품설명서_v2.pdf", pdf("revised"))))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.reviewId").value(3))
                 .andExpect(jsonPath("$.data.documentType").value("PRODUCT_GUIDE"))
