@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.sona.api.document.application.DocumentStorage;
+import com.sona.api.document.application.DocumentUploadValidator;
 import com.sona.api.document.domain.DocumentType;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
@@ -33,7 +34,11 @@ import org.springframework.core.io.ClassPathResource;
 final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGenerator {
     private static final Logger log = LoggerFactory.getLogger(PdfManualQuestionOptionGenerator.class);
     private static final String SCHEMA_NAME = "manual_question_numeric_options_v3";
-    private static final int MAX_PDF_BYTES = 20 * 1024 * 1024;
+    /** 업로드 한도와 같다. GPT 에는 PDF 가 아니라 고른 쪽의 글만 보내므로 파일 크기로 더 막지 않는다 (이슈 #228) */
+    static final int MAX_PDF_BYTES = DocumentUploadValidator.MAX_FILE_SIZE;
+    /** 문서 하나에서 GPT 에 보낼 글자 상한 기본값. 넘으면 질문과 관련된 쪽만 고른다 (이슈 #228) */
+    static final int DEFAULT_MAX_SOURCE_CHARS = 60_000;
+
     private static final int MAX_PASSAGE_CHARS = 450;
     private static final int PASSAGE_OVERLAP = 120;
     private static final Pattern NUMBER = Pattern.compile("[0-9]+(?:\\.[0-9]+)?");
@@ -46,10 +51,23 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
     private final Duration timeout;
     private final String instructions;
     private final ObjectNode schema;
+    private final int maxSourceChars;
 
     PdfManualQuestionOptionGenerator(
             DocumentStorage storage, ResponsesClient client, ObjectMapper mapper, String model, Duration timeout)
             throws IOException {
+        this(storage, client, mapper, model, timeout, DEFAULT_MAX_SOURCE_CHARS);
+    }
+
+    PdfManualQuestionOptionGenerator(
+            DocumentStorage storage,
+            ResponsesClient client,
+            ObjectMapper mapper,
+            String model,
+            Duration timeout,
+            int maxSourceChars)
+            throws IOException {
+        this.maxSourceChars = maxSourceChars;
         this.storage = storage;
         this.client = client;
         this.mapper = mapper;
@@ -79,8 +97,8 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
                 throw failed();
             }
             var passages = new LinkedHashMap<String, SourcePassage>();
-            collectPassages(termsPdf, DocumentType.TERMS, "T", passages);
-            collectPassages(guidePdf, DocumentType.PRODUCT_GUIDE, "G", passages);
+            collectPassages(termsPdf, questionText, DocumentType.TERMS, "T", passages);
+            collectPassages(guidePdf, questionText, DocumentType.PRODUCT_GUIDE, "G", passages);
             if (passages.isEmpty()) {
                 throw failed("ANSWER_DOCUMENT_UNREADABLE");
             }
@@ -217,20 +235,45 @@ final class PdfManualQuestionOptionGenerator implements ManualQuestionOptionGene
     }
 
     private void collectPassages(
-            PDDocument pdf, DocumentType documentType, String prefix, Map<String, SourcePassage> passages)
+            PDDocument pdf,
+            String questionText,
+            DocumentType documentType,
+            String prefix,
+            Map<String, SourcePassage> passages)
             throws IOException {
+        var pages = pageTexts(pdf);
+        var selected = SourcePageSelector.select(questionText, pages, maxSourceChars);
+        if (selected.size() < pages.size()) {
+            log.info(
+                    "Manual option sources narrowed: document={} pages={} selected={} chars={}",
+                    documentType,
+                    pages.size(),
+                    selected.size(),
+                    selected.stream()
+                            .mapToInt(page -> pages.get(page - 1).length())
+                            .sum());
+        }
+        for (int page : selected) {
+            addPassages(pages.get(page - 1), documentType, prefix, page, passages);
+        }
+    }
+
+    /** 쪽별 글 (0번이 1쪽) */
+    private static List<String> pageTexts(PDDocument pdf) throws IOException {
+        var pages = new ArrayList<String>();
         var buffer = new StringWriter();
         var stripper = new PDFTextStripper() {
             @Override
             public void processPage(PDPage page) throws IOException {
                 buffer.getBuffer().setLength(0);
                 super.processPage(page);
-                addPassages(buffer.toString(), documentType, prefix, getCurrentPageNo(), passages);
+                pages.add(buffer.toString());
             }
         };
         stripper.setSortByPosition(true);
         stripper.setShouldSeparateByBeads(false);
         stripper.writeText(pdf, buffer);
+        return pages;
     }
 
     private void addPassages(
