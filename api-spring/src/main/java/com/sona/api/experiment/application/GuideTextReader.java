@@ -29,9 +29,12 @@ public class GuideTextReader {
 
     /** 설명서 글: 조항을 순서대로 잇고, 제목이 있으면 [제목] 줄을 앞에 붙인다 */
     public String textOf(Document guide) {
-        return clauseRepository.findByDocumentIdOrderBySequenceAsc(guide.getId()).stream()
-                .map(GuideTextReader::clauseText)
-                .collect(Collectors.joining("\n"));
+        return clausesOf(guide).stream().map(GuideTextReader::clauseText).collect(Collectors.joining("\n"));
+    }
+
+    /** 설명서 조항 (순서대로). 근거 문장의 쪽을 찾을 때 쓴다 */
+    public java.util.List<Clause> clausesOf(Document guide) {
+        return clauseRepository.findByDocumentIdOrderBySequenceAsc(guide.getId());
     }
 
     /** 조항 하나의 글 ({@link #textOf} 가 이 글들을 줄바꿈으로 잇는다) */

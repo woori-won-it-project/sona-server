@@ -60,4 +60,35 @@ class RevisionSourceTest {
                         "암 진단비는 계약일로부터 1년 미만이면 50%를 지급합니다.", "이 특약은 암보장개시일 이후 보장합니다.", "갱신할 때 보험료가 오를 수 있습니다."))
                 .isFalse();
     }
+
+    private static final String TABLE =
+            "지급금액: 최초계약의계약일로부터 181일 이상 ~ 1년 미만 → 특약보험가입금액의 50% " + "지급금액: 최초계약의계약일로부터 180일 경과 이내 → 특약보험가입금액의 25%";
+
+    /** 표 칸 근거는 표를 고쳐 쓰지 않고 AI 답에서 주) 줄만 쓴다 (이슈 #209) */
+    @Test
+    void 표_칸_수정안은_주_줄만_고른다() {
+        String revised = "180일 경과 이내 → 특약보험가입금액의 25%\n주) 최초계약의 계약일부터 180일째 되는 날까지는 25%를 지급합니다.";
+
+        assertThat(RevisionSuggestionService.tableNotes(revised))
+                .containsExactly("주) 최초계약의 계약일부터 180일째 되는 날까지는 25%를 지급합니다.");
+        assertThat(RevisionSuggestionService.tableNoteProblems(TABLE, RevisionSuggestionService.tableNotes(revised)))
+                .isEmpty();
+    }
+
+    @Test
+    void 주가_없거나_표를_되풀이하면_다시_만든다() {
+        assertThat(RevisionSuggestionService.tableNoteProblems(TABLE, List.of()))
+                .singleElement()
+                .asString()
+                .contains("'주)' 줄이 없습니다");
+        assertThat(RevisionSuggestionService.tableNoteProblems(
+                        TABLE, List.of("주) 최초계약의계약일로부터 180일 경과 이내 → 특약보험가입금액의 25%")))
+                .singleElement()
+                .asString()
+                .contains("화살표");
+        assertThat(RevisionSuggestionService.tableNoteProblems(TABLE, List.of("주) 특약보험가입금액의 25%")))
+                .singleElement()
+                .asString()
+                .contains("되풀이");
+    }
 }

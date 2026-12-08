@@ -1,5 +1,6 @@
 package com.sona.api.revision.application;
 
+import com.sona.api.document.application.TableText;
 import com.sona.api.document.domain.Clause;
 import com.sona.api.document.domain.ClauseRepository;
 import com.sona.api.document.domain.Document;
@@ -36,6 +37,7 @@ import com.sona.api.revision.domain.ChangeType;
 import com.sona.api.revision.domain.RevisionJobState;
 import com.sona.api.revision.domain.RevisionSuggestion;
 import com.sona.api.revision.domain.RevisionSuggestionRepository;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -340,8 +342,20 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 log.warn("수정 제안 AI 호출 실패 experiment={} question={}: {}", experimentId, questionId, e.getMessage());
                 throw new BusinessException(ErrorCode.AI_CALL_FAILED);
             }
-            problems = RevisionChecker.problems(
-                    input.original(), draft.revised(), input.keyPhrases(), input.warningAllowed());
+            List<String> found = new ArrayList<>();
+            if (input.tableCell()) {
+                // 표 칸: 표는 그대로 두고 AI 가 쓴 주) 줄만 원래 표 글 아래에 붙인다 (이슈 #209)
+                List<String> notes = tableNotes(draft.revised());
+                found.addAll(tableNoteProblems(input.original(), notes));
+                draft = new Draft(
+                        input.original().strip() + "\n" + String.join("\n", notes),
+                        draft.changeType(),
+                        draft.reason(),
+                        draft.changes());
+            }
+            found.addAll(RevisionChecker.problems(
+                    input.original(), draft.revised(), input.keyPhrases(), input.warningAllowed()));
+            problems = found;
             if (problems.isEmpty()) {
                 return draft;
             }
@@ -521,7 +535,37 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 && !SENTENCE_END.matcher(line).find();
     }
 
-    static Integer pageOf(List<Clause> clauses, List<String> sentences, int index, String evidence) {
+    /** 표 칸 수정안에서 표 아래에 붙일 '주)' 줄만 고른다 */
+    static List<String> tableNotes(String revised) {
+        if (revised == null) {
+            return List.of();
+        }
+        return revised.lines()
+                .map(String::strip)
+                .filter(line -> line.startsWith("주)") && line.length() > "주)".length())
+                .toList();
+    }
+
+    /** 표 아래 주) 검사: 있어야 하고, 읽기용 표시를 쓰지 않고, 표 내용을 그대로 되풀이하지 않는다 */
+    static List<String> tableNoteProblems(String original, List<String> notes) {
+        List<String> out = new ArrayList<>();
+        if (notes.isEmpty()) {
+            out.add("표 아래에 붙일 '주)' 줄이 없습니다. 표 칸은 고치지 말고 '주)' 로 시작하는 줄만 쓰세요");
+            return out;
+        }
+        String table = original == null ? "" : original.replaceAll("\\s+", "");
+        for (String note : notes) {
+            String body = note.substring("주)".length()).replaceAll("\\s+", "");
+            if (note.contains("→")) {
+                out.add("주)에 표 읽기용 화살표(→)를 썼습니다. 문장으로 쓰세요");
+            } else if (table.contains(body)) {
+                out.add("주)가 표 내용을 그대로 되풀이합니다. 소비자가 헷갈린 점을 풀어 쓰세요");
+            }
+        }
+        return out;
+    }
+
+    public static Integer pageOf(List<Clause> clauses, List<String> sentences, int index, String evidence) {
         int[] counts = clauses.stream()
                 .mapToInt(c ->
                         SentenceSplitter.split(GuideTextReader.clauseText(c)).size())
@@ -578,8 +622,9 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 ? null
                 : new Suggestion(
                         s.getId(),
-                        s.getOriginalText(),
-                        s.getSuggestedText(),
+                        // 표를 읽을 때 붙은 열 제목 반복은 화면에서만 묶어 보여 준다 (이슈 #209)
+                        TableText.readable(s.getOriginalText()),
+                        TableText.readable(s.getSuggestedText()),
                         s.getRevisionReason(),
                         s.getChangeType(),
                         s.getChangeNotes() == null || s.getChangeNotes().isBlank()

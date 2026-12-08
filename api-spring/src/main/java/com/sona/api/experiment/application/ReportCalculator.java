@@ -104,10 +104,20 @@ public final class ReportCalculator {
     }
 
     static EvidenceSentence evidence(String guideText, List<String> keyPhrases, String correctAnswer) {
-        if (guideText == null || keyPhrases == null || keyPhrases.isEmpty()) {
+        if (guideText == null) {
             return null;
         }
-        List<String> sentences = SentenceSplitter.split(guideText);
+        EvidenceSpan span = evidenceSpan(SentenceSplitter.split(guideText), keyPhrases, correctAnswer);
+        return span == null ? null : new EvidenceSentence(span.text(), span.aside());
+    }
+
+    /** 근거 문장과 그 문장이 걸친 줄 번호 (설명서 줄 목록 기준, start·end 포함). 전후 비교가 두 문서의 같은 자리를 찾을 때 쓴다 */
+    record EvidenceSpan(int start, int end, String text, boolean aside) {}
+
+    static EvidenceSpan evidenceSpan(List<String> sentences, List<String> keyPhrases, String correctAnswer) {
+        if (sentences == null || keyPhrases == null || keyPhrases.isEmpty()) {
+            return null;
+        }
         ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences);
         int anchor = unit.anchor();
         if (anchor < 0) {
@@ -126,6 +136,7 @@ public final class ReportCalculator {
             start--;
         }
         StringBuilder text = new StringBuilder(String.join(" ", sentences.subList(start, end + 1)));
+        int last = end;
         for (int j = end + 1;
                 j < Math.min(sentences.size(), end + 1 + MAX_JOINED_LINES)
                         && !(spans && unit.anchorAtLineEnd())
@@ -133,12 +144,13 @@ public final class ReportCalculator {
                         && (unclosed(text) || !SENTENCE_END.matcher(text).find());
                 j++) {
             text.append(' ').append(sentences.get(j));
+            last = j;
         }
         String sentence = text.toString();
         if (correctAnswer != null && !containsNumericAnswer(sentence, correctAnswer)) {
             return null;
         }
-        return new EvidenceSentence(sentence, ReadingRules.isAside(sentences.get(anchor)));
+        return new EvidenceSpan(start, last, sentence, ReadingRules.isAside(sentences.get(anchor)));
     }
 
     private static boolean containsNumericAnswer(String sentence, String correctAnswer) {

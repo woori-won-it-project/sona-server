@@ -24,6 +24,14 @@ public class MockRevisionAi implements RevisionAi {
     @Override
     public Draft suggest(RevisionInput in, List<String> problems) {
         metrics.recordMock("revision_suggest");
+        if (in.tableCell()) {
+            // 표 칸은 그대로 두고 표 아래 주) 줄만 낸다 (이슈 #209)
+            return new Draft(
+                    "주) 표의 지급 조건을 기간별로 다시 확인하세요.",
+                    ChangeType.UNHIDE,
+                    "(모의 제안) 실제 AI 를 부르지 않고 표 아래 주)를 붙였습니다.",
+                    List.of("표 아래 주) 한 줄을 붙임 (모의 제안)"));
+        }
         String text = in.original();
         List<String> changes = new ArrayList<>();
         ChangeType type = ChangeType.REWORD;
