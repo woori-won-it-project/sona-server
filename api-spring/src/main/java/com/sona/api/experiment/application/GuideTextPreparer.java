@@ -32,7 +32,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <ul>
  *   <li>첫 버전: 승인 문항의 상품설명서 근거 쪽 + 가까운 쪽을 분량 한도까지 ({@link GuidePageSelector})
- *   <li>수정본: 이전 버전과 같은 쪽 번호. V1·V2 가 같은 범위를 읽어야 전후 비교가 공정하다
+ *   <li>수정본: 이전 버전이 읽은 글이 옮겨 간 자리 ({@link RevisedPageFollower}, 이슈 #213). 고치면서 글이 다음 쪽으로
+ *       밀려도 같은 글을 읽어야 전후 비교가 공정하다. 옮겨 간 자리를 못 찾으면 이전 버전과 같은 쪽 번호
  * </ul>
  *
  * 문서 저장소가 없는 환경(mock·test, S3 없는 로컬)에서는 아무것도 하지 않는다. 조항은 시드 데이터나 스크립트가 넣는다.
@@ -83,24 +84,30 @@ public class GuideTextPreparer {
             return;
         }
         List<String> pages = GuidePdfText.pages(read(storage, plan.s3Path()));
-        List<Integer> chosen = plan.previousPages() != null
-                ? plan.previousPages().stream()
-                        .filter(p -> p <= pages.size() && !pages.get(p - 1).isBlank())
-                        .toList()
-                : GuidePageSelector.select(pages, plan.evidencePages(), budget);
-        if (chosen.isEmpty()) {
+        List<RevisedPageFollower.Part> parts = plan.previousPages() == null
+                ? wholePages(pages, GuidePageSelector.select(pages, plan.evidencePages(), budget))
+                : RevisedPageFollower.follow(plan.previousTexts(), pages);
+        if (parts.isEmpty() && plan.previousPages() != null) {
+            parts = wholePages(
+                    pages,
+                    plan.previousPages().stream()
+                            .filter(p -> p <= pages.size() && !pages.get(p - 1).isBlank())
+                            .toList());
+        }
+        if (parts.isEmpty()) {
             throw GuidePdfText.textPdfRequired();
         }
+        List<RevisedPageFollower.Part> chosen = parts;
         transaction.executeWithoutResult(status -> {
             reviewFinder.lockOwned(memberId, reviewId);
-            save(plan.guideId(), pages, chosen);
+            save(plan.guideId(), chosen);
         });
         log.info(
                 "설명서 글 저장 review={} guide={} pages={} chars={}",
                 reviewId,
                 plan.guideId(),
-                chosen,
-                chosen.stream().mapToInt(p -> pages.get(p - 1).length()).sum());
+                chosen.stream().map(RevisedPageFollower.Part::page).toList(),
+                chosen.stream().mapToInt(part -> part.content().length()).sum());
     }
 
     private Plan plan(Long memberId, Long reviewId) {
@@ -114,15 +121,22 @@ public class GuideTextPreparer {
         }
         // 승인이 끝나야 근거 쪽이 정해진다. 덜 끝났으면 여기서 실험 시작과 같은 오류를 낸다
         List<Question> approved = approvals.requireApproved(reviewId);
-        List<Integer> previousPages = documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(reviewId).stream()
+        List<Clause> previous = documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(reviewId).stream()
                 .filter(d -> d.getDocumentType() == DocumentType.PRODUCT_GUIDE && d.getVersion() < guide.getVersion())
                 .sorted(Comparator.comparing(Document::getVersion).reversed())
                 .map(d -> clauses.findByDocumentIdOrderBySequenceAsc(d.getId()))
                 .filter(list -> !list.isEmpty())
                 .findFirst()
-                .map(list -> List.copyOf(
-                        new TreeSet<>(list.stream().map(Clause::getStartPage).toList())))
                 .orElse(null);
+        List<Integer> previousPages = previous == null
+                ? null
+                : List.copyOf(new TreeSet<>(
+                        previous.stream().map(Clause::getStartPage).toList()));
+        List<RevisedPageFollower.Part> previousTexts = previous == null
+                ? List.of()
+                : previous.stream()
+                        .map(c -> new RevisedPageFollower.Part(c.getStartPage(), c.getContent()))
+                        .toList();
         List<Integer> evidencePages =
                 evidences
                         .findByQuestionIdIn(
@@ -133,23 +147,29 @@ public class GuideTextPreparer {
                         .map(QuestionEvidence::getSourcePage)
                         .distinct()
                         .toList();
-        return new Plan(guide.getId(), guide.getS3Path(), previousPages, evidencePages);
+        return new Plan(guide.getId(), guide.getS3Path(), previousPages, previousTexts, evidencePages);
     }
 
-    private void save(Long guideId, List<String> pages, List<Integer> chosen) {
+    private static List<RevisedPageFollower.Part> wholePages(List<String> pages, List<Integer> chosen) {
+        return chosen.stream()
+                .map(page -> new RevisedPageFollower.Part(page, pages.get(page - 1)))
+                .toList();
+    }
+
+    private void save(Long guideId, List<RevisedPageFollower.Part> chosen) {
         // 동시에 두 번 시작해도 한 번만 넣는다
         if (!clauses.findByDocumentIdOrderBySequenceAsc(guideId).isEmpty()) {
             return;
         }
         Document guide = documents.getReferenceById(guideId);
         int sequence = 1;
-        for (int page : chosen) {
+        for (var part : chosen) {
             clauses.save(Clause.builder()
                     .document(guide)
-                    .clauseNumber("p" + page)
-                    .content(pages.get(page - 1))
-                    .startPage(page)
-                    .endPage(page)
+                    .clauseNumber("p" + part.page())
+                    .content(part.content())
+                    .startPage(part.page())
+                    .endPage(part.page())
                     .sequence(sequence++)
                     .build());
         }
@@ -169,5 +189,10 @@ public class GuideTextPreparer {
         }
     }
 
-    private record Plan(Long guideId, String s3Path, List<Integer> previousPages, List<Integer> evidencePages) {}
+    private record Plan(
+            Long guideId,
+            String s3Path,
+            List<Integer> previousPages,
+            List<RevisedPageFollower.Part> previousTexts,
+            List<Integer> evidencePages) {}
 }
