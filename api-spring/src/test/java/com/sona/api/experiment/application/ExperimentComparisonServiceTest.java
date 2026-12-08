@@ -97,6 +97,127 @@ class ExperimentComparisonServiceTest {
         verify(reviews).getOwned(7L, 3L);
     }
 
+    /** 검수 103 V1→V2: 제안이 없던 Q6 을 담당자가 직접 고쳤다. 예전에는 제안이 없어 비교에서 빠졌다 (이슈 #209) */
+    @Test
+    void comparesQuestionEditedWithoutSuggestion() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, "(1회 입원당 지급일수 60일 한도)");
+        guide(10L, 1L, "■ 급부명: 암중환자실입원급여금\n지급금액: 입원 1일당특약 보험가입금액 (1회 입원당 지급일수 60일 한도)\n주)");
+        guide(
+                20L,
+                2L,
+                "■ 급부명: 암중환자실입원급여금\n지급금액: 입원 1일당특약 보험가입금액\n한 번 입원하면 최대 60일까지 지급됩니다.\n" + "(1회 입원당 지급일수 60일 한도)\n주)");
+        answers(question, "60일");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.before()).contains("(1회 입원당 지급일수 60일 한도)");
+            assertThat(row.after()).contains("한 번 입원하면 최대 60일까지 지급됩니다.");
+        });
+    }
+
+    /** 제안과 다른 글로 고쳐도 근거가 바뀌었으면 비교한다 */
+    @Test
+    void comparesQuestionEditedDifferentlyFromSuggestion() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, "보험금은 90일이 지난 뒤 지급합니다.");
+        guide(10L, 1L, "이 약관은 보험금 지급을 정합니다.\n보험금은 90일이 지난 뒤 지급합니다.\n제2조 정의");
+        guide(20L, 2L, "이 약관은 보험금 지급을 정합니다.\n가입 후 90일이 지나야 보험금을 받을 수 있습니다.\n제2조 정의");
+        var suggestion = mock(RevisionSuggestion.class);
+        when(suggestion.getQuestion()).thenReturn(question);
+        when(suggestion.getOriginalText()).thenReturn("보험금은 90일이 지난 뒤 지급합니다.");
+        when(suggestion.getSuggestedText()).thenReturn("⚠️ 꼭 확인하세요: 90일이 지나야 받습니다.");
+        when(suggestions.findByExperimentId(10L)).thenReturn(List.of(suggestion));
+        answers(question, "90일");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.before()).isEqualTo("보험금은 90일이 지난 뒤 지급합니다.");
+            assertThat(row.after()).isEqualTo("가입 후 90일이 지나야 보험금을 받을 수 있습니다.");
+        });
+    }
+
+    /** 수정본이 같은 글이면(공백 차이만) 비교할 문항이 없다 */
+    @Test
+    void skipsUnchangedDocument() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, "보험금은 90일이 지난 뒤 지급합니다.");
+        guide(10L, 1L, "이 약관은 보험금 지급을 정합니다.\n보험금은 90일이 지난 뒤 지급합니다.\n제2조 정의");
+        guide(20L, 2L, "이 약관은 보험금 지급을 정합니다.\n보험금은 90일이  지난 뒤 지급합니다.\n제2조 정의");
+        answers(question, "90일");
+
+        assertThat(service.compare(7L, 3L, 10L, 20L).rows()).isEmpty();
+    }
+
+    /** 표는 그대로 두고 아래에 주)만 붙여도 바뀐 것으로 보고, 표 열 제목 반복은 묶어 보여 준다 */
+    @Test
+    void comparesNoteAddedUnderTable() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        String table = "  지급금액: 최초계약의계약일로부터 181일 이상 ~ 1년 미만 → 특약보험가입금액의 50%\n"
+                + "  지급금액: 최초계약의계약일로부터 180일 경과 이내 → 특약보험가입금액의 25%";
+        var question = question(30L, "최초계약의계약일로부터 180일 경과 이내 → 특약보험가입금액의 25%");
+        guide(10L, 1L, "■ 급부명: 암다빈치로봇수술비\n" + table + "\n1. 피보험자가 사망하였을 경우");
+        guide(
+                20L,
+                2L,
+                "■ 급부명: 암다빈치로봇수술비\n" + table
+                        + "\n주) 최초계약의 계약일부터 180일째 되는 날까지는 특약보험가입금액의 25%를 지급합니다.\n1. 피보험자가 사망하였을 경우");
+        answers(question, "25%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.before()).doesNotContain("주) 최초계약의");
+            assertThat(row.after()).contains("주) 최초계약의 계약일부터 180일째");
+            assertThat(row.after()).contains("[지급금액]\n최초계약의계약일로부터 181일");
+        });
+    }
+
+    @Test
+    void revisedRangeFollowsEditedAndInsertedLines() {
+        // 수정 후 줄: 0=그대로(0), 1=새 줄, 2=1을 고침, 3=새 줄, 4=그대로(2)
+        int[] origin = {0, -1, 1, -1, 2};
+        assertThat(ExperimentComparisonService.revisedRange(origin, 1, 1)).containsExactly(1, 3);
+        // 1번 줄이 지워지고 그 자리에 새 줄만 있음
+        assertThat(ExperimentComparisonService.revisedRange(new int[] {0, -1, 2}, 1, 1))
+                .containsExactly(1, 1);
+        // 1번 줄이 지워지고 아무것도 없음
+        assertThat(ExperimentComparisonService.revisedRange(new int[] {0, 2}, 1, 1))
+                .isNull();
+        // 문서를 통째로 바꿈: 남은 원래 줄이 없어 어느 줄이 근거를 고친 것인지 모른다
+        assertThat(ExperimentComparisonService.revisedRange(new int[] {-1, -1, -1}, 1, 1))
+                .isNull();
+    }
+
+    private Question question(Long id, String keyPhrases) {
+        var question = mock(Question.class);
+        when(question.getId()).thenReturn(id);
+        when(question.getQuestionText()).thenReturn("Q" + id);
+        when(question.getKeyPhrases()).thenReturn(keyPhrases);
+        return question;
+    }
+
+    private void answers(Question question, String correctText) {
+        var correct = QuestionOption.builder()
+                .question(question)
+                .optionKey("A")
+                .optionText(correctText)
+                .correct(true)
+                .build();
+        when(options.findByQuestionIdInOrderByQuestionIdAscOptionKeyAsc(List.of(question.getId())))
+                .thenReturn(List.of(correct));
+        var right = response(question, GradingResult.CORRECT, "A");
+        var wrong = response(question, GradingResult.INCORRECT, "B");
+        when(responses.findByExperimentId(10L)).thenReturn(List.of(right, wrong));
+        when(responses.findByExperimentId(20L)).thenReturn(List.of(right, right));
+    }
+
     @Test
     void rejectsSameExperimentBeforeLoadingData() {
         assertError(10L, 10L, ErrorCode.INVALID_INPUT);

@@ -1,5 +1,7 @@
 package com.sona.api.experiment.application;
 
+import com.sona.api.document.application.TableText;
+import com.sona.api.document.domain.Clause;
 import com.sona.api.document.domain.Document;
 import com.sona.api.experiment.api.ExperimentComparisonResponse;
 import com.sona.api.experiment.api.ExperimentComparisonResponse.Rates;
@@ -14,10 +16,13 @@ import com.sona.api.experiment.domain.ExperimentStatus;
 import com.sona.api.experiment.domain.GradingResult;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
+import com.sona.api.persona.engine.SentenceAligner;
+import com.sona.api.persona.engine.SentenceSplitter;
 import com.sona.api.question.domain.Question;
 import com.sona.api.question.domain.QuestionOption;
 import com.sona.api.question.domain.QuestionOptionRepository;
 import com.sona.api.review.application.ReviewFinder;
+import com.sona.api.revision.application.RevisionSuggestionService;
 import com.sona.api.revision.domain.RevisionSuggestion;
 import com.sona.api.revision.domain.RevisionSuggestionRepository;
 import java.util.ArrayList;
@@ -36,8 +41,8 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <ul>
  *   <li>응답 분포: 정답 / 일반 오답 / 치명적 오답(실제보다 더 받는다고 믿는 보기) / 판단 불가. 비율은 전체 응답 대비 %
- *   <li>문항별: 수정 제안이 있고 두 문서에서 근거가 달라진 것이 확인된 문항만 비교한다.
- *       결과는 오답률(일반 + 치명적 + 판단 불가) 수정 전 → 수정 후
+ *   <li>문항별: 두 문서를 줄 단위로 맞춰 문항 근거 자리가 실제로 바뀐 문항만 비교한다 (이슈 #209).
+ *       수정 제안이 없거나 제안과 다르게 고친 문항도 들어간다. 결과는 오답률(일반 + 치명적 + 판단 불가) 수정 전 → 수정 후
  * </ul>
  */
 @Service
@@ -98,48 +103,53 @@ public class ExperimentComparisonService {
 
         Document originalGuide = guideTextReader.guideOf(baseline.getId()).orElse(null);
         Document revisedGuide = guideTextReader.guideOf(target.getId()).orElse(null);
-        String originalText = originalGuide == null ? "" : guideTextReader.textOf(originalGuide);
-        String revisedText = revisedGuide == null ? "" : guideTextReader.textOf(revisedGuide);
+        List<String> originalLines =
+                originalGuide == null ? List.of() : SentenceSplitter.split(guideTextReader.textOf(originalGuide));
+        List<String> revisedLines =
+                revisedGuide == null ? List.of() : SentenceSplitter.split(guideTextReader.textOf(revisedGuide));
+        // 수정 후 줄마다 수정 전 어느 줄을 고친 것인지 (재실험 읽기와 같은 맞춤). 새로 생긴 줄은 -1
+        int[] origin = SentenceAligner.align(originalLines, revisedLines);
+        List<Clause> originalClauses = originalGuide == null ? List.of() : guideTextReader.clausesOf(originalGuide);
 
         List<Row> rows = new ArrayList<>();
         Set<Long> compared = new HashSet<>();
         for (int i = 0; i < questions.size(); i++) {
             Question question = questions.get(i);
             long id = question.getId();
-            RevisionSuggestion revision = revisions.get(id);
-            if (revision == null || !answeredAfter.contains(id)) {
+            if (!answeredAfter.contains(id)) {
                 continue;
             }
-            var original = ReportCalculator.evidence(
-                    originalText, List.of(revision.getOriginalText()), correctAnswers.get(id));
+            // 수정 제안이 있든 없든, 제안대로 고쳤든 다르게 고쳤든 문항 근거가 실제로 바뀌었으면 비교한다 (이슈 #209)
+            RevisionSuggestion revision = revisions.get(id);
+            var original = originalSpan(originalLines, revision, question, correctAnswers.get(id));
             if (original == null) {
                 continue;
             }
-            // 제안 전문이 아니라 업로드 문서에서 확인한 원문만 내려 보낸다.
-            var revised = ReportCalculator.evidence(
-                    revisedText, List.of(revision.getSuggestedText()), correctAnswers.get(id));
-            if (revised == null
-                    && question.getKeyPhrases() != null
-                    && ReportCalculator.evidence(
-                                    revisedText, List.of(revision.getOriginalText()), correctAnswers.get(id))
-                            == null) {
-                var phrases = question.getKeyPhrases().lines().toList();
-                original = ReportCalculator.evidence(originalText, phrases, correctAnswers.get(id));
-                revised = ReportCalculator.evidence(revisedText, phrases, correctAnswers.get(id));
-            }
-            if (original == null || revised == null || compact(original.text()).equals(compact(revised.text()))) {
+            int[] range = revisedRange(origin, original.start(), original.end());
+            if (range == null) {
                 continue;
             }
+            // 제안 전문이 아니라 업로드 문서에서 확인한 글만 내려 보낸다.
+            List<String> revisedSpan = revisedLines.subList(range[0], range[1] + 1);
+            String revisedText = String.join(" ", revisedSpan);
+            if (body(originalLines.subList(original.start(), original.end() + 1))
+                    .equals(body(revisedSpan))) {
+                continue;
+            }
+            Integer page = revision != null && revision.getSourcePage() != null
+                    ? revision.getSourcePage()
+                    : RevisionSuggestionService.pageOf(
+                            originalClauses, originalLines, original.start(), original.text());
             Double wrongBefore = wrongRate(before, id, critical);
             Double wrongAfter = wrongRate(after, id, critical);
             rows.add(new Row(
                     id,
                     i + 1,
                     question.getQuestionText(),
-                    revision.getSourcePage(),
+                    page,
                     "Q" + (i + 1),
-                    original.text(),
-                    revised.text(),
+                    TableText.readable(original.text()),
+                    TableText.readable(revisedText),
                     true,
                     new Result(wrongBefore, wrongAfter, METRIC, label(wrongBefore, wrongAfter))));
             compared.add(id);
@@ -157,8 +167,85 @@ public class ExperimentComparisonService {
                 rows);
     }
 
-    private static String compact(String text) {
-        return text.replaceAll("(?U)\\s+", "");
+    /**
+     * 수정 전 문서에서 문항 근거 자리. 수정 제안이 있으면 제안이 가리킨 원문으로, 없거나 못 찾으면 문항의 핵심 문구로 찾는다.
+     */
+    private static ReportCalculator.EvidenceSpan originalSpan(
+            List<String> lines, RevisionSuggestion revision, Question question, String correctAnswer) {
+        if (revision != null && revision.getOriginalText() != null) {
+            var span = ReportCalculator.evidenceSpan(lines, List.of(revision.getOriginalText()), correctAnswer);
+            if (span != null) {
+                return span;
+            }
+        }
+        if (question.getKeyPhrases() == null) {
+            return null;
+        }
+        return ReportCalculator.evidenceSpan(
+                lines, question.getKeyPhrases().lines().toList(), correctAnswer);
+    }
+
+    /** 근거 바로 앞뒤에 새로 들어온 줄을 각각 몇 줄까지 근거에 붙일지 (예: 표 아래 주), 경고 줄) */
+    static final int MAX_INSERTED_LINES = 6;
+
+    /**
+     * 수정 전 [start, end] 줄이 수정 후 어디인지 {시작, 끝} (끝 포함). origin 은 수정 후 줄마다 수정 전 줄 번호(새 줄은 -1).
+     *
+     * <ul>
+     *   <li>근거 줄을 그대로 두었거나 고친 줄을 모아 범위로 삼는다
+     *   <li>그 범위 바로 앞뒤에 붙은 새 줄(표 아래 주), 경고 줄 등)도 {@value #MAX_INSERTED_LINES}줄까지 넣는다
+     *   <li>근거 줄이 모두 지워졌으면, 앞뒤 원래 줄 사이에 새로 들어온 줄을 본다. 앞뒤 줄도 없거나(문서를 통째로 바꿈) 새 줄이 너무 많으면 null
+     * </ul>
+     */
+    static int[] revisedRange(int[] origin, int start, int end) {
+        int from = -1;
+        int to = -1;
+        int gapFrom = 0;
+        int gapTo = origin.length - 1;
+        boolean pastEnd = false;
+        for (int j = 0; j < origin.length; j++) {
+            int o = origin[j];
+            if (o >= start && o <= end) {
+                if (from < 0) {
+                    from = j;
+                }
+                to = j;
+            } else if (o >= 0 && o < start) {
+                gapFrom = j + 1;
+            } else if (o > end && !pastEnd) {
+                gapTo = j - 1;
+                pastEnd = true;
+            }
+        }
+        if (from < 0) {
+            // 근거 줄이 남지 않았다: 앞뒤 원래 줄이 그대로 있고 그 사이에 새로 들어온 줄이 근거 길이 정도일 때만 바꿔 쓴 것으로 본다.
+            // 문서를 통째로 바꿨으면 어느 줄이 이 근거를 고친 것인지 알 수 없다
+            if (gapFrom == 0 || !pastEnd || gapFrom > gapTo) {
+                return null;
+            }
+            if (gapTo - gapFrom + 1 > (end - start + 1) + MAX_INSERTED_LINES) {
+                return null;
+            }
+            return new int[] {gapFrom, gapTo};
+        }
+        for (int k = 0; k < MAX_INSERTED_LINES && from > 0 && origin[from - 1] < 0; k++) {
+            from--;
+        }
+        for (int k = 0; k < MAX_INSERTED_LINES && to < origin.length - 1 && origin[to + 1] < 0; k++) {
+            to++;
+        }
+        return new int[] {from, to};
+    }
+
+    /** 조항 제목만 있는 줄 ("[갱신]") */
+    private static final java.util.regex.Pattern TITLE_LINE = java.util.regex.Pattern.compile("^\\s*\\[[^\\]]*]\\s*$");
+
+    /** 바뀌었는지 볼 글: 공백과 조항 제목 줄을 뺀다. 제목만 달라진 것은 소비자가 읽는 내용이 바뀐 것이 아니다 */
+    private static String body(List<String> lines) {
+        return lines.stream()
+                .filter(line -> !TITLE_LINE.matcher(line).matches())
+                .map(line -> line.replaceAll("(?U)\\s+", ""))
+                .collect(Collectors.joining());
     }
 
     private Experiment load(Long reviewId, Long experimentId) {
