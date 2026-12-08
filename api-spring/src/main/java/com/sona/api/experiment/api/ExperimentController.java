@@ -40,7 +40,7 @@ public class ExperimentController {
             @PathVariable Long reviewId,
             @Valid @RequestBody StartExperimentRequest request) {
         // 페르소나가 읽을 설명서 글이 아직 없으면 PDF 에서 만든다 (이슈 #90). PDF 를 받는 동안 트랜잭션을 열지 않으려고 따로 부른다
-        guideTextPreparer.prepare(memberId, reviewId);
+        guideTextPreparer.prepare(memberId, reviewId, request.parentExperimentId());
         return ApiResponse.of(experimentService.start(memberId, reviewId, request));
     }
 
