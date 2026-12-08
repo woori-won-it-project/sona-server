@@ -104,10 +104,16 @@ public final class ReportCalculator {
     }
 
     static EvidenceSentence evidence(String guideText, List<String> keyPhrases, String correctAnswer) {
+        return evidence(guideText, keyPhrases, correctAnswer, null);
+    }
+
+    /** @param questionText 같은 근거 글이 여러 급부에 반복될 때 질문에 맞는 급부의 자리를 고른다 (이슈 #218) */
+    static EvidenceSentence evidence(
+            String guideText, List<String> keyPhrases, String correctAnswer, String questionText) {
         if (guideText == null) {
             return null;
         }
-        EvidenceSpan span = evidenceSpan(SentenceSplitter.split(guideText), keyPhrases, correctAnswer);
+        EvidenceSpan span = evidenceSpan(SentenceSplitter.split(guideText), keyPhrases, correctAnswer, questionText);
         return span == null ? null : new EvidenceSentence(span.text(), span.aside());
     }
 
@@ -115,10 +121,15 @@ public final class ReportCalculator {
     record EvidenceSpan(int start, int end, String text, boolean aside) {}
 
     static EvidenceSpan evidenceSpan(List<String> sentences, List<String> keyPhrases, String correctAnswer) {
+        return evidenceSpan(sentences, keyPhrases, correctAnswer, null);
+    }
+
+    static EvidenceSpan evidenceSpan(
+            List<String> sentences, List<String> keyPhrases, String correctAnswer, String questionText) {
         if (sentences == null || keyPhrases == null || keyPhrases.isEmpty()) {
             return null;
         }
-        ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences);
+        ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences, questionText);
         int anchor = unit.anchor();
         if (anchor < 0) {
             return null;

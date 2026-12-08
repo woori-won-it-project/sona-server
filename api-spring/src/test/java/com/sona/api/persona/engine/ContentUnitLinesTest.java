@@ -78,6 +78,35 @@ class ContentUnitLinesTest {
         assertThat(evidence.text()).startsWith("4.").endsWith("지 않습니다.");
     }
 
+    /** 이슈 #218: 같은 문장이 급부마다 되풀이되는 표 (리뷰 115 상품요약서) */
+    static final String REPEATED = String.join(
+            "\n",
+            "■ 암수술비",
+            "지급금액: 특약 보험가입금액의 20% (다만, 갱신계약은 10%를 지급함)",
+            "■ 항암방사선치료비",
+            "지급금액: 특약 보험가입금액의 20% (다만, 갱신계약은 10%를 지급함)",
+            "■ 항암약물치료비",
+            "지급금액: 특약 보험가입금액의 20% (다만, 갱신계약은 10%를 지급함)");
+
+    @Test
+    void 같은_줄이_되풀이되면_질문과_맞는_급부_아래_줄을_고른다() {
+        List<String> sentences = SentenceSplitter.split(REPEATED);
+        List<String> phrases = List.of("특약 보험가입금액의 20% (다만, 갱신계약은 10%를 지급함)");
+        int radiation = sentences.indexOf("■ 항암방사선치료비") + 1;
+        int drug = sentences.indexOf("■ 항암약물치료비") + 1;
+
+        assertThat(ContentUnit.of("q", phrases, sentences, "항암방사선치료를 받으면 얼마를 받나요?")
+                        .anchor())
+                .isEqualTo(radiation);
+        assertThat(ContentUnit.of("q", phrases, sentences, "항암약물치료를 받으면 얼마를 받나요?")
+                        .anchor())
+                .isEqualTo(drug);
+        // 질문이 없거나 어느 급부와도 안 맞으면 예전처럼 첫 번째 줄
+        assertThat(ContentUnit.of("q", phrases, sentences).anchor()).isEqualTo(1);
+        assertThat(ContentUnit.of("q", phrases, sentences, "해지환급금은 얼마인가요?").anchor())
+                .isEqualTo(1);
+    }
+
     @Test
     void 한_줄_안의_문구와_설명서를_모르는_묶음은_예전과_같다() {
         var unit = ContentUnit.of("q", List.of("50%"), List.of("가입 1년 이내 50% 지급", "그 밖의 내용"));

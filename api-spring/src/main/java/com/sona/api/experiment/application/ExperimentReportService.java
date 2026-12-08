@@ -218,7 +218,8 @@ public class ExperimentReportService {
                 .map(QuestionOption::getOptionText)
                 .findFirst()
                 .orElse(null);
-        EvidenceSentence sentence = ReportCalculator.evidence(guideText, keyPhrases, correctAnswer);
+        EvidenceSentence sentence =
+                ReportCalculator.evidence(guideText, keyPhrases, correctAnswer, q.getQuestionText());
         boolean recorded = rows.stream().anyMatch(r -> r.response().getEvidenceSeen() != null);
         Evidence evidence = sentence == null
                 ? null
