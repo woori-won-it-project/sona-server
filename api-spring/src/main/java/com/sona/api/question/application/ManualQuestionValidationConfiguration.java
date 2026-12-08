@@ -62,7 +62,15 @@ class ManualQuestionValidationConfiguration {
         var client = clientProvider.getIfAvailable(
                 () -> new OpenAiResponsesClient(mapper, environment, metrics.getIfAvailable()));
         return new PdfManualQuestionOptionGenerator(
-                storage, client, mapper, model, requestTimeout(environment, "options"));
+                storage,
+                client,
+                mapper,
+                model,
+                requestTimeout(environment, "options"),
+                environment.getProperty(
+                        "sona.question.options.max-source-chars",
+                        Integer.class,
+                        PdfManualQuestionOptionGenerator.DEFAULT_MAX_SOURCE_CHARS));
     }
 
     private Duration requestTimeout(Environment environment, String operation) {
