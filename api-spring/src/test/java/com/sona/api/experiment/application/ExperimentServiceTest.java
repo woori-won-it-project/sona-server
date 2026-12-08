@@ -115,6 +115,7 @@ class ExperimentServiceTest {
     void rejectsRerunWithoutNewGuideVersion() {
         var guide = readyToStart(2L);
         var parent = experiment(10L, 7L);
+        when(parent.getStatus()).thenReturn(ExperimentStatus.COMPLETED);
         when(experiments.findTopByReviewIdAndStatusOrderByRoundNumberDesc(3L, ExperimentStatus.COMPLETED))
                 .thenReturn(Optional.of(parent));
         when(experimentDocuments.findByExperimentId(10L))
@@ -125,6 +126,51 @@ class ExperimentServiceTest {
 
         assertStartError(new StartExperimentRequest(ExperimentType.RERUN, 10L), ErrorCode.NEW_DOCUMENT_REQUIRED);
         verifyNoInteractions(events, storages);
+    }
+
+    /** V2 까지 끝났어도 V1 을 기준으로 재실험할 수 있다. 회차는 가장 최근 완료 회차 다음 (이슈 #213) */
+    @Test
+    void rerunsFromOlderCompletedExperiment() {
+        when(reviews.lockOwned(7L, 3L))
+                .thenReturn(Review.builder().title("Insurance review").build());
+        readyToStart(3L);
+        var first = experiment(10L, 7L);
+        when(first.getStatus()).thenReturn(ExperimentStatus.COMPLETED);
+        when(first.getRoundNumber()).thenReturn(1);
+        var latest = experiment(11L, 7L);
+        when(latest.getRoundNumber()).thenReturn(2);
+        when(experiments.findTopByReviewIdAndStatusOrderByRoundNumberDesc(3L, ExperimentStatus.COMPLETED))
+                .thenReturn(Optional.of(latest));
+        var v1 = mock(Document.class);
+        when(v1.getVersion()).thenReturn(1L);
+        when(v1.getDocumentType()).thenReturn(DocumentType.PRODUCT_GUIDE);
+        when(experimentDocuments.findByExperimentId(10L))
+                .thenReturn(List.of(ExperimentDocument.builder()
+                        .experiment(first)
+                        .document(v1)
+                        .build()));
+        when(storages.getIfAvailable()).thenReturn(mock(DocumentStorage.class));
+        when(experiments.save(any(Experiment.class))).thenAnswer(call -> {
+            var experiment = call.<Experiment>getArgument(0);
+            ReflectionTestUtils.setField(experiment, "id", 12L);
+            return experiment;
+        });
+
+        var result = service.start(7L, 3L, new StartExperimentRequest(ExperimentType.RERUN, 10L));
+
+        assertThat(result.roundNumber()).isEqualTo(3);
+        var saved = ArgumentCaptor.forClass(Experiment.class);
+        verify(experiments).save(saved.capture());
+        assertThat(saved.getValue().getParentExperiment()).isSameAs(first);
+    }
+
+    @Test
+    void rejectsRerunFromUnfinishedExperiment() {
+        readyToStart(3L);
+        var failed = experiment(10L, 7L);
+        when(failed.getStatus()).thenReturn(ExperimentStatus.FAILED);
+
+        assertStartError(new StartExperimentRequest(ExperimentType.RERUN, 10L), ErrorCode.INVALID_PARENT_EXPERIMENT);
     }
 
     @Test
