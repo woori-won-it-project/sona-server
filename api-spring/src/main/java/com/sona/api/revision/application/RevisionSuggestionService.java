@@ -352,6 +352,9 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                         draft.changeType(),
                         draft.reason(),
                         draft.changes());
+            } else {
+                // 본문 문장: 문장을 잘라 내거나 끝맺지 않은 수정안은 다시 만든다 (이슈 #211)
+                found.addAll(sentenceProblems(input.original(), draft.revised()));
             }
             found.addAll(RevisionChecker.problems(
                     input.original(), draft.revised(), input.keyPhrases(), input.warningAllowed()));
@@ -502,9 +505,12 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         return pageOf(clauses, sentences, index, evidence);
     }
 
-    /** 표 줄 (PDF 표를 칸 단위로 읽은 글, #169): "■ 급부명: …" 또는 "지급금액: …" 처럼 짧은 열 제목 뒤 쌍점 */
+    /**
+     * 표 줄 (PDF 표를 칸 단위로 읽은 글, #169): "■ 급부명: …" 또는 "지급금액: …" 처럼 짧은 열 제목 바로 뒤 쌍점. 표를 읽을 때는 제목에
+     * 쌍점을 붙여 쓰므로, "Q : …", "A : …" 처럼 쌍점 앞에 공백이 있는 문답은 표 줄이 아니다 (이슈 #211)
+     */
     private static final java.util.regex.Pattern TABLE_LINE =
-            java.util.regex.Pattern.compile("^(■ .+|[^:\\s][^:]{0,15}: .+)$");
+            java.util.regex.Pattern.compile("^(■ .+|[^:\\s](?:[^:]{0,14}[^:\\s])?: .+)$");
 
     /** 문장 끝맺음 ("~다.", "~요", "~함" 등). "150만원" 처럼 금액으로 끝나는 표 칸은 문장이 아니다 */
     private static final java.util.regex.Pattern SENTENCE_END =
@@ -533,6 +539,35 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         return !line.isEmpty()
                 && line.length() <= 40
                 && !SENTENCE_END.matcher(line).find();
+    }
+
+    /** 본문 수정안이 원문 길이(공백·경고 줄 제외)의 이 비율보다 짧으면 문장을 잘라 낸 것으로 본다 */
+    static final double MIN_LENGTH_RATIO = 0.5;
+
+    /**
+     * 본문 문장 수정안 검사 (이슈 #211). 숫자·핵심 문구만 남기고 나머지를 지운 수정안("계약일로부터 1 년이후")이 숫자·핵심 문구 검사를
+     * 통과했다. 표현만 고치는 것이므로 문장 끝맺음과 분량을 지킨다.
+     */
+    static List<String> sentenceProblems(String original, String revised) {
+        List<String> out = new ArrayList<>();
+        if (original == null || revised == null || revised.isBlank()) {
+            return out;
+        }
+        List<String> body = revised.lines()
+                .map(String::strip)
+                .filter(line -> !line.isEmpty() && !line.startsWith(RevisionChecker.WARNING))
+                .toList();
+        String last = body.isEmpty() ? "" : body.getLast();
+        if (SENTENCE_END.matcher(original.strip()).find()
+                && !SENTENCE_END.matcher(last).find()) {
+            out.add("수정안이 문장으로 끝나지 않습니다. 원문처럼 완전한 문장으로 쓰세요");
+        }
+        int before = original.replaceAll("\\s+", "").length();
+        int after = String.join("", body).replaceAll("\\s+", "").length();
+        if (after < before * MIN_LENGTH_RATIO) {
+            out.add("수정안이 원문보다 지나치게 짧습니다. 내용을 빼지 말고 표현만 고치세요 (규칙 1)");
+        }
+        return out;
     }
 
     /** 표 칸 수정안에서 표 아래에 붙일 '주)' 줄만 고른다 */

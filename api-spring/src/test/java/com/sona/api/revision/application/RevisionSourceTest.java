@@ -75,6 +75,35 @@ class RevisionSourceTest {
                 .isEmpty();
     }
 
+    private static final String FAQ_ANSWER = "A : ① 표준체계약전환제도는 계약일로부터 1 년이후 아래의 조건을 충족할 경우 일반심사 형 상품으로 전환하는 제도입니다.";
+
+    /** 검수 103 Q5: 'Q : / A :' 문답은 표 칸이 아니다 (이슈 #211) */
+    @Test
+    void 문답_줄은_표_칸으로_보지_않는다() {
+        assertThat(RevisionSuggestionService.tableCell(
+                        FAQ_ANSWER, "Q : 표준체 계약전환제도는 무엇입니까?", "(1) 전환신청 시 전환 전 계약의 보험료가 정상적으로 납입된 유효한 계약"))
+                .isFalse();
+        // 표를 읽은 줄은 그대로 표 칸
+        assertThat(RevisionSuggestionService.tableCell("지급금액: 특약 보험가입금액의 10%", "지급사유: 중환자실 치료를 받았을 때", "주)"))
+                .isTrue();
+    }
+
+    /** 검수 103 Q5: 핵심 문구만 남긴 수정안은 숫자·핵심 문구 검사를 통과해도 다시 만든다 (이슈 #211) */
+    @Test
+    void 문장을_잘라_낸_수정안은_다시_만든다() {
+        assertThat(RevisionSuggestionService.sentenceProblems(FAQ_ANSWER, "계약일로부터 1 년이후"))
+                .hasSize(2);
+        assertThat(RevisionSuggestionService.sentenceProblems(
+                        FAQ_ANSWER, "A : ① 표준체계약전환제도는 계약일로부터 1 년이후 아래 조건을 충족하면 일반심사형 상품으로 전환할 수 있는 제도입니다."))
+                .isEmpty();
+        // 경고 줄은 분량에 넣지 않는다
+        assertThat(RevisionSuggestionService.sentenceProblems(
+                        FAQ_ANSWER, "⚠️ 꼭 확인하세요: 계약일로부터 1 년이후에만 전환할 수 있습니다.\n계약일로부터 1 년이후 전환합니다."))
+                .singleElement()
+                .asString()
+                .contains("짧습니다");
+    }
+
     @Test
     void 주가_없거나_표를_되풀이하면_다시_만든다() {
         assertThat(RevisionSuggestionService.tableNoteProblems(TABLE, List.of()))
