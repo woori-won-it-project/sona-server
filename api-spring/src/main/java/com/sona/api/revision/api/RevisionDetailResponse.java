@@ -25,11 +25,20 @@ public record RevisionDetailResponse(
         Level level,
         double accuracy,
         Causes causes,
+        Misread misread,
         int personaCount,
         boolean warningAllowed,
         Source source,
         Suggestion suggestion,
         Generation generation) {
+
+    /**
+     * 가장 많이 고른 오답 (수정 제안 진단용). 아무도 틀리지 않았으면 detail 의 misread 는 null
+     *
+     * @param option 보기 글
+     * @param count 그 보기를 고른 사람 수
+     */
+    public record Misread(String option, int count) {}
 
     /**
      * @param page 근거 문장이 있는 설명서 쪽. 찾지 못하면 null
