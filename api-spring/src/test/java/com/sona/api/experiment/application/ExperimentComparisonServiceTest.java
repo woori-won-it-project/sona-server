@@ -97,9 +97,9 @@ class ExperimentComparisonServiceTest {
         verify(reviews).getOwned(7L, 3L);
     }
 
-    /** 검수 103 V1→V2: 제안이 없던 Q6 을 담당자가 직접 고쳤다. 예전에는 제안이 없어 비교에서 빠졌다 (이슈 #209) */
+    /** 수정 제안을 받지 않은 문항은 근거가 바뀌어도 비교하지 않는다 (검수 115 의 Q1, 이슈 #213) */
     @Test
-    void comparesQuestionEditedWithoutSuggestion() {
+    void skipsQuestionWithoutSuggestion() {
         experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
         experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
         var question = question(30L, "(1회 입원당 지급일수 60일 한도)");
@@ -112,9 +112,50 @@ class ExperimentComparisonServiceTest {
 
         var result = service.compare(7L, 3L, 10L, 20L);
 
+        assertThat(result.rows()).isEmpty();
+        assertThat(result.baseline().responseCount()).isZero();
+    }
+
+    /** 제안 문항의 근거가 수정본에서 그대로면 빼지 않고 "바뀌지 않음"으로 보인다. 오답률 비교는 그대로 준다 */
+    @Test
+    void keepsSuggestedQuestionLeftUnchanged() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, "보험금은 90일이 지난 뒤 지급합니다.");
+        guide(10L, 1L, "이 약관은 보험금 지급을 정합니다.\n보험금은 90일이 지난 뒤 지급합니다.\n제2조 정의");
+        guide(20L, 2L, "이 약관은 보험금 지급을 정합니다.\n보험금은 90일이  지난 뒤 지급합니다.\n제2조 정의");
+        suggest(question, "보험금은 90일이 지난 뒤 지급합니다.");
+        answers(question, "90일");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
         assertThat(result.rows()).singleElement().satisfies(row -> {
-            assertThat(row.before()).contains("(1회 입원당 지급일수 60일 한도)");
-            assertThat(row.after()).contains("한 번 입원하면 최대 60일까지 지급됩니다.");
+            assertThat(row.revised()).isFalse();
+            assertThat(row.before()).isEqualTo("보험금은 90일이 지난 뒤 지급합니다.");
+            assertThat(row.result().before()).isEqualTo(50.0);
+            assertThat(row.result().after()).isZero();
+        });
+        assertThat(result.baseline().responseCount()).isEqualTo(2);
+    }
+
+    /** 제안 원문을 수정 전 문서에서도 못 찾으면 제안 원문을 보이고 수정본 글은 비운다 */
+    @Test
+    void keepsSuggestedQuestionWhoseEvidenceIsMissing() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, null);
+        guide(10L, 1L, "이 약관은 보험금 지급을 정합니다.\n제2조 정의");
+        guide(20L, 2L, "이 약관은 보험금 지급을 정합니다.\n제2조 정의");
+        suggest(question, "문서에 없는 문장입니다.");
+        answers(question, "90일");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isFalse();
+            assertThat(row.before()).isEqualTo("문서에 없는 문장입니다.");
+            assertThat(row.after()).isNull();
+            assertThat(row.result().before()).isEqualTo(50.0);
         });
     }
 
@@ -136,22 +177,10 @@ class ExperimentComparisonServiceTest {
         var result = service.compare(7L, 3L, 10L, 20L);
 
         assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isTrue();
             assertThat(row.before()).isEqualTo("보험금은 90일이 지난 뒤 지급합니다.");
             assertThat(row.after()).isEqualTo("가입 후 90일이 지나야 보험금을 받을 수 있습니다.");
         });
-    }
-
-    /** 수정본이 같은 글이면(공백 차이만) 비교할 문항이 없다 */
-    @Test
-    void skipsUnchangedDocument() {
-        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
-        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
-        var question = question(30L, "보험금은 90일이 지난 뒤 지급합니다.");
-        guide(10L, 1L, "이 약관은 보험금 지급을 정합니다.\n보험금은 90일이 지난 뒤 지급합니다.\n제2조 정의");
-        guide(20L, 2L, "이 약관은 보험금 지급을 정합니다.\n보험금은 90일이  지난 뒤 지급합니다.\n제2조 정의");
-        answers(question, "90일");
-
-        assertThat(service.compare(7L, 3L, 10L, 20L).rows()).isEmpty();
     }
 
     /** 표는 그대로 두고 아래에 주)만 붙여도 바뀐 것으로 보고, 표 열 제목 반복은 묶어 보여 준다 */
@@ -168,6 +197,7 @@ class ExperimentComparisonServiceTest {
                 2L,
                 "■ 급부명: 암다빈치로봇수술비\n" + table
                         + "\n주) 최초계약의 계약일부터 180일째 되는 날까지는 특약보험가입금액의 25%를 지급합니다.\n1. 피보험자가 사망하였을 경우");
+        suggest(question, "지급금액: 최초계약의계약일로부터 180일 경과 이내 → 특약보험가입금액의 25%");
         answers(question, "25%");
 
         var result = service.compare(7L, 3L, 10L, 20L);
@@ -201,6 +231,13 @@ class ExperimentComparisonServiceTest {
         when(question.getQuestionText()).thenReturn("Q" + id);
         when(question.getKeyPhrases()).thenReturn(keyPhrases);
         return question;
+    }
+
+    private void suggest(Question question, String originalText) {
+        var suggestion = mock(RevisionSuggestion.class);
+        when(suggestion.getQuestion()).thenReturn(question);
+        when(suggestion.getOriginalText()).thenReturn(originalText);
+        when(suggestions.findByExperimentId(10L)).thenReturn(List.of(suggestion));
     }
 
     private void answers(Question question, String correctText) {

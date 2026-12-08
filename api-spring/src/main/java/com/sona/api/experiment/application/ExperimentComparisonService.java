@@ -41,8 +41,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <ul>
  *   <li>응답 분포: 정답 / 일반 오답 / 치명적 오답(실제보다 더 받는다고 믿는 보기) / 판단 불가. 비율은 전체 응답 대비 %
- *   <li>문항별: 두 문서를 줄 단위로 맞춰 문항 근거 자리가 실제로 바뀐 문항만 비교한다 (이슈 #209).
- *       수정 제안이 없거나 제안과 다르게 고친 문항도 들어간다. 결과는 오답률(일반 + 치명적 + 판단 불가) 수정 전 → 수정 후
+ *   <li>문항별: 수정 전 실험에서 수정 제안을 받은 문항만 비교한다 (이슈 #213). 두 문서를 줄 단위로 맞춰 근거 자리가
+ *       실제로 바뀌었는지(revised)를 함께 내려 준다. 바뀐 곳을 못 찾은 문항도 빼지 않는다.
+ *       결과는 오답률(일반 + 치명적 + 판단 불가) 수정 전 → 수정 후
  * </ul>
  */
 @Service
@@ -116,27 +117,24 @@ public class ExperimentComparisonService {
         for (int i = 0; i < questions.size(); i++) {
             Question question = questions.get(i);
             long id = question.getId();
-            if (!answeredAfter.contains(id)) {
-                continue;
-            }
-            // 수정 제안이 있든 없든, 제안대로 고쳤든 다르게 고쳤든 문항 근거가 실제로 바뀌었으면 비교한다 (이슈 #209)
+            // 수정 전 실험에서 수정 제안을 받은 문항만 비교한다. 수정본에서 바뀐 곳을 못 찾아도 빼지 않고 revised=false 로 보인다 (이슈 #213)
             RevisionSuggestion revision = revisions.get(id);
+            if (revision == null || !answeredAfter.contains(id)) {
+                continue;
+            }
             var original = originalSpan(originalLines, revision, question, correctAnswers.get(id));
-            if (original == null) {
-                continue;
+            String beforeText = original != null ? original.text() : revision.getOriginalText();
+            String revisedText = null;
+            boolean changed = false;
+            int[] range = original == null ? null : revisedRange(origin, original.start(), original.end());
+            if (range != null) {
+                // 제안 전문이 아니라 업로드 문서에서 확인한 글만 내려 보낸다.
+                List<String> revisedSpan = revisedLines.subList(range[0], range[1] + 1);
+                revisedText = String.join(" ", revisedSpan);
+                changed = !body(originalLines.subList(original.start(), original.end() + 1))
+                        .equals(body(revisedSpan));
             }
-            int[] range = revisedRange(origin, original.start(), original.end());
-            if (range == null) {
-                continue;
-            }
-            // 제안 전문이 아니라 업로드 문서에서 확인한 글만 내려 보낸다.
-            List<String> revisedSpan = revisedLines.subList(range[0], range[1] + 1);
-            String revisedText = String.join(" ", revisedSpan);
-            if (body(originalLines.subList(original.start(), original.end() + 1))
-                    .equals(body(revisedSpan))) {
-                continue;
-            }
-            Integer page = revision != null && revision.getSourcePage() != null
+            Integer page = revision.getSourcePage() != null || original == null
                     ? revision.getSourcePage()
                     : RevisionSuggestionService.pageOf(
                             originalClauses, originalLines, original.start(), original.text());
@@ -148,9 +146,9 @@ public class ExperimentComparisonService {
                     question.getQuestionText(),
                     page,
                     "Q" + (i + 1),
-                    TableText.readable(original.text()),
-                    TableText.readable(revisedText),
-                    true,
+                    beforeText == null ? null : TableText.readable(beforeText),
+                    revisedText == null ? null : TableText.readable(revisedText),
+                    changed,
                     new Result(wrongBefore, wrongAfter, METRIC, label(wrongBefore, wrongAfter))));
             compared.add(id);
         }

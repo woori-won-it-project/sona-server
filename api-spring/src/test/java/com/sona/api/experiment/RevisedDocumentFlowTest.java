@@ -152,12 +152,15 @@ class RevisedDocumentFlowTest {
         jdbc.update(insertSuggestion, 7, first, 4, unchanged, "나이와 요율에 따라 보험료가 오를 수 있습니다.");
         mockMvc.perform(get(compare))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.baseline.responseCount").value(2))
-                .andExpect(jsonPath("$.data.target.responseCount").value(2))
-                .andExpect(jsonPath("$.data.rows.length()").value(1))
+                .andExpect(jsonPath("$.data.baseline.responseCount").value(4))
+                .andExpect(jsonPath("$.data.target.responseCount").value(4))
+                // 제안 받은 두 문항을 모두 보이고, 수정본에서 실제로 바뀌었는지 함께 준다 (이슈 #213)
+                .andExpect(jsonPath("$.data.rows.length()").value(2))
                 .andExpect(jsonPath("$.data.rows[0].number").value(2))
+                .andExpect(jsonPath("$.data.rows[0].revised").value(true))
                 .andExpect(jsonPath("$.data.rows[0].after").value(org.hamcrest.Matchers.containsString(changed)))
-                .andExpect(jsonPath("$.data.rows[0].result.metric").value("오답률"));
+                .andExpect(jsonPath("$.data.rows[0].result.metric").value("오답률"))
+                .andExpect(jsonPath("$.data.rows[1].revised").value(false));
         // 회차가 거꾸로이거나 같은 실험이면 비교하지 않는다
         mockMvc.perform(get("/api/v1/reviews/3/experiments/compare?baselineExperimentId=" + rerun
                         + "&targetExperimentId=" + first))
