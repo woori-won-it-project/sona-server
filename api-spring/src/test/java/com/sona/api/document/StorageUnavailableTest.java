@@ -138,6 +138,7 @@ class StorageUnavailableTest {
                 clauses,
                 mock(QuestionApprovalChecker.class),
                 evidences,
+                mock(com.sona.api.experiment.domain.ExperimentDocumentRepository.class),
                 noStorage,
                 transactions,
                 15000);

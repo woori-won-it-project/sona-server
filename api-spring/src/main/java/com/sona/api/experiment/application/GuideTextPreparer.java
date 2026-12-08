@@ -9,6 +9,8 @@ import com.sona.api.document.domain.ClauseRepository;
 import com.sona.api.document.domain.Document;
 import com.sona.api.document.domain.DocumentRepository;
 import com.sona.api.document.domain.DocumentType;
+import com.sona.api.experiment.domain.ExperimentDocument;
+import com.sona.api.experiment.domain.ExperimentDocumentRepository;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.question.application.QuestionApprovalChecker;
@@ -50,6 +52,7 @@ public class GuideTextPreparer {
     private final ClauseRepository clauses;
     private final QuestionApprovalChecker approvals;
     private final QuestionEvidenceRepository evidences;
+    private final ExperimentDocumentRepository experimentDocuments;
     private final ObjectProvider<DocumentStorage> storages;
     private final TransactionTemplate transaction;
     private final int budget;
@@ -60,6 +63,7 @@ public class GuideTextPreparer {
             ClauseRepository clauses,
             QuestionApprovalChecker approvals,
             QuestionEvidenceRepository evidences,
+            ExperimentDocumentRepository experimentDocuments,
             ObjectProvider<DocumentStorage> storages,
             PlatformTransactionManager transactionManager,
             @Value("${sona.experiment.guide-chars:15000}") int budget) {
@@ -68,18 +72,24 @@ public class GuideTextPreparer {
         this.clauses = clauses;
         this.approvals = approvals;
         this.evidences = evidences;
+        this.experimentDocuments = experimentDocuments;
         this.storages = storages;
         this.transaction = new TransactionTemplate(transactionManager);
         this.budget = budget;
     }
 
     public void prepare(Long memberId, Long reviewId) {
+        prepare(memberId, reviewId, null);
+    }
+
+    /** @param parentExperimentId 재실험 기준 실험. 있으면 그 실험의 설명서가 읽은 글을 따라 읽는다 (이슈 #213) */
+    public void prepare(Long memberId, Long reviewId, Long parentExperimentId) {
         DocumentStorage storage = storages.getIfAvailable();
         if (storage == null) {
             // 저장소가 없으면 글을 만들 수 없다. 실험 시작 검사를 모두 통과한 뒤 ExperimentService 가 거절한다 (이슈 #82)
             return;
         }
-        Plan plan = transaction.execute(status -> plan(memberId, reviewId));
+        Plan plan = transaction.execute(status -> plan(memberId, reviewId, parentExperimentId));
         if (plan == null) {
             return;
         }
@@ -110,7 +120,7 @@ public class GuideTextPreparer {
                 chosen.stream().mapToInt(part -> part.content().length()).sum());
     }
 
-    private Plan plan(Long memberId, Long reviewId) {
+    private Plan plan(Long memberId, Long reviewId, Long parentExperimentId) {
         reviewFinder.getOwned(memberId, reviewId);
         Document guide = documents
                 .findTopByReviewIdAndDocumentTypeOrderByVersionDesc(reviewId, DocumentType.PRODUCT_GUIDE)
@@ -121,8 +131,19 @@ public class GuideTextPreparer {
         }
         // 승인이 끝나야 근거 쪽이 정해진다. 덜 끝났으면 여기서 실험 시작과 같은 오류를 낸다
         List<Question> approved = approvals.requireApproved(reviewId);
+        // 기준 실험이 있으면 그 실험의 설명서, 없으면 바로 앞 버전 설명서가 읽은 글을 따라 읽는다.
+        // V2 결과가 잘못 나와 V1 에서 다시 재실험하면 V1 이 읽은 글을 따라가야 한다 (이슈 #213)
+        Long parentGuideId = parentExperimentId == null
+                ? null
+                : experimentDocuments.findByExperimentId(parentExperimentId).stream()
+                        .map(ExperimentDocument::getDocument)
+                        .filter(d -> d.getDocumentType() == DocumentType.PRODUCT_GUIDE)
+                        .map(Document::getId)
+                        .findFirst()
+                        .orElse(null);
         List<Clause> previous = documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(reviewId).stream()
                 .filter(d -> d.getDocumentType() == DocumentType.PRODUCT_GUIDE && d.getVersion() < guide.getVersion())
+                .filter(d -> parentGuideId == null || d.getId().equals(parentGuideId))
                 .sorted(Comparator.comparing(Document::getVersion).reversed())
                 .map(d -> clauses.findByDocumentIdOrderBySequenceAsc(d.getId()))
                 .filter(list -> !list.isEmpty())

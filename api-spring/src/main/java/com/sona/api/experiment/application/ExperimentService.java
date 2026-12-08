@@ -93,15 +93,17 @@ public class ExperimentService {
                 throw new BusinessException(ErrorCode.INITIAL_EXPERIMENT_EXISTS);
             }
         } else {
-            // 재실험: 바로 이전(가장 최근 완료) 실험을 기준으로, 새 버전 설명서가 있어야 한다
-            parent = experimentRepository
-                    .findTopByReviewIdAndStatusOrderByRoundNumberDesc(reviewId, ExperimentStatus.COMPLETED)
-                    .filter(e -> e.getId().equals(request.parentExperimentId()))
-                    .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_PARENT_EXPERIMENT));
+            // 재실험: 고른 완료 실험을 기준으로, 그 실험보다 새 버전 설명서가 있어야 한다
+            parent = rerunParent(reviewId, request.parentExperimentId());
             if (guide.getVersion() <= guideVersion(parent.getId())) {
                 throw new BusinessException(ErrorCode.NEW_DOCUMENT_REQUIRED);
             }
-            round = parent.getRoundNumber() + 1;
+            // 회차는 고른 기준과 상관없이 가장 최근 완료 회차 다음이다
+            round = experimentRepository
+                            .findTopByReviewIdAndStatusOrderByRoundNumberDesc(reviewId, ExperimentStatus.COMPLETED)
+                            .orElseThrow()
+                            .getRoundNumber()
+                    + 1;
         }
         // 페르소나가 읽을 설명서 글이 없고 만들 저장소(S3)도 없으면, 빈 글로 실험하지 않게 거절한다 (이슈 #82).
         // 저장소가 있으면 GuideTextPreparer 가 이미 글을 만들었거나 오류를 냈다
@@ -255,6 +257,17 @@ public class ExperimentService {
                 .findById(experimentId)
                 .filter(e -> e.getReview().getMember().getId().equals(memberId))
                 .orElseThrow(() -> new BusinessException(ErrorCode.NOT_FOUND));
+    }
+
+    /**
+     * 재실험 기준 실험: 같은 검수의 완료된 실험이면 어느 회차든 된다 (이슈 #213).
+     * V2 결과가 잘못 나왔을 때 V1 리포트에서 다시 고친 문서로 V1 과 비교할 수 있어야 한다.
+     */
+    public Experiment rerunParent(Long reviewId, Long parentExperimentId) {
+        return experimentRepository
+                .findById(parentExperimentId)
+                .filter(e -> e.getReview().getId().equals(reviewId) && e.getStatus() == ExperimentStatus.COMPLETED)
+                .orElseThrow(() -> new BusinessException(ErrorCode.INVALID_PARENT_EXPERIMENT));
     }
 
     private Long guideVersion(Long experimentId) {

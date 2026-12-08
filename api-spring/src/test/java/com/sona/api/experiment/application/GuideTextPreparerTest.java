@@ -14,6 +14,8 @@ import com.sona.api.document.domain.ClauseRepository;
 import com.sona.api.document.domain.Document;
 import com.sona.api.document.domain.DocumentRepository;
 import com.sona.api.document.domain.DocumentType;
+import com.sona.api.experiment.domain.ExperimentDocument;
+import com.sona.api.experiment.domain.ExperimentDocumentRepository;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
 import com.sona.api.question.application.QuestionApprovalChecker;
@@ -42,13 +44,22 @@ class GuideTextPreparerTest {
     private final ClauseRepository clauses = mock(ClauseRepository.class);
     private final QuestionApprovalChecker approvals = mock(QuestionApprovalChecker.class);
     private final QuestionEvidenceRepository evidences = mock(QuestionEvidenceRepository.class);
+    private final ExperimentDocumentRepository experimentDocuments = mock(ExperimentDocumentRepository.class);
     private final DocumentStorage storage = mock(DocumentStorage.class);
 
     @SuppressWarnings("unchecked")
     private final ObjectProvider<DocumentStorage> storages = mock(ObjectProvider.class);
 
     private final GuideTextPreparer preparer = new GuideTextPreparer(
-            reviews, documents, clauses, approvals, evidences, storages, mock(PlatformTransactionManager.class), 1000);
+            reviews,
+            documents,
+            clauses,
+            approvals,
+            evidences,
+            experimentDocuments,
+            storages,
+            mock(PlatformTransactionManager.class),
+            1000);
 
     @Test
     void rerunUsesSamePageAsPreviousGuide() throws IOException {
@@ -70,6 +81,39 @@ class GuideTextPreparerTest {
         assertThat(clause.getValue().getStartPage()).isEqualTo(2);
         assertThat(clause.getValue().getSequence()).isEqualTo(1);
         verify(reviews).lockOwned(7L, 3L);
+    }
+
+    /** V2 결과가 잘못 나와 V1 을 기준으로 다시 재실험하면 V2 가 아니라 V1 이 읽은 글을 따라 읽는다 (이슈 #213) */
+    @Test
+    void rerunFromOlderExperimentFollowsThatExperimentsGuide() throws IOException {
+        var v1 = guide(4L, 1L);
+        var v2 = guide(5L, 2L);
+        var v3 = guide(6L, 3L);
+        when(documents.findByReviewIdOrderByDocumentTypeAscVersionAsc(3L)).thenReturn(List.of(v1, v2, v3));
+        when(clauses.findByDocumentIdOrderBySequenceAsc(4L))
+                .thenReturn(List.of(Clause.builder()
+                        .document(v1)
+                        .startPage(1)
+                        .content("Introduction")
+                        .build()));
+        when(clauses.findByDocumentIdOrderBySequenceAsc(5L))
+                .thenReturn(List.of(Clause.builder()
+                        .document(v2)
+                        .startPage(2)
+                        .content("Coverage begins after 90 days.")
+                        .build()));
+        var link = mock(ExperimentDocument.class);
+        when(link.getDocument()).thenReturn(v1);
+        when(experimentDocuments.findByExperimentId(92L)).thenReturn(List.of(link));
+        when(storage.get("guide.pdf")).thenReturn(Optional.of(pdf("Introduction", "Coverage begins after 90 days.")));
+        when(documents.getReferenceById(6L)).thenReturn(v3);
+
+        preparer.prepare(7L, 3L, 92L);
+
+        var clause = ArgumentCaptor.forClass(Clause.class);
+        verify(clauses).save(clause.capture());
+        assertThat(clause.getValue().getStartPage()).isEqualTo(1);
+        assertThat(clause.getValue().getContent()).contains("Introduction");
     }
 
     @Test
