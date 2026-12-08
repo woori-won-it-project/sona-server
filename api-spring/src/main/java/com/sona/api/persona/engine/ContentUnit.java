@@ -26,6 +26,9 @@ public record ContentUnit(
         boolean anchorAtLineStart,
         boolean anchorAtLineEnd) {
 
+    /** 반복 문구의 급부명("■" 줄)을 몇 줄 위까지 찾을지 */
+    static final int HEADING_LOOKBACK = 8;
+
     /** 이보다 긴 문구(공백 제외)는 겹침으로 찾는다 */
     static final int LONG_PHRASE = 30;
     /** 겹침으로 볼 최소 글자 수 (공백 제외) */
@@ -56,9 +59,18 @@ public record ContentUnit(
      * 문구가 줄 처음에서 시작하거나 줄 끝에서 끝나면 그쪽으로는 문장을 더 잇지 않는다 (표 옆 칸이 붙지 않게).
      */
     public static ContentUnit of(String key, List<String> phrases, List<String> sentences) {
+        return of(key, phrases, sentences, null);
+    }
+
+    /**
+     * {@link #of(String, List, List)} 와 같되, 문구가 설명서 여러 곳에 똑같이 나오면 {@code hint}(문항 질문)로 자리를 고른다 (이슈 #218).
+     * 표에서 "특약 보험가입금액의 20% (다만, …10%를지급함)" 처럼 같은 칸 글이 여러 급부에 반복되면 처음 것만 잡아 엉뚱한 급부를 근거로 삼았다.
+     * 각 자리 바로 위의 "■" 줄(급부명)이 질문과 가장 많이 겹치는 자리를 고르고, 같으면 앞 자리. hint 가 없으면 처음 자리
+     */
+    public static ContentUnit of(String key, List<String> phrases, List<String> sentences, String hint) {
         List<String> given =
                 phrases.stream().filter(p -> p != null && !p.isBlank()).toList();
-        var text = new GuideIndex(sentences);
+        var text = new GuideIndex(sentences, hint);
         if (given.size() > 1) {
             String joined = String.join(" ", given);
             var span = text.find(joined);
@@ -148,8 +160,10 @@ public record ContentUnit(
         private final StringBuilder whole = new StringBuilder();
         private final List<Integer> ends = new ArrayList<>();
         private final java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+        private final Set<String> hintPairs;
 
-        private GuideIndex(List<String> sentences) {
+        private GuideIndex(List<String> sentences, String hint) {
+            this.hintPairs = hint == null ? Set.of() : pairs(ContentUnit.compact(hint));
             for (String sentence : sentences) {
                 String c = ContentUnit.compact(sentence);
                 compact.add(c);
@@ -173,10 +187,45 @@ public record ContentUnit(
             if (at < 0) {
                 return null;
             }
+            if (!hintPairs.isEmpty()) {
+                int best = heading(lineAt(at));
+                for (int next = whole.indexOf(target, at + 1); next >= 0; next = whole.indexOf(target, next + 1)) {
+                    int score = heading(lineAt(next));
+                    if (score > best) {
+                        best = score;
+                        at = next;
+                    }
+                }
+            }
             int first = lineAt(at);
             int last = lineAt(at + target.length() - 1);
             int firstStart = ends.get(first) - compact.get(first).length();
             return new int[] {first, last, at == firstStart ? 1 : 0, at + target.length() == ends.get(last) ? 1 : 0};
+        }
+
+        /** 이 줄 바로 위(또는 이 줄)의 "■" 줄이 질문과 겹치는 글자 2개 묶음 수. 다른 "■" 줄을 만나기 전까지만 본다 */
+        private int heading(int line) {
+            for (int i = line; i >= 0 && line - i <= HEADING_LOOKBACK; i--) {
+                String c = compact.get(i);
+                if (c.startsWith("■")) {
+                    int score = 0;
+                    for (String pair : pairs(c)) {
+                        if (hintPairs.contains(pair)) {
+                            score++;
+                        }
+                    }
+                    return score;
+                }
+            }
+            return 0;
+        }
+
+        private static Set<String> pairs(String text) {
+            var out = new HashSet<String>();
+            for (int i = 0; i + 2 <= text.length(); i++) {
+                out.add(text.substring(i, i + 2));
+            }
+            return out;
         }
 
         private int lineAt(int offset) {

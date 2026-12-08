@@ -457,7 +457,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         }
         String text = q.evidence().text();
         List<String> sentences = ctx.sentences();
-        ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences);
+        ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences, q.questionText());
         int first = unit.anchor();
         for (int i = 0; first < 0 && i < sentences.size(); i++) {
             if (unit.appearsIn(sentences.get(i))) {

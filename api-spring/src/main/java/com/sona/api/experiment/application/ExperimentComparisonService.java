@@ -171,7 +171,8 @@ public class ExperimentComparisonService {
     private static ReportCalculator.EvidenceSpan originalSpan(
             List<String> lines, RevisionSuggestion revision, Question question, String correctAnswer) {
         if (revision != null && revision.getOriginalText() != null) {
-            var span = ReportCalculator.evidenceSpan(lines, List.of(revision.getOriginalText()), correctAnswer);
+            var span = ReportCalculator.evidenceSpan(
+                    lines, List.of(revision.getOriginalText()), correctAnswer, question.getQuestionText());
             if (span != null) {
                 return span;
             }
@@ -180,7 +181,7 @@ public class ExperimentComparisonService {
             return null;
         }
         return ReportCalculator.evidenceSpan(
-                lines, question.getKeyPhrases().lines().toList(), correctAnswer);
+                lines, question.getKeyPhrases().lines().toList(), correctAnswer, question.getQuestionText());
     }
 
     /** 근거 바로 앞뒤에 새로 들어온 줄을 각각 몇 줄까지 근거에 붙일지 (예: 표 아래 주), 경고 줄) */
