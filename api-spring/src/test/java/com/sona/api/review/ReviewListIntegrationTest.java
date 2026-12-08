@@ -65,6 +65,9 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
         insertDocument(secondTied, "PRODUCT_GUIDE", 1, "older.pdf");
         insertDocument(secondTied, "TERMS", 3, "terms.pdf");
         insertDocument(firstTied, "TERMS", 1, "terms-only.pdf");
+        insertExperiment(secondTied, 1, "COMPLETED");
+        insertExperiment(secondTied, 2, "COMPLETED");
+        insertExperiment(secondTied, 3, "FAILED");
 
         mockMvc.perform(authenticatedList())
                 .andExpect(status().isOk())
@@ -72,6 +75,8 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
                 .andExpect(jsonPath("$.data[0].reviewId").value(secondTied))
                 .andExpect(jsonPath("$.data[0].filename").value("older.pdf"))
                 .andExpect(jsonPath("$.data[0].latestVersion").value(2))
+                // 홈의 V 번호는 리포트와 같은 실험 회차: 실패한 3회차는 세지 않는다
+                .andExpect(jsonPath("$.data[0].latestRound").value(2))
                 .andExpect(jsonPath("$.data[0].documentType").value("PRODUCT_GUIDE"))
                 .andExpect(jsonPath("$.data[0].status").value("IN_PROGRESS"))
                 .andExpect(jsonPath("$.data[0].currentStep").value("DOC_UPLOAD"))
@@ -81,6 +86,7 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
                 .andExpect(jsonPath("$.data[1].reviewId").value(firstTied))
                 .andExpect(jsonPath("$.data[1].filename").value(nullValue()))
                 .andExpect(jsonPath("$.data[1].latestVersion").value(nullValue()))
+                .andExpect(jsonPath("$.data[1].latestRound").value(nullValue()))
                 .andExpect(jsonPath("$.data[1].documentType").value("PRODUCT_GUIDE"))
                 .andExpect(jsonPath("$.data[2].reviewId").value(older));
     }
@@ -177,6 +183,14 @@ class ReviewListIntegrationTest extends AuthenticatedMockMvcTest {
                 version,
                 filename,
                 "test/" + filename);
+    }
+
+    private void insertExperiment(Long reviewId, int round, String experimentStatus) {
+        jdbc.update(
+                "insert into experiments (review_id, round_number, status) values (?, ?, ?)",
+                reviewId,
+                round,
+                experimentStatus);
     }
 
     /** 응답 시각은 JVM 시간대 오프셋을 붙여 보낸다 (이슈 #136) */
