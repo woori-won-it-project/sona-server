@@ -14,11 +14,15 @@ import java.util.regex.Pattern;
  *   <li>원문에 없던 숫자가 없다 - 사실을 더하지 않음 (규칙 1)
  *   <li>원문에 있던 핵심 문구가 글자 그대로 남아 있다 (규칙 6)
  *   <li>경고 줄은 허용된 문항에만, 한 줄만 (규칙 8, 9)
+ *   <li>원문과 글자가 똑같거나, 원문을 두 번 넣지 않는다
  * </ul>
  */
 public final class RevisionChecker {
 
     static final String WARNING = "⚠️";
+
+    /** 원문이 이보다 짧으면(공백 빼고) 두 번 나와도 따지지 않는다. "50%" 같은 짧은 원문은 다시 쓰는 게 자연스럽다 */
+    static final int MIN_REPEAT = 15;
 
     /** 숫자 + 단위. 파일럿의 NUM 과 같다 */
     private static final Pattern NUMBER = Pattern.compile("\\d[\\d,.]*\\s?(?:%|일|년|세|회|개월|만원|원|차년도|배)");
@@ -32,6 +36,14 @@ public final class RevisionChecker {
         if (revised == null || revised.isBlank()) {
             out.add("수정안이 비어 있습니다");
             return out;
+        }
+        String sameOriginal = compact(original);
+        String sameRevised = compact(revised);
+        if (sameRevised.equals(sameOriginal)) {
+            // 원문과 글자가 같으면 담당자에게 보여 줄 것이 없고, 전후 비교에도 잡히지 않는다
+            out.add("수정안이 원문과 똑같습니다. 소비자가 헷갈린 점을 풀어 고쳐 쓰세요");
+        } else if (sameOriginal.length() >= MIN_REPEAT && count(sameRevised, sameOriginal) > 1) {
+            out.add("원문을 두 번 넣었습니다. 원문은 한 번만 두고 덧붙일 말만 쓰세요");
         }
         Map<String, Integer> before = numbers(original);
         Map<String, Integer> after = numbers(revised);
