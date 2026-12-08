@@ -15,6 +15,9 @@ public class DocumentUploadValidator {
     private static final String PRODUCT_GUIDE = "productGuide";
     private static final String REVISED_FILE = "files";
     private static final String REVISED_TYPE = "documentType";
+    /** 재실험 기준 실험 (이슈 #215). 문서를 저장하기 전에 재실험할 수 있는지 먼저 본다 */
+    private static final String REVISED_PARENT = "parentExperimentId";
+
     public static final int MAX_FILE_SIZE = 50 * 1024 * 1024;
 
     public ValidatedParts validate(Collection<Part> parts) {
@@ -47,7 +50,7 @@ public class DocumentUploadValidator {
         Part file = null;
         for (Part part : parts) {
             String name = part.getName();
-            if (REVISED_TYPE.equals(name) && part.getSubmittedFileName() == null) {
+            if ((REVISED_TYPE.equals(name) || REVISED_PARENT.equals(name)) && part.getSubmittedFileName() == null) {
                 continue;
             }
             if (!REVISED_FILE.equals(name) || part.getSubmittedFileName() == null || file != null) {

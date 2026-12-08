@@ -59,11 +59,23 @@ public class RevisedDocumentService {
     }
 
     public RevisedDocument register(Long memberId, Long reviewId, PdfUpload pdf, byte[] bytes) {
+        return register(memberId, reviewId, null, pdf, bytes);
+    }
+
+    /**
+     * @param parentExperimentId 이 수정본으로 시작할 재실험의 기준 실험. 주면 문서를 저장하기 전에 기준이 될 수 있는지 먼저 본다.
+     *     재실험 시작이 거절될 문서를 새 버전으로 남기지 않으려는 것이다 (이슈 #215)
+     */
+    public RevisedDocument register(
+            Long memberId, Long reviewId, Long parentExperimentId, PdfUpload pdf, byte[] bytes) {
         DocumentStorage storage = storages.getIfAvailable();
         if (storage == null) {
             throw new BusinessException(ErrorCode.STORAGE_UNAVAILABLE);
         }
-        long current = transaction.execute(status -> checkAndCurrentVersion(memberId, reviewId));
+        long current = transaction.execute(status -> {
+            checkParent(reviewId, parentExperimentId);
+            return checkAndCurrentVersion(memberId, reviewId);
+        });
         // 글자를 뽑을 수 없는 PDF 는 올리기 전에 거른다 (재실험에서 실패하지 않게)
         GuidePdfText.pages(bytes);
         // 수정본이 기존 약관과 같은 상품인지 확인한다 (이슈 #126)
@@ -90,6 +102,20 @@ public class RevisedDocumentService {
                 .map(Document::getS3Path)
                 .orElseThrow(() -> new IOException("검수에 약관이 없습니다"));
         return storage.get(key).orElseThrow(() -> new IOException("저장소에 약관이 없습니다"));
+    }
+
+    /** 재실험 기준은 이 검수의 완료 실험이어야 한다 ({@code ExperimentService.rerunParent} 와 같은 조건) */
+    private void checkParent(Long reviewId, Long parentExperimentId) {
+        if (parentExperimentId == null) {
+            return;
+        }
+        boolean valid = experiments
+                .findById(parentExperimentId)
+                .filter(e -> e.getReview().getId().equals(reviewId) && e.getStatus() == ExperimentStatus.COMPLETED)
+                .isPresent();
+        if (!valid) {
+            throw new BusinessException(ErrorCode.INVALID_PARENT_EXPERIMENT);
+        }
     }
 
     private long checkAndCurrentVersion(Long memberId, Long reviewId) {
