@@ -25,6 +25,7 @@ public interface RevisionAi {
      * @param keyPhrases 글자 그대로 남겨야 할 핵심 문구
      * @param warningAllowed '⚠️ 꼭 확인하세요:' 경고 줄을 써도 되나 (규칙 9)
      * @param tableCell 근거가 표 안의 칸인가. 그러면 문장으로 바꾸지 않고 칸 안 표현만 다듬고, 알릴 내용은 표 아래 '주)' 한 줄로
+     * @param benefit 근거가 속한 급부 이름 (표의 "■ 급부명" 줄). 모르면 빈 글 (이슈 #229)
      */
     record RevisionInput(
             String questionText,
@@ -38,7 +39,8 @@ public interface RevisionAi {
             String misreads,
             List<String> keyPhrases,
             boolean warningAllowed,
-            boolean tableCell) {}
+            boolean tableCell,
+            String benefit) {}
 
     /**
      * AI 가 낸 수정안

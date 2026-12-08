@@ -278,6 +278,9 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
             throw new BusinessException(ErrorCode.REVISION_SOURCE_UNAVAILABLE);
         }
         boolean warningAllowed = ctx.warningQuestionIds().contains(questionId);
+        String benefit = q.evidence() == null
+                ? benefit(List.of(), -1, source.text())
+                : benefit(ctx.sentences(), anchor(ctx, q, keyPhrases), source.text());
         RevisionInput input = new RevisionInput(
                 q.questionText(),
                 q.correctAnswer(),
@@ -290,7 +293,8 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 misreads(q),
                 keyPhrases,
                 warningAllowed,
-                tableCell(source.text(), source.before(), source.after()));
+                tableCell(source.text(), source.before(), source.after()),
+                benefit);
 
         Draft draft = draft(input, experimentId, questionId);
         String notes = draft.changes() == null ? null : String.join("\n", draft.changes());
@@ -347,7 +351,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
             if (input.tableCell()) {
                 // 표 칸: 표는 그대로 두고 AI 가 쓴 주) 줄만 원래 표 글 아래에 붙인다 (이슈 #209)
                 List<String> notes = tableNotes(draft.revised());
-                found.addAll(tableNoteProblems(input.original(), notes));
+                found.addAll(tableNoteProblems(input.original(), notes, input.benefit(), input.keyPhrases()));
                 draft = new Draft(
                         input.original().strip() + "\n" + String.join("\n", notes),
                         draft.changeType(),
@@ -458,14 +462,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         }
         String text = q.evidence().text();
         List<String> sentences = ctx.sentences();
-        ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences, q.questionText());
-        int first = unit.anchor();
-        for (int i = 0; first < 0 && i < sentences.size(); i++) {
-            if (unit.appearsIn(sentences.get(i))) {
-                first = i;
-                break;
-            }
-        }
+        int first = anchor(ctx, q, keyPhrases);
         String before = "";
         String after = "";
         Integer page = null;
@@ -494,6 +491,71 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 q.evidence().readCount(),
                 before,
                 after);
+    }
+
+    /** 근거가 시작하는 문장 번호. 못 찾으면 -1 */
+    private static int anchor(Context ctx, QuestionReport q, List<String> keyPhrases) {
+        List<String> sentences = ctx.sentences();
+        ContentUnit unit = ContentUnit.of("evidence", keyPhrases, sentences, q.questionText());
+        int first = unit.anchor();
+        for (int i = 0; first < 0 && i < sentences.size(); i++) {
+            if (unit.appearsIn(sentences.get(i))) {
+                first = i;
+                break;
+            }
+        }
+        return first;
+    }
+
+    /** 급부명("■" 줄)을 근거 위로 몇 문장까지 찾을지. 표 한 줄은 급부명·지급사유·지급금액 몇 문장이다 */
+    static final int BENEFIT_LOOKBACK = 8;
+
+    /** "■ 급부명: 암수술비 지급사유: …" 에서 다음 열 제목("지급사유:") 앞까지 */
+    private static final java.util.regex.Pattern NEXT_LABEL =
+            java.util.regex.Pattern.compile("\\s+[^\\s:]{1,15}:(\\s|$)");
+
+    /**
+     * 근거가 속한 급부 이름 (이슈 #229). 한 쪽 표에 같은 조건(1년 미만 등)을 가진 급부가 여러 줄이라, 주)에 급부명이 없으면 어느 줄 이야기인지 알 수
+     * 없었다. 근거 글 안이나 바로 위 "■" 줄에서 찾고, 없으면 빈 글
+     */
+    static String benefit(List<String> sentences, int first, String evidence) {
+        String own = benefitName(evidence);
+        if (!own.isEmpty()) {
+            return own;
+        }
+        for (int i = first - 1; i >= 0 && first - i <= BENEFIT_LOOKBACK; i--) {
+            String line = sentences.get(i).strip();
+            if (line.startsWith("■")) {
+                return benefitName(line);
+            }
+        }
+        return "";
+    }
+
+    private static String benefitName(String text) {
+        if (text == null) {
+            return "";
+        }
+        String t = text.strip();
+        int label = t.indexOf("급부명");
+        if (label >= 0) {
+            int colon = t.indexOf(':', label);
+            if (colon < 0) {
+                return "";
+            }
+            t = t.substring(colon + 1);
+        } else if (t.startsWith("■")) {
+            t = t.substring(1);
+        } else {
+            return "";
+        }
+        t = t.strip();
+        var next = NEXT_LABEL.matcher(t);
+        if (next.find()) {
+            t = t.substring(0, next.start());
+        }
+        t = t.strip();
+        return t.length() > 40 ? "" : t;
     }
 
     /**
@@ -582,8 +644,19 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 .toList();
     }
 
-    /** 표 아래 주) 검사: 있어야 하고, 읽기용 표시를 쓰지 않고, 표 내용을 그대로 되풀이하지 않는다 */
+    /** 주)가 표 칸 글을 이만큼(공백 제외) 이어서 옮기면 다시 쓰게 한다 (이슈 #229) */
+    static final int COPIED_RUN = 20;
+
     static List<String> tableNoteProblems(String original, List<String> notes) {
+        return tableNoteProblems(original, notes, "", List.of());
+    }
+
+    /**
+     * 표 아래 주) 검사: 있어야 하고, 읽기용 표시를 쓰지 않고, 표 내용을 그대로 되풀이하지 않는다. 급부명을 알면 주)에 그 이름이 있어야 하고, 표 칸 글을
+     * 길게 옮겨 붙이지 않는다 (그대로 둘 문구는 빼고 본다, 이슈 #229)
+     */
+    static List<String> tableNoteProblems(
+            String original, List<String> notes, String benefit, List<String> keyPhrases) {
         List<String> out = new ArrayList<>();
         if (notes.isEmpty()) {
             out.add("표 아래에 붙일 '주)' 줄이 없습니다. 표 칸은 고치지 말고 '주)' 로 시작하는 줄만 쓰세요");
@@ -596,9 +669,34 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 out.add("주)에 표 읽기용 화살표(→)를 썼습니다. 문장으로 쓰세요");
             } else if (table.contains(body)) {
                 out.add("주)가 표 내용을 그대로 되풀이합니다. 소비자가 헷갈린 점을 풀어 쓰세요");
+            } else if (copiesTable(table, body, keyPhrases)) {
+                out.add("주)가 표 칸 글을 그대로 옮겨 붙였습니다. 소비자에게 말하듯 다시 쓰세요");
             }
         }
+        String name = benefit == null ? "" : benefit.replaceAll("\\s+", "");
+        if (!name.isEmpty()
+                && notes.stream().noneMatch(note -> note.replaceAll("\\s+", "").contains(name))) {
+            out.add("주)에 급부명이 없습니다. '주) " + benefit.strip() + ": …' 처럼 급부명을 먼저 쓰세요");
+        }
         return out;
+    }
+
+    private static boolean copiesTable(String table, String body, List<String> keyPhrases) {
+        String rest = body;
+        for (String phrase : keyPhrases == null ? List.<String>of() : keyPhrases) {
+            String p = phrase.replaceAll("\\s+", "");
+            if (!p.isEmpty()) {
+                rest = rest.replace(p, "|");
+            }
+        }
+        for (String piece : rest.split("\\|")) {
+            for (int i = 0; i + COPIED_RUN <= piece.length(); i++) {
+                if (table.contains(piece.substring(i, i + COPIED_RUN))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public static Integer pageOf(List<Clause> clauses, List<String> sentences, int index, String evidence) {

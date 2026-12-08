@@ -9,7 +9,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
-/** resources/prompts/{name}_v1.md 를 읽어 {{key}} 자리에 값을 넣는다. */
+/** resources/prompts/{name}_{version}.md 를 읽어 {{key}} 자리에 값을 넣는다. 버전을 주지 않으면 v1 */
 @Component
 public class PromptTemplates {
 
@@ -17,15 +17,20 @@ public class PromptTemplates {
     private final Map<String, String> cache = new ConcurrentHashMap<>();
 
     public String render(String name, Map<String, String> values) {
-        String text = cache.computeIfAbsent(name, this::load);
+        return render(name, VERSION, values);
+    }
+
+    /** 프롬프트를 바꿀 때 새 버전 파일을 만들고 설정으로 고른다 (AGENTS.md). 예: render("revision_suggest", "v2", …) */
+    public String render(String name, String version, Map<String, String> values) {
+        String text = cache.computeIfAbsent(name + "_" + version, this::load);
         for (Map.Entry<String, String> e : values.entrySet()) {
             text = text.replace("{{" + e.getKey() + "}}", e.getValue() == null ? "" : e.getValue());
         }
         return text;
     }
 
-    private String load(String name) {
-        String path = "prompts/" + name + "_" + VERSION + ".md";
+    private String load(String versionedName) {
+        String path = "prompts/" + versionedName + ".md";
         try (InputStream in = new ClassPathResource(path).getInputStream()) {
             return new String(in.readAllBytes(), StandardCharsets.UTF_8);
         } catch (IOException e) {

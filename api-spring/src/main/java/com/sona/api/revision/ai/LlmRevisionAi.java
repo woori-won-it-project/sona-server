@@ -4,13 +4,15 @@ import com.sona.api.global.llm.LlmClient;
 import com.sona.api.global.llm.PromptTemplates;
 import java.util.List;
 import java.util.Map;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
-/** OpenAI GPT 로 수정 제안을 만든다. 프롬프트는 resources/prompts/revision_suggest_v1.md */
+/**
+ * OpenAI GPT 로 수정 제안을 만든다. 프롬프트는 resources/prompts/revision_suggest_{버전}.md, 버전은 sona.revision.prompt-version (기본
+ * v2: 표 주)에 급부명·금액 기준을 넣게 한 판, 이슈 #229)
+ */
 @Component
-@RequiredArgsConstructor
 @ConditionalOnProperty(name = "sona.llm.provider", havingValue = "openai")
 public class LlmRevisionAi implements RevisionAi {
 
@@ -32,11 +34,20 @@ public class LlmRevisionAi implements RevisionAi {
 
     private final LlmClient llm;
     private final PromptTemplates prompts;
+    private final String promptVersion;
+
+    public LlmRevisionAi(
+            LlmClient llm, PromptTemplates prompts, @Value("${sona.revision.prompt-version:v2}") String promptVersion) {
+        this.llm = llm;
+        this.prompts = prompts;
+        this.promptVersion = promptVersion;
+    }
 
     @Override
     public Draft suggest(RevisionInput in, List<String> problems) {
         String prompt = prompts.render(
                 "revision_suggest",
+                promptVersion,
                 Map.ofEntries(
                         Map.entry("question", in.questionText()),
                         Map.entry("answer", in.correctAnswer() == null ? "" : in.correctAnswer()),
@@ -49,6 +60,8 @@ public class LlmRevisionAi implements RevisionAi {
                                         ? "이 문항은 경고 줄을 한 줄 써도 됩니다."
                                         : "이 문항에는 경고 줄('⚠️')을 쓰지 마세요. 문서 전체에서 경고 줄은 가장 많이 틀린 1곳에만 씁니다."),
                         Map.entry("table", in.tableCell() ? TABLE_CELL : SENTENCE),
+                        Map.entry(
+                                "benefit", in.benefit() == null || in.benefit().isBlank() ? "(찾지 못함)" : in.benefit()),
                         Map.entry("before", in.before()),
                         Map.entry("original", in.original()),
                         Map.entry("after", in.after()),
