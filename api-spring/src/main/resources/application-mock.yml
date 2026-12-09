@@ -27,3 +27,5 @@ sona:
   auth:
     # 토큰 없이 요청하면 1번 회원으로 본다 (Swagger 에서 바로 시험하기 위한 mock 전용 설정)
     default-member-id: 1
+  shutdown:
+    readiness-delay: 0s   # mock 은 ALB 가 없어 종료 때 기다리지 않는다 (이슈 #245)

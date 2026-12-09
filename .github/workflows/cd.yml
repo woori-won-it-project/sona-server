@@ -1,5 +1,6 @@
 # dev 에 머지되면 공용 서버(AWS)에 자동 배포한다.
-# 흐름: 이미지 빌드 → ECR push → SSM 으로 서버에서 infra/prod/deploy.sh 실행 → 결과 확인
+# 흐름: 이미지 빌드 → ECR push → SSM 으로 서버에서 infra/prod/deploy.sh(블루그린) 실행 → 결과 확인
+# 손으로 돌릴 때(Actions 탭) strategy=legacy 를 고르면 블루그린 이전 방식(deploy-legacy.sh, 한 컨테이너 교체)으로 배포한다 (이슈 #245)
 # 필요한 Repository variables (Settings → Secrets and variables → Actions → Variables):
 #   AWS_DEPLOY_ROLE_ARN : GitHub 가 빌려 쓸 IAM 역할 ARN (OIDC, 키 저장 없음)
 #   EC2_INSTANCE_ID     : 앱 서버 인스턴스 ID
@@ -13,6 +14,12 @@ on:
       - 'infra/prod/**'
       - '.github/workflows/cd.yml'
   workflow_dispatch:   # Actions 탭에서 손으로 다시 배포할 때
+    inputs:
+      strategy:
+        description: "배포 방식 (bluegreen = api-blue/api-green 교대, legacy = 되돌리기용 한 컨테이너 교체)"
+        type: choice
+        options: [bluegreen, legacy]
+        default: bluegreen
 
 # 배포는 한 번에 하나씩. 진행 중인 배포는 끊지 않고 다음 것이 기다린다.
 concurrency:
@@ -55,10 +62,13 @@ jobs:
       - name: 서버에 배포 (SSM)
         env:
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+          # push 로 돌 때는 inputs 가 비어 있어 bluegreen
+          DEPLOY_SCRIPT: ${{ inputs.strategy == 'legacy' && 'deploy-legacy.sh' || 'deploy.sh' }}
         run: |
+          echo "배포 스크립트: infra/prod/${DEPLOY_SCRIPT}"
           # 서버의 레포를 배포하는 커밋(GITHUB_SHA)으로 맞춘 뒤 그 커밋의 deploy.sh·compose 파일로 배포한다 (이미지 태그와 같은 커밋).
           # SHA 로 바로 받지 못하면(서버 git 이 SHA fetch 를 거절하는 경우) dev 를 받아 그 안의 SHA 로 맞춘다
-          CMD="export HOME=/root && cd /opt/sona && (git -c safe.directory=/opt/sona fetch -q origin ${GITHUB_SHA} || git -c safe.directory=/opt/sona fetch -q origin dev) && git -c safe.directory=/opt/sona reset -q --hard ${GITHUB_SHA} && bash infra/prod/deploy.sh ${GITHUB_SHA}"
+          CMD="export HOME=/root && cd /opt/sona && (git -c safe.directory=/opt/sona fetch -q origin ${GITHUB_SHA} || git -c safe.directory=/opt/sona fetch -q origin dev) && git -c safe.directory=/opt/sona reset -q --hard ${GITHUB_SHA} && bash infra/prod/${DEPLOY_SCRIPT} ${GITHUB_SHA}"
           CMD_ID=$(aws ssm send-command \
             --instance-ids "$INSTANCE_ID" \
             --document-name AWS-RunShellScript \
@@ -68,7 +78,8 @@ jobs:
             --query Command.CommandId --output text)
           echo "SSM command: $CMD_ID"
 
-          # 최대 20분 기다리며 결과 확인. 옛 컨테이너가 돌던 실험을 끝낼 때까지 최대 11분 기다리고(이슈 #188), 새 컨테이너 health 확인이 최대 3분
+          # 최대 20분 기다리며 결과 확인. 블루그린: 새 색 readiness 확인 최대 3분 + 옛 색이 돌던 실험을 끝낼 때까지 최대 11분(이슈 #188, #245).
+          # legacy: 옛 컨테이너 종료 최대 11분 + 새 컨테이너 health 확인 최대 3분
           for _ in $(seq 1 120); do
             sleep 10
             STATUS=$(aws ssm get-command-invocation --command-id "$CMD_ID" --instance-id "$INSTANCE_ID" \

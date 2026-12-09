@@ -10,11 +10,15 @@ logging {
 
 // ---------- 메트릭 ----------
 
-// 앱 메트릭. alloy 는 호스트 네트워크라 compose 이름(api-spring) 대신 호스트에 열린 8080 으로 수집한다
+// 앱 메트릭. alloy 는 호스트 네트워크라 compose 이름 대신 호스트에 열린 포트로 수집한다 (이슈 #245 블루그린)
+//   api-blue = 8080, api-green = 8081. 평소에는 한 색만 떠 있어 다른 색은 up=0 이다 (대시보드는 max(up) 로 본다)
+//   배포 때 잠시 두 색이 함께 뜨면 같은 메트릭이 color 만 달리 두 벌 나온다. 게이지를 sum 하면 두 배가 될 수 있다
+//   되돌리기(deploy-legacy.sh)의 api-spring 도 8080 이라 color="blue" 로 수집된다
 prometheus.scrape "app" {
-	targets = [{
-		__address__ = coalesce(sys.env("APP_METRICS_TARGET"), "localhost:8080"),
-	}]
+	targets = [
+		{__address__ = "localhost:8080", color = "blue"},
+		{__address__ = "localhost:8081", color = "green"},
+	]
 	job_name        = "sona-api"
 	metrics_path    = "/actuator/prometheus"
 	scrape_interval = "30s"
@@ -63,7 +67,8 @@ discovery.docker "containers" {
 	}
 }
 
-// 라벨은 container(컨테이너 이름), service(compose 서비스 이름) 두 개만 남긴다
+// 라벨은 container(컨테이너 이름), service(compose 서비스 이름), 앱이면 color 를 남긴다
+// 블루그린(이슈 #245): api-blue·api-green 은 service="api-spring" 으로 모아 대시보드·level 추출을 그대로 쓰고, 색은 color 라벨로
 discovery.relabel "containers" {
 	targets = discovery.docker.containers.targets
 
@@ -76,6 +81,20 @@ discovery.relabel "containers" {
 	rule {
 		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
 		target_label  = "service"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "api-(blue|green)"
+		target_label  = "color"
+		replacement   = "$1"
+	}
+
+	rule {
+		source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+		regex         = "api-(blue|green)"
+		target_label  = "service"
+		replacement   = "api-spring"
 	}
 }
 
