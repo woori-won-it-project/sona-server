@@ -89,9 +89,9 @@ sona:
     # 종료 때 돌던 실험이 끝나길 기다리는 상한 (이슈 #188). 넘으면 lease 를 놓고 복구가 다시 실행한다
     drain-timeout: 10m
   revision:
-    # 수정 제안 프롬프트 버전 (resources/prompts/revision_suggest_{버전}.md). v2 = 표 주)에 급부명·금액 기준을 넣게 한 판 (이슈 #229).
-    # 되돌릴 때는 SONA_REVISION_PROMPT_VERSION=v1
-    prompt-version: ${SONA_REVISION_PROMPT_VERSION:v2}
+    # 수정 제안 프롬프트 버전 (resources/prompts/revision_suggest_{버전}.md). v3 = 재실험이면 이전 회차 제안을 한 번 더 다듬게 한 판 (이슈 #236), v2 = 표 주)에 급부명·금액 기준 (이슈 #229).
+    # 되돌릴 때는 SONA_REVISION_PROMPT_VERSION=v2 (또는 v1)
+    prompt-version: ${SONA_REVISION_PROMPT_VERSION:v3}
   # 실험을 맡은 서버 표시 (experiments.run_owner, 로그). 없으면 컨테이너 hostname
   instance-id: ${SONA_INSTANCE_ID:${HOSTNAME:local}}
   embedding:

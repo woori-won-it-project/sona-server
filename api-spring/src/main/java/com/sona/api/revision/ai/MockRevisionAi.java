@@ -1,6 +1,7 @@
 package com.sona.api.revision.ai;
 
 import com.sona.api.global.llm.LlmMetrics;
+import com.sona.api.revision.application.RevisionChecker;
 import com.sona.api.revision.domain.ChangeType;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,11 @@ public class MockRevisionAi implements RevisionAi {
     @Override
     public Draft suggest(RevisionInput in, List<String> problems) {
         metrics.recordMock("revision_suggest");
+        if (in.previous() != null
+                && in.previous().text() != null
+                && !in.previous().text().isBlank()) {
+            return refine(in);
+        }
         if (in.tableCell()) {
             // 표 칸은 그대로 두고 표 아래 주) 줄만 낸다 (이슈 #209)
             return new Draft(
@@ -54,5 +60,41 @@ public class MockRevisionAi implements RevisionAi {
             changes.add("확인 안내 한 줄을 덧붙임 (모의 제안)");
         }
         return new Draft(text, type, "(모의 제안) 실제 AI 를 부르지 않고 정해진 방식으로 고쳤습니다.", changes);
+    }
+
+    /**
+     * 재실험에서 이전 회차 제안을 다시 다듬는 흉내 (이슈 #236). 이전 제안의 숫자는 남기고, 이전 제안과 달라 보이게 문장 순서를 바꾸고 안내 한 줄을
+     * 붙인다
+     */
+    private static Draft refine(RevisionInput in) {
+        String previous = in.previous().text().strip();
+        if (in.tableCell()) {
+            String name = in.benefit() == null || in.benefit().isBlank()
+                    ? "이 급부"
+                    : in.benefit().strip();
+            String facts = String.join(", ", RevisionChecker.numbers(previous).keySet());
+            return new Draft(
+                    "주) " + name + ": 지난 실험에서 남은 오해를 풀도록 조건을 다시 정리했습니다."
+                            + (facts.isEmpty() ? "" : " 기준이 되는 값 " + facts + "은 그대로입니다."),
+                    ChangeType.REWORD,
+                    "(모의 제안) 실제 AI 를 부르지 않고 이전 주)를 다시 정리했습니다.",
+                    List.of("이전 주)를 다시 정리함 (모의 제안)"));
+        }
+        List<String> lines =
+                previous.lines().map(String::strip).filter(l -> !l.isEmpty()).toList();
+        List<String> out = new ArrayList<>(lines.stream()
+                .filter(l -> l.startsWith(RevisionChecker.WARNING))
+                .toList());
+        List<String> body = new ArrayList<>(lines.stream()
+                .filter(l -> !l.startsWith(RevisionChecker.WARNING))
+                .toList());
+        java.util.Collections.reverse(body);
+        out.addAll(body);
+        out.add("지난 실험에서 남은 오해를 먼저 풀도록 문장 순서를 바꿔 다시 정리했습니다.");
+        return new Draft(
+                String.join("\n", out),
+                ChangeType.REWORD,
+                "(모의 제안) 실제 AI 를 부르지 않고 이전 제안의 순서를 바꿨습니다.",
+                List.of("이전 제안의 문장 순서를 바꾸고 안내 한 줄을 붙임 (모의 제안)"));
     }
 }

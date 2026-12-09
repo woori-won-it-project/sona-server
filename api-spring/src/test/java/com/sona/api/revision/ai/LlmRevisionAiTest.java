@@ -61,6 +61,37 @@ class LlmRevisionAiTest {
         assertThat(prompt("v2", input(""))).contains("[급부명]\n(찾지 못함)");
     }
 
+    /** 재실험이면 이전 회차 제안을 보여 주고 같은 표현을 반복하지 말라고 한다 (이슈 #236) */
+    @Test
+    void v3_프롬프트에_이전_회차_제안을_넣는다() {
+        var base = input("암중환자실치료비");
+        var rerun = new RevisionInput(
+                base.questionText(),
+                base.correctAnswer(),
+                base.original(),
+                base.before(),
+                "",
+                base.aside(),
+                base.readCount(),
+                base.personaCount(),
+                base.misreads(),
+                base.keyPhrases(),
+                base.warningAllowed(),
+                base.tableCell(),
+                base.benefit(),
+                new RevisionAi.Previous("주) 암중환자실치료비: 1년 안이면 25%를 받습니다.", true));
+
+        String text = prompt("v3", rerun);
+
+        assertThat(text)
+                .contains("[이전 회차 제안 - 이미 문서에 반영되어 이번 실험을 했습니다]\n주) 암중환자실치료비: 1년 안이면 25%를 받습니다.")
+                .contains("이전 '주)' 줄을 새 '주)' 줄로 바꿉니다")
+                .contains("같은 문장·같은 표현을 되풀이하지 않습니다")
+                .doesNotContain("{{");
+        // 첫 실험이면 이전 제안 부분이 없다
+        assertThat(prompt("v3", base)).doesNotContain("이전 회차 제안").doesNotContain("{{");
+    }
+
     @Test
     void v1_으로_되돌릴_수_있다() {
         String text = prompt("v1", input("암중환자실치료비"));

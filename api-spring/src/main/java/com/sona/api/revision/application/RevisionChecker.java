@@ -19,7 +19,7 @@ import java.util.regex.Pattern;
  */
 public final class RevisionChecker {
 
-    static final String WARNING = "⚠️";
+    public static final String WARNING = "⚠️";
 
     /** 원문이 이보다 짧으면(공백 빼고) 두 번 나와도 따지지 않는다. "50%" 같은 짧은 원문은 다시 쓰는 게 자연스럽다 */
     static final int MIN_REPEAT = 15;
@@ -74,8 +74,78 @@ public final class RevisionChecker {
         return out;
     }
 
+    /** 새 제안이 이전 회차 제안과 이만큼(글자 편집 거리 기준) 같으면 다시 만든다 (이슈 #236) */
+    static final double MAX_PREVIOUS_SIMILARITY = 0.85;
+
+    /**
+     * 이전 회차 제안과 비교한 문제 (이슈 #236). 재실험에서 다시 만든 제안이 이전 제안과 거의 같으면 담당자는 다듬은 점을 볼 수 없다.
+     *
+     * @param previous 이전 제안에서 이번에 바뀌어야 할 부분 (표 칸이면 주) 줄, 본문이면 고친 글)
+     * @param fresh 새 제안에서 같은 부분
+     * @param keepFacts 이전 제안이 이번 문서에 반영돼 있나. 그러면 이전 제안의 숫자가 새 제안에도 모두 있어야 한다. 표 칸은 표에 숫자가 그대로 남아
+     *     전체 글 검사로는 주)에서 숫자가 빠진 것을 알 수 없다
+     */
+    public static List<String> previousProblems(String previous, String fresh, boolean keepFacts) {
+        List<String> out = new ArrayList<>();
+        if (previous == null || previous.isBlank() || fresh == null || fresh.isBlank()) {
+            return out;
+        }
+        double same = similarity(previous, fresh);
+        if (same >= MAX_PREVIOUS_SIMILARITY) {
+            out.add("이전 회차 제안과 거의 같습니다 (" + Math.round(same * 100) + "% 같음). 사실은 그대로 두고, 문장 순서·말투·예로 드는 상황을 바꿔 다시 쓰세요");
+        }
+        if (keepFacts) {
+            Map<String, Integer> after = numbers(fresh);
+            List<String> lost = numbers(previous).keySet().stream()
+                    .filter(k -> !after.containsKey(k))
+                    .toList();
+            if (!lost.isEmpty()) {
+                out.add("이전 회차 제안에 있던 숫자 " + lost + " 가 빠졌습니다. 이전 제안의 사실은 모두 남기세요");
+            }
+        }
+        return out;
+    }
+
+    /** 공백·경고 표시를 뺀 두 글의 닮은 정도 (0~1). 1 - 편집 거리 / 긴 글 길이 */
+    static double similarity(String a, String b) {
+        String x = plain(a);
+        String y = plain(b);
+        int longer = Math.max(x.length(), y.length());
+        if (longer == 0) {
+            return 1;
+        }
+        int[] prev = new int[y.length() + 1];
+        int[] cur = new int[y.length() + 1];
+        for (int j = 0; j <= y.length(); j++) {
+            prev[j] = j;
+        }
+        for (int i = 1; i <= x.length(); i++) {
+            cur[0] = i;
+            for (int j = 1; j <= y.length(); j++) {
+                int cost = x.charAt(i - 1) == y.charAt(j - 1) ? 0 : 1;
+                cur[j] = Math.min(Math.min(cur[j - 1] + 1, prev[j] + 1), prev[j - 1] + cost);
+            }
+            int[] t = prev;
+            prev = cur;
+            cur = t;
+        }
+        return 1 - (double) prev[y.length()] / longer;
+    }
+
+    /**
+     * 글이 다른 글 안에 들어 있나 (공백·경고 표시 무시). PDF 로 옮기면 줄바꿈과 '⚠️' 그림 글자가 달라지므로 빼고 본다 (이슈 #236)
+     */
+    public static boolean appearsIn(String part, String whole) {
+        String p = plain(part);
+        return !p.isEmpty() && plain(whole).contains(p);
+    }
+
+    private static String plain(String s) {
+        return s == null ? "" : s.replaceAll("[\\s\\u26A0\\uFE0F]+", "");
+    }
+
     /** 숫자별 개수. PDF 변환에서 '10회'가 '10.회'처럼 깨진 경우는 같은 숫자로 본다 */
-    static Map<String, Integer> numbers(String text) {
+    public static Map<String, Integer> numbers(String text) {
         Map<String, Integer> out = new LinkedHashMap<>();
         Matcher m = NUMBER.matcher(text == null ? "" : text);
         while (m.find()) {

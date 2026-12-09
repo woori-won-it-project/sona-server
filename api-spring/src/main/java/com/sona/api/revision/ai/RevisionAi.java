@@ -26,6 +26,7 @@ public interface RevisionAi {
      * @param warningAllowed '⚠️ 꼭 확인하세요:' 경고 줄을 써도 되나 (규칙 9)
      * @param tableCell 근거가 표 안의 칸인가. 그러면 문장으로 바꾸지 않고 칸 안 표현만 다듬고, 알릴 내용은 표 아래 '주)' 한 줄로
      * @param benefit 근거가 속한 급부 이름 (표의 "■ 급부명" 줄). 모르면 빈 글 (이슈 #229)
+     * @param previous 재실험이면 이전 회차에 같은 문항으로 만든 제안. 첫 실험이거나 이전 제안이 없으면 null (이슈 #236)
      */
     record RevisionInput(
             String questionText,
@@ -40,7 +41,49 @@ public interface RevisionAi {
             List<String> keyPhrases,
             boolean warningAllowed,
             boolean tableCell,
-            String benefit) {}
+            String benefit,
+            Previous previous) {
+
+        /** 이전 회차 제안이 없을 때 (첫 실험) */
+        public RevisionInput(
+                String questionText,
+                String correctAnswer,
+                String original,
+                String before,
+                String after,
+                boolean aside,
+                Integer readCount,
+                int personaCount,
+                String misreads,
+                List<String> keyPhrases,
+                boolean warningAllowed,
+                boolean tableCell,
+                String benefit) {
+            this(
+                    questionText,
+                    correctAnswer,
+                    original,
+                    before,
+                    after,
+                    aside,
+                    readCount,
+                    personaCount,
+                    misreads,
+                    keyPhrases,
+                    warningAllowed,
+                    tableCell,
+                    benefit,
+                    null);
+        }
+    }
+
+    /**
+     * 이전 회차 제안 (이슈 #236). 재실험 리포트에서 제안을 다시 만들면 이 글을 기준으로 한 번 더 다듬는다.
+     *
+     * @param text 이전 제안 글. 표 칸이면 표 아래 '주)' 줄만, 본문이면 고친 글 전체
+     * @param applied 이번 실험 문서에 이 글이 그대로 들어 있나. 그러면 [고칠 문장](표 칸이면 이전 주))이 곧 이 글이다
+     */
+    record Previous(String text, boolean applied) {}
 
     /**
      * AI 가 낸 수정안

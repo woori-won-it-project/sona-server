@@ -10,6 +10,7 @@ import com.sona.api.experiment.api.ExperimentReportResponse.QuestionReport;
 import com.sona.api.experiment.application.ExperimentReportService;
 import com.sona.api.experiment.application.GuideTextReader;
 import com.sona.api.experiment.application.ReportCalculator.Level;
+import com.sona.api.experiment.domain.Experiment;
 import com.sona.api.experiment.domain.ExperimentRepository;
 import com.sona.api.global.error.BusinessException;
 import com.sona.api.global.error.ErrorCode;
@@ -23,6 +24,7 @@ import com.sona.api.question.domain.QuestionEvidenceRepository;
 import com.sona.api.question.domain.QuestionRepository;
 import com.sona.api.revision.ai.RevisionAi;
 import com.sona.api.revision.ai.RevisionAi.Draft;
+import com.sona.api.revision.ai.RevisionAi.Previous;
 import com.sona.api.revision.ai.RevisionAi.RevisionInput;
 import com.sona.api.revision.api.RevisionBulkRequest;
 import com.sona.api.revision.api.RevisionBulkResponse;
@@ -281,27 +283,33 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         String benefit = q.evidence() == null
                 ? benefit(List.of(), -1, source.text())
                 : benefit(ctx.sentences(), anchor(ctx, q, keyPhrases), source.text());
+        boolean tableCell = tableCell(source.text(), source.before(), source.after());
+        Prior prior = prior(previousSuggestion(experimentId, questionId), ctx, source, tableCell);
+        boolean bodyApplied = prior != null && prior.applied() && !tableCell;
         RevisionInput input = new RevisionInput(
                 q.questionText(),
                 q.correctAnswer(),
-                source.text(),
-                source.before(),
-                source.after(),
+                // 본문: 이전 제안이 반영돼 있으면 그 글 전체를 다시 다듬는다 (이슈 #236)
+                bodyApplied ? prior.text() : source.text(),
+                outside(source.before(), prior),
+                outside(source.after(), prior),
                 source.aside(),
                 source.readCount(),
                 ctx.report().summary().personaCount(),
                 misreads(q),
                 keyPhrases,
-                warningAllowed,
-                tableCell(source.text(), source.before(), source.after()),
-                benefit);
+                // 이전 제안의 경고 줄은 문서 전체 1곳 규칙으로 이미 고른 자리라 다시 다듬을 때도 둔다
+                warningAllowed || (bodyApplied && prior.text().contains(RevisionChecker.WARNING)),
+                tableCell,
+                benefit,
+                prior == null ? null : new Previous(prior.text(), prior.applied()));
 
-        Draft draft = draft(input, experimentId, questionId);
+        Draft draft = draft(input, prior, experimentId, questionId);
         String notes = draft.changes() == null ? null : String.join("\n", draft.changes());
         return new Generated(
                 ctx.guide(),
                 source.page(),
-                source.text(),
+                prior == null ? source.text() : prior.block(),
                 draft.revised().strip(),
                 draft.reason(),
                 draft.changeType(),
@@ -330,6 +338,62 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 .build());
     }
 
+    /**
+     * 이전 회차 제안을 이번 문서 기준으로 정리한 것 (이슈 #236)
+     *
+     * @param text 이전 제안에서 이번에 다시 다듬을 부분. 표 칸이면 주) 줄, 본문이면 고친 글 전체
+     * @param applied 이번 실험 문서에 그 글이 들어 있나
+     * @param block 이번 문서에서 새 제안으로 바꿀 글 (담당자에게 '원문'으로 보인다)
+     */
+    record Prior(String text, boolean applied, String block) {}
+
+    /** 재실험이면 바로 이전 실험에서 같은 문항으로 만든 제안. 첫 실험이거나 이전 제안이 없으면 null */
+    private RevisionSuggestion previousSuggestion(Long experimentId, Long questionId) {
+        return transactionTemplate.execute(status -> experimentRepository
+                .findById(experimentId)
+                .map(Experiment::getParentExperiment)
+                .flatMap(parent -> suggestionRepository.findByExperimentIdAndQuestionId(parent.getId(), questionId))
+                .orElse(null));
+    }
+
+    private static Prior prior(RevisionSuggestion previous, Context ctx, Source source, boolean tableCell) {
+        return previous == null
+                ? null
+                : prior(previous.getSuggestedText(), String.join("\n", ctx.sentences()), source.text(), tableCell);
+    }
+
+    /**
+     * 이전 제안이 담당자가 고친 이번 문서에 들어 있으면, 그 글을 기준으로 한 번 더 다듬는다. 표 칸이면 이전 제안 중 표 아래 주) 줄이 다듬을
+     * 대상이고, 표 칸 자체는 그대로다. 이전 제안을 문서에서 찾지 못하면(담당자가 다르게 고침) 참고로만 넘긴다.
+     *
+     * @param suggested 이전 제안 글 (저장된 그대로. 표 칸이면 표 글 + 주) 줄)
+     * @param guideText 이번 실험 문서 글
+     * @param sourceText 이번 문서에서 찾은 근거 글
+     * @return 다듬을 이전 제안이 없으면 null
+     */
+    static Prior prior(String suggested, String guideText, String sourceText, boolean tableCell) {
+        if (suggested == null || suggested.isBlank()) {
+            return null;
+        }
+        if (tableCell) {
+            List<String> notes = tableNotes(suggested);
+            if (notes.isEmpty()) {
+                return null;
+            }
+            String text = String.join("\n", notes);
+            boolean applied = notes.stream().allMatch(note -> RevisionChecker.appearsIn(note, guideText));
+            return new Prior(text, applied, applied ? sourceText.strip() + "\n" + text : sourceText);
+        }
+        String text = suggested.strip();
+        boolean applied = RevisionChecker.appearsIn(text, guideText);
+        return new Prior(text, applied, applied ? text : sourceText);
+    }
+
+    /** 앞뒤 참고 문장이 이전 제안 글 안에 있으면 빈 글 (다듬을 글을 '고치지 마세요'로 다시 보여 주지 않는다) */
+    static String outside(String line, Prior prior) {
+        return prior != null && prior.applied() && RevisionChecker.appearsIn(line, prior.text()) ? "" : line;
+    }
+
     private Generation generation(Long experimentId, Long questionId) {
         return jobs.status(experimentId, questionId)
                 .map(j -> new Generation(j.jobId(), j.state(), j.failureCode()))
@@ -337,7 +401,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
     }
 
     /** AI 에게 받고 코드로 검사한다. 걸리면 문제를 알려 주고 다시 만든다 */
-    private Draft draft(RevisionInput input, Long experimentId, Long questionId) {
+    private Draft draft(RevisionInput input, Prior prior, Long experimentId, Long questionId) {
         List<String> problems = List.of();
         for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             Draft draft;
@@ -348,21 +412,29 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 throw new BusinessException(ErrorCode.AI_CALL_FAILED);
             }
             List<String> found = new ArrayList<>();
+            // 이전 제안과 비교할 새 글: 표 칸이면 새 주) 줄, 본문이면 고친 글 (이슈 #236)
+            String fresh;
             if (input.tableCell()) {
                 // 표 칸: 표는 그대로 두고 AI 가 쓴 주) 줄만 원래 표 글 아래에 붙인다 (이슈 #209)
+                // 이전 주)가 있었으면 그 자리를 새 주)로 바꾼다 (이슈 #236)
                 List<String> notes = tableNotes(draft.revised());
                 found.addAll(tableNoteProblems(input.original(), notes, input.benefit(), input.keyPhrases()));
+                fresh = String.join("\n", notes);
                 draft = new Draft(
-                        input.original().strip() + "\n" + String.join("\n", notes),
-                        draft.changeType(),
-                        draft.reason(),
-                        draft.changes());
+                        input.original().strip() + "\n" + fresh, draft.changeType(), draft.reason(), draft.changes());
             } else {
                 // 본문 문장: 문장을 잘라 내거나 끝맺지 않은 수정안은 다시 만든다 (이슈 #211)
                 found.addAll(sentenceProblems(input.original(), draft.revised()));
+                fresh = draft.revised();
             }
-            found.addAll(RevisionChecker.problems(
-                    input.original(), draft.revised(), input.keyPhrases(), input.warningAllowed()));
+            // 이전 제안이 있으면 그 사실(숫자·핵심 문구)을 기준으로 검사한다. 고친 점이 빠지면 정답률이 다시 떨어진다 (이슈 #236)
+            String base = prior == null || !input.tableCell()
+                    ? input.original()
+                    : input.original().strip() + "\n" + prior.text();
+            found.addAll(RevisionChecker.problems(base, draft.revised(), input.keyPhrases(), input.warningAllowed()));
+            if (prior != null) {
+                found.addAll(RevisionChecker.previousProblems(prior.text(), fresh, prior.applied()));
+            }
             problems = found;
             if (problems.isEmpty()) {
                 return draft;

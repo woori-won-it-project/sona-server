@@ -10,7 +10,7 @@ import org.springframework.stereotype.Component;
 
 /**
  * OpenAI GPT 로 수정 제안을 만든다. 프롬프트는 resources/prompts/revision_suggest_{버전}.md, 버전은 sona.revision.prompt-version (기본
- * v2: 표 주)에 급부명·금액 기준을 넣게 한 판, 이슈 #229)
+ * v3: 재실험이면 이전 회차 제안을 보여 주고 한 번 더 다듬게 한 판, 이슈 #236. v2 는 표 주)에 급부명·금액 기준을 넣게 한 판, 이슈 #229)
  */
 @Component
 @ConditionalOnProperty(name = "sona.llm.provider", havingValue = "openai")
@@ -32,12 +32,37 @@ public class LlmRevisionAi implements RevisionAi {
 
     static final String SENTENCE = "본문 문장입니다. 위 규칙대로 문장을 고쳐 씁니다.";
 
+    /** 이전 회차 제안이 이번 문서에 반영되어 있을 때: 그 글을 한 번 더 다듬는다 (이슈 #236) */
+    static final String PREVIOUS_APPLIED = """
+            [이전 회차 제안 - 이미 문서에 반영되어 이번 실험을 했습니다]
+            %s
+
+            [다시 다듬기]
+            이번에는 이전 제안이 반영된 글을 한 번 더 다듬습니다. %s
+            - 이전 제안의 사실(숫자·기간·비율·금액·조건·기준·급부명·예외)은 하나도 빼거나 흐리지 않습니다. 이 사실들 덕분에 소비자가 덜 틀렸습니다.
+            - 이전 제안과 같은 문장·같은 표현을 되풀이하지 않습니다. 문장 순서, 문장을 시작하는 말, 예로 드는 소비자 상황, 정답과 오답을 비교하는 방식을 바꿔 새로 씁니다.
+            - [가상 소비자 테스트에서 드러난 오해]는 이전 제안을 반영한 뒤의 결과입니다. 아직 남은 오해(가장 많이 고른 오답)를 먼저 풀어 줍니다.
+            - changes 에는 이전 제안에서 무엇을 더 다듬었는지 씁니다.""";
+
+    /** 이전 회차 제안을 이번 문서에서 찾지 못했을 때: 참고만 하고 같은 표현은 피한다 (이슈 #236) */
+    static final String PREVIOUS_REFERENCE = """
+            [이전 회차 제안 - 참고용]
+            %s
+
+            [다시 다듬기]
+            지난 회차에 위 제안을 냈습니다. 같은 문장·같은 표현을 되풀이하지 말고, 이번 실험에서 남은 오해를 보고 새로 씁니다. 이전 제안에 있던 사실(숫자·기간·비율·금액·조건·기준·급부명)은 빼지 않습니다.""";
+
+    static final String TABLE_REPLACE =
+            "표 칸이므로 [고칠 문장] 아래에 붙어 있던 이전 '주)' 줄을 새 '주)' 줄로 바꿉니다. 이전 '주)'는 지워지고 새 '주)'가 그 자리에 들어갑니다.";
+
+    static final String SENTENCE_REPLACE = "[고칠 문장]이 곧 이전 제안이 반영된 글입니다.";
+
     private final LlmClient llm;
     private final PromptTemplates prompts;
     private final String promptVersion;
 
     public LlmRevisionAi(
-            LlmClient llm, PromptTemplates prompts, @Value("${sona.revision.prompt-version:v2}") String promptVersion) {
+            LlmClient llm, PromptTemplates prompts, @Value("${sona.revision.prompt-version:v3}") String promptVersion) {
         this.llm = llm;
         this.prompts = prompts;
         this.promptVersion = promptVersion;
@@ -65,10 +90,24 @@ public class LlmRevisionAi implements RevisionAi {
                         Map.entry("before", in.before()),
                         Map.entry("original", in.original()),
                         Map.entry("after", in.after()),
+                        Map.entry("previous", previous(in)),
                         Map.entry(
                                 "problems",
                                 problems.isEmpty() ? "" : "\n[이전 수정안의 문제 - 고쳐서 다시 쓰세요]\n" + list(problems))));
         return llm.call("revision_suggest", prompt, Draft.class, true, 6000);
+    }
+
+    static String previous(RevisionInput in) {
+        var p = in.previous();
+        if (p == null || p.text() == null || p.text().isBlank()) {
+            return "";
+        }
+        String text = p.text().strip();
+        return "\n"
+                + (p.applied()
+                        ? PREVIOUS_APPLIED.formatted(text, in.tableCell() ? TABLE_REPLACE : SENTENCE_REPLACE)
+                        : PREVIOUS_REFERENCE.formatted(text))
+                + "\n";
     }
 
     private static String readers(RevisionInput in) {
