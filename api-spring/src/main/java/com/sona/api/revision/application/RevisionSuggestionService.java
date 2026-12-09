@@ -596,7 +596,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
      * 근거가 속한 급부 이름 (이슈 #229). 한 쪽 표에 같은 조건(1년 미만 등)을 가진 급부가 여러 줄이라, 주)에 급부명이 없으면 어느 줄 이야기인지 알 수
      * 없었다. 근거 글 안이나 바로 위 "■" 줄에서 찾고, 없으면 빈 글
      */
-    static String benefit(List<String> sentences, int first, String evidence) {
+    public static String benefit(List<String> sentences, int first, String evidence) {
         String own = benefitName(evidence);
         if (!own.isEmpty()) {
             return own;
