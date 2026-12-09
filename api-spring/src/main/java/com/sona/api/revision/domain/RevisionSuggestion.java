@@ -50,6 +50,13 @@ public class RevisionSuggestion extends BaseCreatedEntity {
     @Column(name = "source_page")
     private Integer sourcePage;
 
+    /**
+     * 근거가 시작하는 설명서 문장 번호 (0부터). 같은 표 칸 글이 여러 번 나와도 전후 비교가 이 제안의 자리를 찾게 한다 (이슈 #239). 이전 제안은
+     * null
+     */
+    @Column(name = "source_line")
+    private Integer sourceLine;
+
     @Column(name = "original_text", nullable = false, columnDefinition = "TEXT")
     private String originalText;
 
@@ -74,6 +81,7 @@ public class RevisionSuggestion extends BaseCreatedEntity {
             Question question,
             Experiment experiment,
             Integer sourcePage,
+            Integer sourceLine,
             String originalText,
             String suggestedText,
             String revisionReason,
@@ -83,6 +91,7 @@ public class RevisionSuggestion extends BaseCreatedEntity {
         this.question = question;
         this.experiment = experiment;
         this.sourcePage = sourcePage;
+        this.sourceLine = sourceLine;
         this.originalText = originalText;
         this.suggestedText = suggestedText;
         this.revisionReason = revisionReason;
@@ -93,12 +102,14 @@ public class RevisionSuggestion extends BaseCreatedEntity {
     /** 다시 만들기: 같은 실험·질문의 제안을 새 내용으로 바꾼다 (실험 x 질문에 하나뿐) */
     public void replace(
             Integer sourcePage,
+            Integer sourceLine,
             String originalText,
             String suggestedText,
             String revisionReason,
             ChangeType changeType,
             String changeNotes) {
         this.sourcePage = sourcePage;
+        this.sourceLine = sourceLine;
         this.originalText = originalText;
         this.suggestedText = suggestedText;
         this.revisionReason = revisionReason;

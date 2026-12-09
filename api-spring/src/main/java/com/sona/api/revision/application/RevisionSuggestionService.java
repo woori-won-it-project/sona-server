@@ -108,6 +108,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
     record Generated(
             Document guide,
             Integer page,
+            Integer line,
             String originalText,
             String revised,
             String reason,
@@ -280,9 +281,10 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
             throw new BusinessException(ErrorCode.REVISION_SOURCE_UNAVAILABLE);
         }
         boolean warningAllowed = ctx.warningQuestionIds().contains(questionId);
+        int first = q.evidence() == null ? -1 : anchor(ctx, q, keyPhrases);
         String benefit = q.evidence() == null
                 ? benefit(List.of(), -1, source.text())
-                : benefit(ctx.sentences(), anchor(ctx, q, keyPhrases), source.text());
+                : benefit(ctx.sentences(), first, source.text());
         boolean tableCell = tableCell(source.text(), source.before(), source.after());
         Prior prior = prior(previousSuggestion(experimentId, questionId), ctx, source, tableCell);
         boolean bodyApplied = prior != null && prior.applied() && !tableCell;
@@ -309,6 +311,8 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
         return new Generated(
                 ctx.guide(),
                 source.page(),
+                // 같은 표 칸 글이 여러 번 나와도 전후 비교가 이 자리를 찾도록 (이슈 #239)
+                first >= 0 ? first : null,
                 prior == null ? source.text() : prior.block(),
                 draft.revised().strip(),
                 draft.reason(),
@@ -321,7 +325,8 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
     public void save(RevisionJobs.Job job, Generated g) {
         var saved = suggestionRepository.findByExperimentIdAndQuestionId(job.experimentId(), job.questionId());
         if (saved.isPresent()) {
-            saved.get().replace(g.page(), g.originalText(), g.revised(), g.reason(), g.changeType(), g.notes());
+            saved.get()
+                    .replace(g.page(), g.line(), g.originalText(), g.revised(), g.reason(), g.changeType(), g.notes());
             suggestionRepository.save(saved.get());
             return;
         }
@@ -330,6 +335,7 @@ public class RevisionSuggestionService implements RevisionWork<RevisionSuggestio
                 .question(questionRepository.getReferenceById(job.questionId()))
                 .experiment(experimentRepository.getReferenceById(job.experimentId()))
                 .sourcePage(g.page())
+                .sourceLine(g.line())
                 .originalText(g.originalText())
                 .suggestedText(g.revised())
                 .revisionReason(g.reason())
