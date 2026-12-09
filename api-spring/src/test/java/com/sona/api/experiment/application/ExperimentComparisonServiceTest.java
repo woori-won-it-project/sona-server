@@ -7,6 +7,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.sona.api.document.domain.Clause;
 import com.sona.api.document.domain.Document;
 import com.sona.api.experiment.domain.Experiment;
 import com.sona.api.experiment.domain.ExperimentRepository;
@@ -307,11 +308,176 @@ class ExperimentComparisonServiceTest {
                 .isGreaterThan(ExperimentComparisonService.headingScore(lines, 1, question));
     }
 
+    /**
+     * 자리 번호가 없는 옛 제안은 바뀐 첫 자리보다 제안에 저장된 쪽(source_page)의 자리를 먼저 고른다. 두 쪽 모두 주)가 붙어도 그 쪽 주)만 (이슈 #238)
+     */
+    @Test
+    void oldSuggestionPrefersCopyOnSourcePage() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, REPEATED_ROW);
+        // 쪽 끝 줄이 다음 쪽 첫 줄과 이어 읽히지 않게 문장으로 끝낸다
+        String tail = "\n1. 피보험자가 사망하면 지급하지 않습니다.";
+        guidePages(10L, 1L, DRUG + "\n" + REPEATED_ROW + tail, RADIATION + "\n" + REPEATED_ROW + tail);
+        guidePages(
+                20L,
+                2L,
+                DRUG + "\n" + REPEATED_ROW + "\n" + DRUG_NOTE + tail,
+                RADIATION + "\n" + REPEATED_ROW + "\n" + RADIATION_NOTE + tail);
+        var suggestion = suggestion(question, REPEATED_ROW, null);
+        when(suggestion.getSourceLine()).thenReturn(null);
+        when(suggestion.getSourcePage()).thenReturn(2);
+        when(suggestions.findByExperimentId(10L)).thenReturn(List.of(suggestion));
+        answers(question, "10%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.page()).isEqualTo(2);
+            assertThat(row.revised()).isTrue();
+            assertThat(row.after()).contains(RADIATION_NOTE).doesNotContain(DRUG_NOTE);
+        });
+    }
+
     @Test
     void copiesMatchSameTextAcrossDifferentLineBreaks() {
         var lines = List.of("특약 20%", "(다만 10%)", "다른 줄", "특약 20% (다만", "10%)", "특약 20% (다만 10%) 더");
 
         assertThat(ExperimentComparisonService.copies(lines, 0, 1)).containsExactly(new int[] {0, 1}, new int[] {3, 4});
+    }
+
+    private static final String SURGERY = "■ 급부명: 암수술비\n지급금액: 1년 미만 → 특약보험가입금액의 50%\n지급금액: 1년 이상 → 특약보험가입금액의 100%";
+    private static final String STAY = "■ 급부명: 암입원비\n지급금액: 입원 1일당 3만원";
+    private static final String SURGERY_EVIDENCE = "지급금액: 1년 미만 → 특약보험가입금액의 50%";
+
+    /** 근거에 바로 붙은 주)는 지금처럼 그대로 잇고, 같은 쪽 다른 새 주)를 더 붙이지 않는다 (이슈 #238) */
+    @Test
+    void keepsNoteDirectlyUnderEvidence() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, "1년 미만 → 특약보험가입금액의 50%");
+        guidePages(10L, 1L, SURGERY + "\n" + STAY + "\n1. 피보험자가 사망하였을 경우");
+        guidePages(
+                20L,
+                2L,
+                SURGERY + "\n주) 암수술비: 가입 후 1년이 안 되면 가입금액의 50%를 드립니다.\n" + STAY
+                        + "\n1. 피보험자가 사망하였을 경우\n주) 암수술비: 1년이 지나면 가입금액의 100%입니다.");
+        suggest(question, SURGERY_EVIDENCE);
+        answers(question, "50%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isTrue();
+            assertThat(row.after()).contains("가입 후 1년이 안 되면").doesNotContain("1년이 지나면");
+        });
+    }
+
+    /** 표 아래 주)와 근거 사이에 원래 표 줄이 끼어 있어도, 같은 쪽에서 근거의 급부명으로 시작하는 주)를 잇는다 (이슈 #238) */
+    @Test
+    void linksNoteBelowTableWithOriginalLinesBetween() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, "1년 미만 → 특약보험가입금액의 50%");
+        guidePages(10L, 1L, SURGERY + "\n" + STAY + "\n1. 피보험자가 사망하였을 경우");
+        guidePages(
+                20L, 2L, SURGERY + "\n" + STAY + "\n주) 암수술비 : 가입 후 1년이 안 되면 가입금액의 절반을 드립니다." + "\n1. 피보험자가 사망하였을 경우");
+        suggest(question, SURGERY_EVIDENCE, "주) 암수술비: 1년 안에 수술하면 가입금액의 50%만 받습니다.");
+        answers(question, "50%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isTrue();
+            assertThat(row.after())
+                    .contains("1년 미만 → 특약보험가입금액의 50%")
+                    .contains("주) 암수술비 : 가입 후 1년이 안 되면")
+                    .doesNotContain("입원 1일당");
+        });
+    }
+
+    /** 근거와 다른 쪽에 새로 생긴 주)는 급부명·금액이 맞아도 잇지 않는다 */
+    @Test
+    void ignoresNoteOnAnotherPage() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, "1년 미만 → 특약보험가입금액의 50%");
+        guidePages(10L, 1L, SURGERY + "\n" + STAY, "제2조 정의");
+        guidePages(20L, 2L, SURGERY + "\n" + STAY, "주) 암수술비: 1년 미만이면 가입금액의 50%입니다.\n제2조 정의");
+        suggest(question, SURGERY_EVIDENCE, "주) 암수술비: 1년 안에 수술하면 가입금액의 50%만 받습니다.");
+        answers(question, "50%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isFalse();
+            assertThat(row.after()).doesNotContain("주)");
+        });
+    }
+
+    /** 수정 제안의 주)가 수정본에 있으면 쌍점·띄어쓰기가 달라도 잇는다 (쪽과 상관없이) */
+    @Test
+    void linksSuggestedNoteIgnoringColonAndSpaces() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, "1년 미만 → 특약보험가입금액의 50%");
+        guidePages(10L, 1L, SURGERY + "\n" + STAY, "제2조 정의");
+        guidePages(20L, 2L, SURGERY + "\n" + STAY, "주)암수술비  1년 안에 수술하면 가입금액의50%만 받습니다.\n제2조 정의");
+        suggest(question, SURGERY_EVIDENCE, SURGERY_EVIDENCE + "\n주) 암수술비: 1년 안에 수술하면 가입금액의 50%만 받습니다.");
+        answers(question, "50%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isTrue();
+            assertThat(row.after()).contains("주)암수술비").contains("1년 안에 수술하면 가입금액의50%만");
+        });
+    }
+
+    /** 같은 쪽 표의 두 문항은 각자 자기 주)만 받는다. 급부명이 맞는 주)를 먼저, 없으면 정답 금액이 든 주) */
+    @Test
+    void twoQuestionsOnSamePageTakeOwnNotes() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var surgery = question(30L, "1년 미만 → 특약보험가입금액의 50%");
+        var stay = question(31L, "입원 1일당 3만원");
+        // 표 끝 칸은 뒤 줄과 이어 읽으므로 원래 문장 두 줄을 사이에 둬 주)가 근거에 바로 붙지 않게 한다
+        String tail = "\n1. 피보험자가 사망하면 지급하지 않습니다.\n2. 그 밖의 경우는 약관을 따릅니다.";
+        guidePages(10L, 1L, SURGERY + "\n" + STAY + tail);
+        guidePages(
+                20L,
+                2L,
+                SURGERY + "\n" + STAY + tail
+                        + "\n주) 암입원비: 하루 입원할 때마다 3만원을 드립니다."
+                        + "\n주) 수술 후 1년이 안 되었으면 가입금액의 50%를 드립니다.");
+        var surgerySuggestion = suggestion(surgery, SURGERY_EVIDENCE, null);
+        var staySuggestion = suggestion(stay, "지급금액: 입원 1일당 3만원", null);
+        when(suggestions.findByExperimentId(10L)).thenReturn(List.of(surgerySuggestion, staySuggestion));
+        var surgeryAnswer = QuestionOption.builder()
+                .question(surgery)
+                .optionKey("A")
+                .optionText("50%")
+                .correct(true)
+                .build();
+        var stayAnswer = QuestionOption.builder()
+                .question(stay)
+                .optionKey("A")
+                .optionText("3만원")
+                .correct(true)
+                .build();
+        when(options.findByQuestionIdInOrderByQuestionIdAscOptionKeyAsc(List.of(30L, 31L)))
+                .thenReturn(List.of(surgeryAnswer, stayAnswer));
+        var responsesOf =
+                List.of(response(surgery, GradingResult.CORRECT, "A"), response(stay, GradingResult.CORRECT, "A"));
+        when(responses.findByExperimentId(10L)).thenReturn(responsesOf);
+        when(responses.findByExperimentId(20L)).thenReturn(responsesOf);
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).hasSize(2);
+        assertThat(result.rows().get(0).after()).contains("주) 수술 후 1년이 안 되었으면").doesNotContain("하루 입원할 때마다");
+        assertThat(result.rows().get(1).after()).contains("주) 암입원비: 하루 입원할 때마다").doesNotContain("수술 후 1년이");
+        assertThat(result.rows()).allSatisfy(row -> assertThat(row.revised()).isTrue());
     }
 
     @Test
@@ -345,6 +511,38 @@ class ExperimentComparisonServiceTest {
         // 자리 번호를 저장하기 전 제안 (mock 은 Integer 에 0 을 돌려주므로 null 을 따로 준다)
         when(suggestion.getSourceLine()).thenReturn(null);
         when(suggestions.findByExperimentId(10L)).thenReturn(List.of(suggestion));
+    }
+
+    private void suggest(Question question, String originalText, String suggestedText) {
+        var suggestion = suggestion(question, originalText, suggestedText);
+        when(suggestions.findByExperimentId(10L)).thenReturn(List.of(suggestion));
+    }
+
+    private static RevisionSuggestion suggestion(Question question, String originalText, String suggestedText) {
+        var suggestion = mock(RevisionSuggestion.class);
+        when(suggestion.getQuestion()).thenReturn(question);
+        when(suggestion.getOriginalText()).thenReturn(originalText);
+        when(suggestion.getSuggestedText()).thenReturn(suggestedText);
+        return suggestion;
+    }
+
+    /** 쪽마다 조항 하나인 설명서 (실험 때 PDF 쪽으로 만든 조항과 같다). 1쪽부터 */
+    private void guidePages(Long experimentId, Long version, String... pages) {
+        var guide = mock(Document.class);
+        when(guide.getVersion()).thenReturn(version);
+        when(guides.guideOf(experimentId)).thenReturn(Optional.of(guide));
+        when(guides.textOf(guide)).thenReturn(String.join("\n", pages));
+        List<Clause> clauses = new java.util.ArrayList<>();
+        for (int p = 0; p < pages.length; p++) {
+            clauses.add(Clause.builder()
+                    .clauseNumber("p" + (p + 1))
+                    .content(pages[p])
+                    .startPage(p + 1)
+                    .endPage(p + 1)
+                    .sequence(p + 1)
+                    .build());
+        }
+        when(guides.clausesOf(guide)).thenReturn(clauses);
     }
 
     private void answers(Question question, String correctText) {

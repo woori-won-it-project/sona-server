@@ -22,15 +22,18 @@ import com.sona.api.question.domain.Question;
 import com.sona.api.question.domain.QuestionOption;
 import com.sona.api.question.domain.QuestionOptionRepository;
 import com.sona.api.review.application.ReviewFinder;
+import com.sona.api.revision.application.RevisionChecker;
 import com.sona.api.revision.application.RevisionSuggestionService;
 import com.sona.api.revision.domain.RevisionSuggestion;
 import com.sona.api.revision.domain.RevisionSuggestionRepository;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -111,9 +114,12 @@ public class ExperimentComparisonService {
         // 수정 후 줄마다 수정 전 어느 줄을 고친 것인지 (재실험 읽기와 같은 맞춤). 새로 생긴 줄은 -1
         int[] origin = SentenceAligner.align(originalLines, revisedLines);
         List<Clause> originalClauses = originalGuide == null ? List.of() : guideTextReader.clausesOf(originalGuide);
+        List<Integer> originalPages = TableNoteLinker.pagesOf(originalClauses, originalLines.size());
+        List<Integer> revisedPages = revisedGuide == null
+                ? null
+                : TableNoteLinker.pagesOf(guideTextReader.clausesOf(revisedGuide), revisedLines.size());
 
-        List<Row> rows = new ArrayList<>();
-        Set<Long> compared = new HashSet<>();
+        List<Match> matches = new ArrayList<>();
         for (int i = 0; i < questions.size(); i++) {
             Question question = questions.get(i);
             long id = question.getId();
@@ -130,31 +136,51 @@ public class ExperimentComparisonService {
                         origin,
                         original,
                         revision.getSourceLine(),
+                        revision.getSourcePage(),
+                        originalPages,
                         question.getQuestionText());
             }
-            String beforeText = original != null ? original.text() : revision.getOriginalText();
-            String revisedText = null;
             boolean changed = false;
             int[] range = original == null ? null : revisedRange(origin, original.start(), original.end());
             if (range != null) {
-                // 제안 전문이 아니라 업로드 문서에서 확인한 글만 내려 보낸다.
-                List<String> revisedSpan = revisedLines.subList(range[0], range[1] + 1);
-                revisedText = String.join(" ", revisedSpan);
                 changed = !body(originalLines.subList(original.start(), original.end() + 1))
-                        .equals(body(revisedSpan));
+                        .equals(body(revisedLines.subList(range[0], range[1] + 1)));
             }
             Integer page = revision.getSourcePage() != null || original == null
                     ? revision.getSourcePage()
                     : RevisionSuggestionService.pageOf(
                             originalClauses, originalLines, original.start(), original.text());
+            matches.add(new Match(i, question, revision, original, range, changed, page));
+        }
+        List<List<Integer>> notes =
+                linkNotes(matches, originalLines, revisedLines, origin, revisedPages, correctAnswers);
+
+        List<Row> rows = new ArrayList<>();
+        Set<Long> compared = new HashSet<>();
+        for (int k = 0; k < matches.size(); k++) {
+            Match m = matches.get(k);
+            long id = m.question().getId();
+            String beforeText =
+                    m.original() != null ? m.original().text() : m.revision().getOriginalText();
+            // 제안 전문이 아니라 업로드 문서에서 확인한 글만 내려 보낸다.
+            Set<Integer> shown = new TreeSet<>(notes.get(k));
+            if (m.range() != null) {
+                for (int j = m.range()[0]; j <= m.range()[1]; j++) {
+                    shown.add(j);
+                }
+            }
+            String revisedText = shown.isEmpty()
+                    ? null
+                    : shown.stream().map(revisedLines::get).collect(Collectors.joining(" "));
+            boolean changed = m.changed() || !notes.get(k).isEmpty();
             Double wrongBefore = wrongRate(before, id, critical);
             Double wrongAfter = wrongRate(after, id, critical);
             rows.add(new Row(
                     id,
-                    i + 1,
-                    question.getQuestionText(),
-                    page,
-                    "Q" + (i + 1),
+                    m.number() + 1,
+                    m.question().getQuestionText(),
+                    m.page(),
+                    "Q" + (m.number() + 1),
                     beforeText == null ? null : TableText.readable(beforeText),
                     revisedText == null ? null : TableText.readable(revisedText),
                     changed,
@@ -172,6 +198,79 @@ public class ExperimentComparisonService {
                 version(baseline, originalGuide, comparedBefore, critical),
                 version(target, revisedGuide, comparedAfter, critical),
                 rows);
+    }
+
+    /** 비교할 문항 하나의 근거 자리. number 는 문항 순서(0부터) */
+    private record Match(
+            int number,
+            Question question,
+            RevisionSuggestion revision,
+            ReportCalculator.EvidenceSpan original,
+            int[] range,
+            boolean changed,
+            Integer page) {}
+
+    /**
+     * 근거 바로 앞뒤에서 바뀐 곳을 못 찾은 문항에 표 아래 주) 블록을 잇는다 (이슈 #238). 바로 앞뒤에서 찾은 문항은 그대로 둔다. 한 블록에 여러 급부를
+     * 묶어 쓰므로 블록은 여러 문항이 함께 쓸 수 있다.
+     *
+     * @return matches 순서대로 붙일 수정본 줄 번호
+     */
+    static List<List<Integer>> linkNotes(
+            List<Match> matches,
+            List<String> originalLines,
+            List<String> revisedLines,
+            int[] origin,
+            List<Integer> revisedPages,
+            Map<Long, String> correctAnswers) {
+        List<Integer> open = new ArrayList<>();
+        List<TableNoteLinker.Target> targets = new ArrayList<>();
+        for (int k = 0; k < matches.size(); k++) {
+            Match m = matches.get(k);
+            if (m.range() != null && m.changed()) {
+                continue;
+            }
+            open.add(k);
+            targets.add(target(
+                    m,
+                    originalLines,
+                    origin,
+                    revisedPages,
+                    correctAnswers.get(m.question().getId())));
+        }
+        List<List<Integer>> out = new ArrayList<>(Collections.nCopies(matches.size(), List.of()));
+        if (targets.isEmpty()) {
+            return out;
+        }
+        var linked = TableNoteLinker.link(revisedLines, origin, revisedPages, targets);
+        for (int t = 0; t < open.size(); t++) {
+            out.set(open.get(t), linked.get(t).lines());
+        }
+        return out;
+    }
+
+    private static TableNoteLinker.Target target(
+            Match m, List<String> originalLines, int[] origin, List<Integer> revisedPages, String correctAnswer) {
+        var original = m.original();
+        // 수정본에서 근거 자리: 근거 줄이 남아 있으면 그 줄, 아니면 근거 뒤 첫 원래 줄
+        int anchor = m.range() != null ? m.range()[0] : origin.length;
+        for (int j = 0; m.range() == null && original != null && j < origin.length; j++) {
+            if (origin[j] >= original.start()) {
+                anchor = j;
+                break;
+            }
+        }
+        // 같은 쪽: 근거 줄이 수정본에 남아 있으면 수정본 쪽, 아니면 수정 전 쪽
+        Integer revisedPage = m.range() == null ? null : TableNoteLinker.pageAt(revisedPages, m.range()[0]);
+        String benefit = original != null
+                ? RevisionSuggestionService.benefit(originalLines, original.start(), original.text())
+                : RevisionSuggestionService.benefit(List.of(), -1, m.revision().getOriginalText());
+        return new TableNoteLinker.Target(
+                anchor,
+                revisedPage != null ? revisedPage : m.page(),
+                m.revision().getSuggestedText(),
+                benefit,
+                RevisionChecker.numbers(correctAnswer).keySet());
     }
 
     /**
@@ -200,10 +299,14 @@ public class ExperimentComparisonService {
      *
      * <ul>
      *   <li>제안에 근거 문장 번호가 있으면 그 번호에 가장 가까운 자리
-     *   <li>없으면(번호를 저장하기 전 제안) 수정본에서 글자가 바뀐 자리 중 급부명("■" 줄)이 문항과 가장 맞는 자리. 괄호·문장부호만
-     *       다른 것은 PDF 를 다시 읽으며 생긴 차이라 바뀐 것으로 보지 않는다. 다른 급부 칸의 닫는 괄호만 달라져도 그 칸을 먼저 잡았다. 바뀐
-     *       곳이 없으면 그대로
+     *   <li>없으면(번호를 저장하기 전 제안) 먼저 제안에 저장된 쪽(source_page)의 자리로 좁힌다. 실손 "입원 … 80%"처럼 같은 칸이 4·6·8·10쪽에
+     *       반복되면 다른 쪽 주)가 붙을 수 있었다 (이슈 #238)
+     *   <li>그 안에서 수정본에서 글자가 바뀐 자리 중 급부명("■" 줄)이 문항과 가장 맞는 자리. 괄호·문장부호만 다른 것은 PDF 를 다시 읽으며 생긴
+     *       차이라 바뀐 것으로 보지 않는다. 다른 급부 칸의 닫는 괄호만 달라져도 그 칸을 먼저 잡았다
+     *   <li>그 쪽에 바뀐 자리가 없으면 그 쪽 첫 자리. 쪽이 없거나 그 쪽에 자리가 없으면 문서 전체에서 같은 규칙, 바뀐 곳이 없으면 그대로
      * </ul>
+     *
+     * @param pages 수정 전 줄마다 쪽 번호. 모르면 null
      */
     static ReportCalculator.EvidenceSpan sameCopy(
             List<String> lines,
@@ -211,6 +314,8 @@ public class ExperimentComparisonService {
             int[] origin,
             ReportCalculator.EvidenceSpan span,
             Integer sourceLine,
+            Integer sourcePage,
+            List<Integer> pages,
             String questionText) {
         List<int[]> copies = copies(lines, span.start(), span.end());
         if (copies.size() < 2) {
@@ -222,8 +327,14 @@ public class ExperimentComparisonService {
                     .min(Comparator.comparingInt(c -> distance(c, sourceLine)))
                     .orElseThrow();
         } else {
+            List<int[]> onPage = sourcePage == null
+                    ? List.of()
+                    : copies.stream()
+                            .filter(c -> sourcePage.equals(TableNoteLinker.pageAt(pages, c[0])))
+                            .toList();
+            List<int[]> pool = onPage.isEmpty() ? copies : onPage;
             int best = -1;
-            for (int[] copy : copies) {
+            for (int[] copy : pool) {
                 if (!edited(lines, revisedLines, origin, copy[0], copy[1])) {
                     continue;
                 }
@@ -232,6 +343,9 @@ public class ExperimentComparisonService {
                     best = score;
                     chosen = copy;
                 }
+            }
+            if (chosen == null && !onPage.isEmpty()) {
+                chosen = onPage.get(0);
             }
         }
         if (chosen == null || (chosen[0] == span.start() && chosen[1] == span.end())) {
