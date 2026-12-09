@@ -308,6 +308,37 @@ class ExperimentComparisonServiceTest {
                 .isGreaterThan(ExperimentComparisonService.headingScore(lines, 1, question));
     }
 
+    /**
+     * 자리 번호가 없는 옛 제안은 바뀐 첫 자리보다 제안에 저장된 쪽(source_page)의 자리를 먼저 고른다. 두 쪽 모두 주)가 붙어도 그 쪽 주)만 (이슈 #238)
+     */
+    @Test
+    void oldSuggestionPrefersCopyOnSourcePage() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, REPEATED_ROW);
+        // 쪽 끝 줄이 다음 쪽 첫 줄과 이어 읽히지 않게 문장으로 끝낸다
+        String tail = "\n1. 피보험자가 사망하면 지급하지 않습니다.";
+        guidePages(10L, 1L, DRUG + "\n" + REPEATED_ROW + tail, RADIATION + "\n" + REPEATED_ROW + tail);
+        guidePages(
+                20L,
+                2L,
+                DRUG + "\n" + REPEATED_ROW + "\n" + DRUG_NOTE + tail,
+                RADIATION + "\n" + REPEATED_ROW + "\n" + RADIATION_NOTE + tail);
+        var suggestion = suggestion(question, REPEATED_ROW, null);
+        when(suggestion.getSourceLine()).thenReturn(null);
+        when(suggestion.getSourcePage()).thenReturn(2);
+        when(suggestions.findByExperimentId(10L)).thenReturn(List.of(suggestion));
+        answers(question, "10%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.page()).isEqualTo(2);
+            assertThat(row.revised()).isTrue();
+            assertThat(row.after()).contains(RADIATION_NOTE).doesNotContain(DRUG_NOTE);
+        });
+    }
+
     @Test
     void copiesMatchSameTextAcrossDifferentLineBreaks() {
         var lines = List.of("특약 20%", "(다만 10%)", "다른 줄", "특약 20% (다만", "10%)", "특약 20% (다만 10%) 더");

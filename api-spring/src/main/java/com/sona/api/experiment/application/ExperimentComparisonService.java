@@ -114,6 +114,7 @@ public class ExperimentComparisonService {
         // 수정 후 줄마다 수정 전 어느 줄을 고친 것인지 (재실험 읽기와 같은 맞춤). 새로 생긴 줄은 -1
         int[] origin = SentenceAligner.align(originalLines, revisedLines);
         List<Clause> originalClauses = originalGuide == null ? List.of() : guideTextReader.clausesOf(originalGuide);
+        List<Integer> originalPages = TableNoteLinker.pagesOf(originalClauses, originalLines.size());
         List<Integer> revisedPages = revisedGuide == null
                 ? null
                 : TableNoteLinker.pagesOf(guideTextReader.clausesOf(revisedGuide), revisedLines.size());
@@ -135,6 +136,8 @@ public class ExperimentComparisonService {
                         origin,
                         original,
                         revision.getSourceLine(),
+                        revision.getSourcePage(),
+                        originalPages,
                         question.getQuestionText());
             }
             boolean changed = false;
@@ -296,10 +299,14 @@ public class ExperimentComparisonService {
      *
      * <ul>
      *   <li>제안에 근거 문장 번호가 있으면 그 번호에 가장 가까운 자리
-     *   <li>없으면(번호를 저장하기 전 제안) 수정본에서 글자가 바뀐 자리 중 급부명("■" 줄)이 문항과 가장 맞는 자리. 괄호·문장부호만
-     *       다른 것은 PDF 를 다시 읽으며 생긴 차이라 바뀐 것으로 보지 않는다. 다른 급부 칸의 닫는 괄호만 달라져도 그 칸을 먼저 잡았다. 바뀐
-     *       곳이 없으면 그대로
+     *   <li>없으면(번호를 저장하기 전 제안) 먼저 제안에 저장된 쪽(source_page)의 자리로 좁힌다. 실손 "입원 … 80%"처럼 같은 칸이 4·6·8·10쪽에
+     *       반복되면 다른 쪽 주)가 붙을 수 있었다 (이슈 #238)
+     *   <li>그 안에서 수정본에서 글자가 바뀐 자리 중 급부명("■" 줄)이 문항과 가장 맞는 자리. 괄호·문장부호만 다른 것은 PDF 를 다시 읽으며 생긴
+     *       차이라 바뀐 것으로 보지 않는다. 다른 급부 칸의 닫는 괄호만 달라져도 그 칸을 먼저 잡았다
+     *   <li>그 쪽에 바뀐 자리가 없으면 그 쪽 첫 자리. 쪽이 없거나 그 쪽에 자리가 없으면 문서 전체에서 같은 규칙, 바뀐 곳이 없으면 그대로
      * </ul>
+     *
+     * @param pages 수정 전 줄마다 쪽 번호. 모르면 null
      */
     static ReportCalculator.EvidenceSpan sameCopy(
             List<String> lines,
@@ -307,6 +314,8 @@ public class ExperimentComparisonService {
             int[] origin,
             ReportCalculator.EvidenceSpan span,
             Integer sourceLine,
+            Integer sourcePage,
+            List<Integer> pages,
             String questionText) {
         List<int[]> copies = copies(lines, span.start(), span.end());
         if (copies.size() < 2) {
@@ -318,8 +327,14 @@ public class ExperimentComparisonService {
                     .min(Comparator.comparingInt(c -> distance(c, sourceLine)))
                     .orElseThrow();
         } else {
+            List<int[]> onPage = sourcePage == null
+                    ? List.of()
+                    : copies.stream()
+                            .filter(c -> sourcePage.equals(TableNoteLinker.pageAt(pages, c[0])))
+                            .toList();
+            List<int[]> pool = onPage.isEmpty() ? copies : onPage;
             int best = -1;
-            for (int[] copy : copies) {
+            for (int[] copy : pool) {
                 if (!edited(lines, revisedLines, origin, copy[0], copy[1])) {
                     continue;
                 }
@@ -328,6 +343,9 @@ public class ExperimentComparisonService {
                     best = score;
                     chosen = copy;
                 }
+            }
+            if (chosen == null && !onPage.isEmpty()) {
+                chosen = onPage.get(0);
             }
         }
         if (chosen == null || (chosen[0] == span.start() && chosen[1] == span.end())) {
