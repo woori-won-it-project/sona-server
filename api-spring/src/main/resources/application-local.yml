@@ -33,6 +33,8 @@ sona:
     queue: ${SONA_REVISION_QUEUE:rabbit}
   cors:
     allowed-origins: ${SONA_CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+  shutdown:
+    readiness-delay: 0s   # 로컬은 ALB 가 없어 종료 때 기다리지 않는다 (이슈 #245)
 
 springdoc:
   swagger-ui:

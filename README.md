@@ -352,7 +352,11 @@ docker compose -f infra/docker-compose.yml --env-file .env up -d
 | 파일 | 용도 |
 |---|---|
 | `api-spring/src/main/resources/application-prod.yml` | 운영 설정. DB 접속 정보와 비밀값은 AWS Parameter Store(`/sona/prd/`)에서 읽어 옵니다 |
-| `infra/prod/docker-compose.yml` | 운영 서버용 compose. postgres 없음(RDS 사용), ECR 이미지 사용, 8080만 노출 |
+| `infra/prod/docker-compose.yml` | 운영 서버용 compose (블루그린). postgres 없음(RDS 사용), ECR 이미지 사용. 앱은 `api-blue`(8080)·`api-green`(8081) |
+| `infra/prod/deploy.sh` | 블루그린 배포. 쉬는 색에 새 이미지 → `/actuator/health/readiness` 200 확인 → 옛 색 종료(Drain). 실패하면 새 색만 내리고 옛 색은 그대로 |
+| `infra/prod/deploy-legacy.sh`, `infra/prod/docker-compose.legacy.yml` | 되돌리기용 한 컨테이너(`api-spring`) 교체 배포. CD 를 손으로 돌릴 때 `strategy=legacy` |
+
+배포 규칙: 배포는 진행 중인 실험이 없을 때 합니다 (옛 색이 돌던 실험을 끝낼 때까지 최대 11분 두 JVM 이 함께 뜹니다). ALB 대상 그룹에는 8080·8081 을 둘 다 등록하고 헬스체크는 `/actuator/health/readiness` 입니다. 멈춘 색은 unhealthy 로 남는 것이 정상입니다.
 
 Parameter Store 키 (값은 AWS에만 저장, 커밋 금지):
 
@@ -374,8 +378,8 @@ Parameter Store 키 (값은 AWS에만 저장, 커밋 금지):
 
 운영 compose 의 `alloy`(Grafana Alloy, 설정 `infra/prod/alloy/config.alloy`)가 수집해 Grafana Cloud 로 보냅니다. 모든 데이터에 `env="prd"`, `app="sona"` 라벨이 붙습니다.
 
-- 메트릭 (Prometheus, 30초마다): 앱 `localhost:8080/actuator/prometheus`(`job="sona-api"`, `sona_*` 커스텀 메트릭 포함) + 서버 CPU·메모리·디스크·네트워크(`job="integrations/unix"`)
-- 로그 (Loki): 이 compose 프로젝트 컨테이너의 도커 로그. 라벨은 `container`·`service`, 앱(JSON 로그)은 `level` 도. requestId·memberId 는 라벨이 아니라 본문에 있습니다
+- 메트릭 (Prometheus, 30초마다): 앱 `localhost:8080/actuator/prometheus`(`color="blue"`)·`localhost:8081/actuator/prometheus`(`color="green"`) (`job="sona-api"`, `sona_*` 커스텀 메트릭 포함. 쉬는 색은 `up=0`) + 서버 CPU·메모리·디스크·네트워크(`job="integrations/unix"`)
+- 로그 (Loki): 이 compose 프로젝트 컨테이너의 도커 로그. 라벨은 `container`·`service`, 앱(JSON 로그)은 `level`·`color` 도. 앱은 두 색 모두 `service="api-spring"`. requestId·memberId 는 라벨이 아니라 본문에 있습니다
 - 접속 정보는 `deploy.sh` 가 Parameter Store 에서 읽어 환경변수로 넘깁니다. 없어도 앱 배포는 계속됩니다 (alloy 만 전송 실패)
 
 | 키 (`/sona/prd/` 아래) | 유형 |

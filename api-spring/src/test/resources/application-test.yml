@@ -17,3 +17,5 @@ sona:
     # Isolated test profile keys. No environment or deployment secrets are needed.
     jwt-key: ${random.value}${random.value}
     csrf-key: ${random.value}${random.value}
+  shutdown:
+    readiness-delay: 0s   # 테스트 컨텍스트를 닫을 때 기다리지 않는다 (이슈 #245)
