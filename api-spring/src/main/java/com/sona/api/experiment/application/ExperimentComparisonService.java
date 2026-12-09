@@ -124,7 +124,13 @@ public class ExperimentComparisonService {
             }
             var original = originalSpan(originalLines, revision, question, correctAnswers.get(id));
             if (original != null) {
-                original = sameCopy(originalLines, revisedLines, origin, original, revision.getSourceLine());
+                original = sameCopy(
+                        originalLines,
+                        revisedLines,
+                        origin,
+                        original,
+                        revision.getSourceLine(),
+                        question.getQuestionText());
             }
             String beforeText = original != null ? original.text() : revision.getOriginalText();
             String revisedText = null;
@@ -194,7 +200,9 @@ public class ExperimentComparisonService {
      *
      * <ul>
      *   <li>제안에 근거 문장 번호가 있으면 그 번호에 가장 가까운 자리
-     *   <li>없으면(번호를 저장하기 전 제안) 수정본에서 실제로 바뀐 첫 자리. 바뀐 곳이 없으면 그대로
+     *   <li>없으면(번호를 저장하기 전 제안) 수정본에서 글자가 바뀐 자리 중 급부명("■" 줄)이 문항과 가장 맞는 자리. 괄호·문장부호만
+     *       다른 것은 PDF 를 다시 읽으며 생긴 차이라 바뀐 것으로 보지 않는다. 다른 급부 칸의 닫는 괄호만 달라져도 그 칸을 먼저 잡았다. 바뀐
+     *       곳이 없으면 그대로
      * </ul>
      */
     static ReportCalculator.EvidenceSpan sameCopy(
@@ -202,7 +210,8 @@ public class ExperimentComparisonService {
             List<String> revisedLines,
             int[] origin,
             ReportCalculator.EvidenceSpan span,
-            Integer sourceLine) {
+            Integer sourceLine,
+            String questionText) {
         List<int[]> copies = copies(lines, span.start(), span.end());
         if (copies.size() < 2) {
             return span;
@@ -213,10 +222,15 @@ public class ExperimentComparisonService {
                     .min(Comparator.comparingInt(c -> distance(c, sourceLine)))
                     .orElseThrow();
         } else {
+            int best = -1;
             for (int[] copy : copies) {
-                if (changed(lines, revisedLines, origin, copy[0], copy[1])) {
+                if (!edited(lines, revisedLines, origin, copy[0], copy[1])) {
+                    continue;
+                }
+                int score = headingScore(lines, copy[0], questionText);
+                if (score > best) {
+                    best = score;
                     chosen = copy;
-                    break;
                 }
             }
         }
@@ -258,11 +272,44 @@ public class ExperimentComparisonService {
         return line < copy[0] ? copy[0] - line : Math.max(0, line - copy[1]);
     }
 
-    /** 수정 전 [start, end] 줄이 수정본에서 바뀌었나 (조항 제목·공백만 다르면 안 바뀐 것) */
-    private static boolean changed(List<String> before, List<String> after, int[] origin, int start, int end) {
+    /** 수정 전 [start, end] 줄의 글자(한글·영문·숫자)가 수정본에서 바뀌었나. 공백·괄호·문장부호만 다르면 안 바뀐 것 */
+    private static boolean edited(List<String> before, List<String> after, int[] origin, int start, int end) {
         int[] range = revisedRange(origin, start, end);
         return range != null
-                && !body(before.subList(start, end + 1)).equals(body(after.subList(range[0], range[1] + 1)));
+                && !letters(before.subList(start, end + 1)).equals(letters(after.subList(range[0], range[1] + 1)));
+    }
+
+    private static String letters(List<String> lines) {
+        return body(lines).replaceAll("[^\\p{L}\\p{N}]", "");
+    }
+
+    /** 급부명("■" 줄)을 근거 위로 몇 줄까지 찾을지 (표 한 줄은 급부명·지급사유·지급금액 몇 줄이다) */
+    private static final int HEADING_LOOKBACK = 8;
+
+    /** 이 자리 바로 위(또는 이 줄)의 "■" 줄이 문항과 겹치는 글자 2개 묶음 수. "■" 줄이 없거나 문항이 없으면 0 */
+    static int headingScore(List<String> lines, int start, String questionText) {
+        if (questionText == null) {
+            return 0;
+        }
+        Set<String> question = pairs(questionText);
+        for (int i = start; i >= 0 && start - i <= HEADING_LOOKBACK; i--) {
+            String line = lines.get(i).strip();
+            if (line.startsWith("■")) {
+                Set<String> heading = pairs(line);
+                heading.retainAll(question);
+                return heading.size();
+            }
+        }
+        return 0;
+    }
+
+    private static Set<String> pairs(String text) {
+        String t = text.replaceAll("(?U)\\s+", "");
+        Set<String> out = new HashSet<>();
+        for (int i = 0; i + 2 <= t.length(); i++) {
+            out.add(t.substring(i, i + 2));
+        }
+        return out;
     }
 
     /** 근거 바로 앞뒤에 새로 들어온 줄을 각각 몇 줄까지 근거에 붙일지 (예: 표 아래 주), 경고 줄) */

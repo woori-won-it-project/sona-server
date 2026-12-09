@@ -266,6 +266,47 @@ class ExperimentComparisonServiceTest {
         });
     }
 
+    /**
+     * 실제 리뷰 115 V1→V5: 다른 급부 칸은 PDF 를 다시 읽으며 닫는 괄호만 빠졌고, 문항의 급부 칸에 주)가 붙었다. 괄호만 다른 칸은 바뀐 것이
+     * 아니고, 바뀐 칸이 여럿이면 급부명이 문항과 맞는 칸을 고른다 (이슈 #239)
+     */
+    @Test
+    void ignoresPunctuationOnlyCopyAndPrefersQuestionBenefit() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = mock(Question.class);
+        when(question.getId()).thenReturn(30L);
+        when(question.getQuestionText()).thenReturn("기타피부암 또는 갑상선암의 직접 치료를 위해 항암방사선치료를 받았다면 몇 %를 지급받나요?");
+        when(question.getKeyPhrases()).thenReturn(REPEATED_ROW);
+        String surgery = "■ 급부명: 기타피부암·갑상선암수술비 지급사유: 수술을 받았을 때(연간 1회한)";
+        String tail = "\n1. 피보험자가 사망하였을 경우";
+        String rowWithoutParen = REPEATED_ROW.substring(0, REPEATED_ROW.length() - 1);
+        guide(10L, 1L, surgery + "\n" + REPEATED_ROW + "\n" + RADIATION + "\n" + REPEATED_ROW + tail);
+        guide(
+                20L,
+                2L,
+                surgery + "\n" + rowWithoutParen + "\n" + RADIATION + "\n" + REPEATED_ROW + "\n" + RADIATION_NOTE
+                        + tail);
+        suggest(question, REPEATED_ROW);
+        answers(question, "10%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isTrue();
+            assertThat(row.after()).contains(RADIATION_NOTE);
+        });
+    }
+
+    @Test
+    void headingScoreCountsOverlapWithNearestBenefitLine() {
+        var lines = List.of(DRUG, REPEATED_ROW, RADIATION, REPEATED_ROW);
+        String question = "항암방사선치료를 받았다면 몇 %를 지급받나요?";
+
+        assertThat(ExperimentComparisonService.headingScore(lines, 3, question))
+                .isGreaterThan(ExperimentComparisonService.headingScore(lines, 1, question));
+    }
+
     @Test
     void copiesMatchSameTextAcrossDifferentLineBreaks() {
         var lines = List.of("특약 20%", "(다만 10%)", "다른 줄", "특약 20% (다만", "10%)", "특약 20% (다만 10%) 더");
