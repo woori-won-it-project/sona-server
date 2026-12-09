@@ -209,6 +209,70 @@ class ExperimentComparisonServiceTest {
         });
     }
 
+    private static final String REPEATED_ROW = "지급금액: 특약 보험가입금액의 20% (다만, 계약일로부터 1년 미만에 지급사유 발생시 특약 보험가입금액의 10%를 지급함)";
+    private static final String DRUG = "■ 급부명: 기타피부암·갑상선암 항암약물치료비 지급사유: 항암약물치료를 받았을 때(연간 1회한)";
+    private static final String RADIATION = "■ 급부명: 기타피부암·갑상선암 항암방사선치료비 지급사유: 항암방사선치료를 받았을 때(연간 1회한)";
+    private static final String DRUG_NOTE = "주) 항암약물치료비: 계약일부터 1년 미만이면 10%만 지급합니다.";
+    private static final String RADIATION_NOTE = "주) 항암방사선치료비: 계약일부터 1년 미만이면 10%만 지급합니다.";
+
+    /** 같은 표 칸 글이 두 급부에 반복되고 담당자가 두 번째에 주)를 붙였다. 자리 번호가 없는 이전 제안도 바뀐 자리를 찾는다 (이슈 #239) */
+    @Test
+    void findsEditedCopyOfRepeatedTableCell() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, REPEATED_ROW);
+        String tail = "\n1. 피보험자가 사망하였을 경우";
+        guide(10L, 1L, DRUG + "\n" + REPEATED_ROW + "\n" + RADIATION + "\n" + REPEATED_ROW + tail);
+        guide(
+                20L,
+                2L,
+                DRUG + "\n" + REPEATED_ROW + "\n" + RADIATION + "\n" + REPEATED_ROW + "\n" + RADIATION_NOTE + tail);
+        suggest(question, REPEATED_ROW);
+        answers(question, "10%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isTrue();
+            assertThat(row.after()).contains(RADIATION_NOTE);
+        });
+    }
+
+    /** 제안에 근거 자리 번호가 있으면 다른 복사본이 바뀌었어도 그 자리를 비교한다 (이슈 #239) */
+    @Test
+    void comparesCopyAtSuggestionSourceLine() {
+        experiment(10L, 3L, 1, ExperimentStatus.COMPLETED);
+        experiment(20L, 3L, 2, ExperimentStatus.COMPLETED);
+        var question = question(30L, REPEATED_ROW);
+        String tail = "\n1. 피보험자가 사망하였을 경우";
+        guide(10L, 1L, DRUG + "\n" + REPEATED_ROW + "\n" + RADIATION + "\n" + REPEATED_ROW + tail);
+        guide(
+                20L,
+                2L,
+                DRUG + "\n" + REPEATED_ROW + "\n" + DRUG_NOTE + "\n" + RADIATION + "\n" + REPEATED_ROW + "\n"
+                        + RADIATION_NOTE + tail);
+        var suggestion = mock(RevisionSuggestion.class);
+        when(suggestion.getQuestion()).thenReturn(question);
+        when(suggestion.getOriginalText()).thenReturn(REPEATED_ROW);
+        when(suggestion.getSourceLine()).thenReturn(3);
+        when(suggestions.findByExperimentId(10L)).thenReturn(List.of(suggestion));
+        answers(question, "10%");
+
+        var result = service.compare(7L, 3L, 10L, 20L);
+
+        assertThat(result.rows()).singleElement().satisfies(row -> {
+            assertThat(row.revised()).isTrue();
+            assertThat(row.after()).contains(RADIATION_NOTE).doesNotContain(DRUG_NOTE);
+        });
+    }
+
+    @Test
+    void copiesMatchSameTextAcrossDifferentLineBreaks() {
+        var lines = List.of("특약 20%", "(다만 10%)", "다른 줄", "특약 20% (다만", "10%)", "특약 20% (다만 10%) 더");
+
+        assertThat(ExperimentComparisonService.copies(lines, 0, 1)).containsExactly(new int[] {0, 1}, new int[] {3, 4});
+    }
+
     @Test
     void revisedRangeFollowsEditedAndInsertedLines() {
         // 수정 후 줄: 0=그대로(0), 1=새 줄, 2=1을 고침, 3=새 줄, 4=그대로(2)
@@ -237,6 +301,8 @@ class ExperimentComparisonServiceTest {
         var suggestion = mock(RevisionSuggestion.class);
         when(suggestion.getQuestion()).thenReturn(question);
         when(suggestion.getOriginalText()).thenReturn(originalText);
+        // 자리 번호를 저장하기 전 제안 (mock 은 Integer 에 0 을 돌려주므로 null 을 따로 준다)
+        when(suggestion.getSourceLine()).thenReturn(null);
         when(suggestions.findByExperimentId(10L)).thenReturn(List.of(suggestion));
     }
 

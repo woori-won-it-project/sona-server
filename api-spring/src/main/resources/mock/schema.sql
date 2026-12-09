@@ -218,6 +218,7 @@ CREATE TABLE revision_suggestions (
     question_id      BIGINT       NOT NULL REFERENCES questions(id) ON DELETE CASCADE,
     experiment_id    BIGINT       NOT NULL REFERENCES experiments(id) ON DELETE CASCADE,
     source_page      INT,
+    source_line      INT,          -- 근거 시작 문장 번호 (이슈 #239, db/migration V202612101200)
     original_text    TEXT         NOT NULL,
     suggested_text   TEXT         NOT NULL,
     revision_reason  TEXT         NOT NULL,

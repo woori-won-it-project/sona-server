@@ -134,7 +134,14 @@ class RevisionSuggestionServiceTest {
         service.save(
                 job(),
                 new RevisionSuggestionService.Generated(
-                        guide, 8, ORIGINAL, REVISED, "Clarifies timing", ChangeType.SPLIT, "First note\nSecond note"));
+                        guide,
+                        8,
+                        3,
+                        ORIGINAL,
+                        REVISED,
+                        "Clarifies timing",
+                        ChangeType.SPLIT,
+                        "First note\nSecond note"));
 
         var detail = service.detail(7L, 10L, 30L);
         assertThat(detail.source().text()).isEqualTo(ORIGINAL);

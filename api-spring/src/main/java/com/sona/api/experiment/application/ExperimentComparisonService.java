@@ -123,6 +123,9 @@ public class ExperimentComparisonService {
                 continue;
             }
             var original = originalSpan(originalLines, revision, question, correctAnswers.get(id));
+            if (original != null) {
+                original = sameCopy(originalLines, revisedLines, origin, original, revision.getSourceLine());
+            }
             String beforeText = original != null ? original.text() : revision.getOriginalText();
             String revisedText = null;
             boolean changed = false;
@@ -182,6 +185,84 @@ public class ExperimentComparisonService {
         }
         return ReportCalculator.evidenceSpan(
                 lines, question.getKeyPhrases().lines().toList(), correctAnswer, question.getQuestionText());
+    }
+
+    /**
+     * 근거와 글자가 같은 자리가 수정 전 문서에 여러 곳이면, 이 제안이 가리킨 자리를 고른다 (이슈 #239). 상품요약서는 L1·L2 표처럼 같은 표 칸
+     * 글("특약 보험가입금액의 20% (다만, …10%를 지급함)")이 여러 급부에 반복돼, 글로 찾으면 담당자가 주)를 붙인 곳이 아닌 복사본을 잡아 "바뀐 곳을
+     * 찾지 못했어요"가 나왔다.
+     *
+     * <ul>
+     *   <li>제안에 근거 문장 번호가 있으면 그 번호에 가장 가까운 자리
+     *   <li>없으면(번호를 저장하기 전 제안) 수정본에서 실제로 바뀐 첫 자리. 바뀐 곳이 없으면 그대로
+     * </ul>
+     */
+    static ReportCalculator.EvidenceSpan sameCopy(
+            List<String> lines,
+            List<String> revisedLines,
+            int[] origin,
+            ReportCalculator.EvidenceSpan span,
+            Integer sourceLine) {
+        List<int[]> copies = copies(lines, span.start(), span.end());
+        if (copies.size() < 2) {
+            return span;
+        }
+        int[] chosen = null;
+        if (sourceLine != null && sourceLine >= 0 && sourceLine < lines.size()) {
+            chosen = copies.stream()
+                    .min(Comparator.comparingInt(c -> distance(c, sourceLine)))
+                    .orElseThrow();
+        } else {
+            for (int[] copy : copies) {
+                if (changed(lines, revisedLines, origin, copy[0], copy[1])) {
+                    chosen = copy;
+                    break;
+                }
+            }
+        }
+        if (chosen == null || (chosen[0] == span.start() && chosen[1] == span.end())) {
+            return span;
+        }
+        return new ReportCalculator.EvidenceSpan(
+                chosen[0], chosen[1], String.join(" ", lines.subList(chosen[0], chosen[1] + 1)), span.aside());
+    }
+
+    /** [start, end] 줄과 공백 빼고 글자가 같은 자리들 {시작 줄, 끝 줄}. 줄 처음에서 시작해 줄 끝에서 끝나는 자리만 (자기 자신 포함) */
+    static List<int[]> copies(List<String> lines, int start, int end) {
+        List<String> compact =
+                lines.stream().map(line -> line.replaceAll("(?U)\\s+", "")).toList();
+        String target = String.join("", compact.subList(start, end + 1));
+        List<int[]> out = new ArrayList<>();
+        if (target.isEmpty()) {
+            return out;
+        }
+        for (int s = 0; s < compact.size(); s++) {
+            if (compact.get(s).isEmpty() || !target.startsWith(compact.get(s))) {
+                continue;
+            }
+            StringBuilder joined = new StringBuilder();
+            for (int e = s; e < compact.size() && joined.length() < target.length(); e++) {
+                joined.append(compact.get(e));
+                if (!target.startsWith(joined.toString())) {
+                    break;
+                }
+                if (joined.length() == target.length()) {
+                    out.add(new int[] {s, e});
+                }
+            }
+        }
+        return out;
+    }
+
+    private static int distance(int[] copy, int line) {
+        return line < copy[0] ? copy[0] - line : Math.max(0, line - copy[1]);
+    }
+
+    /** 수정 전 [start, end] 줄이 수정본에서 바뀌었나 (조항 제목·공백만 다르면 안 바뀐 것) */
+    private static boolean changed(List<String> before, List<String> after, int[] origin, int start, int end) {
+        int[] range = revisedRange(origin, start, end);
+        return range != null
+                && !body(before.subList(start, end + 1)).equals(body(after.subList(range[0], range[1] + 1)));
     }
 
     /** 근거 바로 앞뒤에 새로 들어온 줄을 각각 몇 줄까지 근거에 붙일지 (예: 표 아래 주), 경고 줄) */
