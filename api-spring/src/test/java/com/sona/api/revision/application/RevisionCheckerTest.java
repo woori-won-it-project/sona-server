@@ -42,7 +42,22 @@ class RevisionCheckerTest {
                 .anyMatch(p -> p.contains("핵심 문구"));
         // 원문에 없던 문구는 따지지 않는다
         assertThat(RevisionChecker.problems(ORIGINAL, ORIGINAL, List.of("다른 특약 문구"), false))
+                .noneMatch(p -> p.contains("핵심 문구"));
+    }
+
+    @Test
+    void 원문과_똑같거나_원문을_두_번_넣으면_거절() {
+        // 띄어쓰기만 다른 것도 같은 글로 본다
+        assertThat(RevisionChecker.problems(ORIGINAL, ORIGINAL.replace(" ", "  "), List.of(), false))
+                .anyMatch(p -> p.contains("원문과 똑같습니다"));
+        assertThat(RevisionChecker.problems(ORIGINAL, ORIGINAL + "\n" + ORIGINAL, List.of(), false))
+                .anyMatch(p -> p.contains("두 번"));
+        // 원문 한 번 + 덧붙인 말은 통과
+        assertThat(RevisionChecker.problems(ORIGINAL, ORIGINAL + "\n진단을 받아도 이 암은 지급 대상이 아닙니다.", List.of(), false))
                 .isEmpty();
+        // 아주 짧은 원문은 두 번 나와도 따지지 않는다
+        assertThat(RevisionChecker.problems("가입 후 지급", "가입 후 지급. 다시 말해 가입 후 지급입니다.", List.of(), false))
+                .noneMatch(p -> p.contains("두 번"));
     }
 
     @Test

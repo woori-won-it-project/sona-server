@@ -49,7 +49,9 @@ public class MockRevisionAi implements RevisionAi {
             type = type == ChangeType.REWORD ? ChangeType.SPLIT : type;
         }
         if (changes.isEmpty()) {
-            changes.add("원문을 그대로 둠 (모의 제안)");
+            // 원문과 같은 수정안은 서버 검사에서 거절되므로 안내 한 줄을 덧붙인다
+            text = text + "\n이 조건에 해당하는지 꼭 확인하세요.";
+            changes.add("확인 안내 한 줄을 덧붙임 (모의 제안)");
         }
         return new Draft(text, type, "(모의 제안) 실제 AI 를 부르지 않고 정해진 방식으로 고쳤습니다.", changes);
     }
