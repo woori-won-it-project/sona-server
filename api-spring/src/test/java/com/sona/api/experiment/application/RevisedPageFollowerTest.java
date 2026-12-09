@@ -45,6 +45,24 @@ class RevisedPageFollowerTest {
     }
 
     @Test
+    void readsEditedRowInsteadOfSameRowInRepeatedTable() {
+        // 검수 115 V5 Q6: 20쪽(L1 표) 칸에 주)를 붙였는데, 21쪽(L2 표)의 똑같은 칸을 읽었다 (이슈 #242)
+        String table = "■ 급부명: 암중환자실치료비\n"
+                + "지급사유: 암의 직접적인 치료를 목적으로 중환자실 치료를 받았을 때\n"
+                + "지급금액: 특약 보험가입금액의 50% (다만, 1년 미만에 지급사유 발생시 25%를지급함)\n"
+                + "■ 급부명: 기타피부암중환자실치료비\n"
+                + "지급사유: 기타피부암의 직접적인 치료를 목적으로 중환자실 치료를 받았을 때\n"
+                + "지급금액: 특약 보험가입금액의 10% (다만, 1년 미만에 지급사유 발생시 5%를지급함)";
+        String edited = table.replace("25%를지급함)", "25%를지급함) 주) 1년 미만에 지급사유가 발생하면 25%를 지급함");
+        List<Part> previous = List.of(new Part(1, "[L1 표]\n" + table));
+
+        var parts = RevisedPageFollower.follow(previous, List.of("[L1 표]\n" + edited, "[L2 표]\n" + table));
+
+        assertThat(parts).extracting(Part::page).containsExactly(1);
+        assertThat(parts.get(0).content()).contains("주) 1년 미만에");
+    }
+
+    @Test
     void returnsNothingWhenNoSentenceIsKept() {
         assertThat(RevisedPageFollower.follow(PREVIOUS, List.of("완전히 새 문서입니다.", "모두 다시 썼습니다.")))
                 .isEmpty();
