@@ -6,7 +6,8 @@
 #   1. 지금 떠 있는 색을 찾는다 (api-blue: 호스트 8080, api-green: 8081). 블루그린 이전 컨테이너(api-spring)가 8080 을 잡고 있으면 green
 #   2. 반대 색에 새 이미지를 띄우고 /actuator/health/readiness 가 200 이 될 때까지 기다린다 (최대 3분)
 #      - 실패: 새 색만 내리고 실패로 끝낸다. 옛 색은 그대로 요청을 받는다 (롤백할 것이 없음)
-#   3. 성공: 옛 색을 멈춘다. SIGTERM 첫 순간 readiness 가 DOWN 이 되어 ALB 가 새 색으로만 보내고, 옛 색은 돌던 실험(Drain, 최대 10분)과
+#   3. 성공: ALB 가 새 색을 healthy 로 볼 때까지 ALB_SETTLE_SECONDS(기본 30초) 기다린 뒤 옛 색을 멈춘다.
+#      SIGTERM 첫 순간 readiness 가 DOWN 이 되어 ALB 가 새 색으로만 보내고, 옛 색은 돌던 실험(Drain, 최대 10분)과
 #      readiness 지연(30초)이 끝날 때까지 받은 요청을 처리한 뒤 꺼진다 (stop_grace_period 11분)
 #   4. 블루그린 이전 컨테이너(api-spring)가 남아 있으면 정리하고, sona-api 이미지는 지금 것 + 직전 2개만 남긴다
 # 되돌리기: CD 를 strategy=legacy 로 돌리면 deploy-legacy.sh(한 컨테이너 교체)를 쓴다
@@ -18,6 +19,8 @@ REGION="ap-northeast-2"
 COMPOSE="infra/prod/docker-compose.yml"
 LEGACY_COMPOSE="infra/prod/docker-compose.legacy.yml"   # 블루그린 이전 컨테이너(api-spring)를 정리할 때만
 KEEP_PREVIOUS=2   # 배포 성공 시 지금 이미지 말고 더 남겨 둘 sona-api 이미지 수
+# 새 색 readiness 200 뒤 옛 색을 멈추기 전에 기다리는 초. ALB 헬스체크 간격 × 정상 횟수(10초 × 2)보다 길게
+ALB_SETTLE_SECONDS="${ALB_SETTLE_SECONDS:-30}"
 
 cd /opt/sona
 
@@ -153,6 +156,10 @@ docker compose -f "$COMPOSE" up -d --no-deps --force-recreate alloy > /dev/null 
 # ---------- 3. 옛 색 멈추기 ----------
 # SIGTERM → readiness DOWN(ALB 가 새 색으로만 보냄) → Drain(돌던 실험, 최대 10분)·readiness 지연(30초) → 종료. 최대 11분
 if [ -n "$OLD" ]; then
+  # ALB 가 새 색을 healthy 로 보기까지(간격 10초 × 정상 2번 = 20초) 기다린다. 그 전에 옛 색을 멈추면 healthy 대상이 없는 틈이 생긴다.
+  # 특히 블루그린 첫 배포의 옛 api-spring 은 ReadinessDelay 가 없어 SIGTERM 뒤 바로 포트를 닫는다
+  echo "ALB 가 새 색을 healthy 로 볼 때까지 ${ALB_SETTLE_SECONDS}초 대기: $(date -u +%H:%M:%S)"
+  sleep "$ALB_SETTLE_SECONDS"
   echo "옛 색(${OLD}) 종료 시작 (돌던 실험이 있으면 최대 11분): $(date -u +%H:%M:%S)"
   if [ "$OLD" = "api-spring" ]; then
     docker compose -f "$LEGACY_COMPOSE" stop api-spring

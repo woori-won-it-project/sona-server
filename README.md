@@ -353,7 +353,7 @@ docker compose -f infra/docker-compose.yml --env-file .env up -d
 |---|---|
 | `api-spring/src/main/resources/application-prod.yml` | 운영 설정. DB 접속 정보와 비밀값은 AWS Parameter Store(`/sona/prd/`)에서 읽어 옵니다 |
 | `infra/prod/docker-compose.yml` | 운영 서버용 compose (블루그린). postgres 없음(RDS 사용), ECR 이미지 사용. 앱은 `api-blue`(8080)·`api-green`(8081) |
-| `infra/prod/deploy.sh` | 블루그린 배포. 쉬는 색에 새 이미지 → `/actuator/health/readiness` 200 확인 → 옛 색 종료(Drain). 실패하면 새 색만 내리고 옛 색은 그대로 |
+| `infra/prod/deploy.sh` | 블루그린 배포. 쉬는 색에 새 이미지 → `/actuator/health/readiness` 200 확인 → 30초 대기(ALB 가 새 색을 healthy 로 볼 때까지) → 옛 색 종료(Drain). 실패하면 새 색만 내리고 옛 색은 그대로 |
 | `infra/prod/deploy-legacy.sh`, `infra/prod/docker-compose.legacy.yml` | 되돌리기용 한 컨테이너(`api-spring`) 교체 배포. CD 를 손으로 돌릴 때 `strategy=legacy` |
 
 배포 규칙: 배포는 진행 중인 실험이 없을 때 합니다 (옛 색이 돌던 실험을 끝낼 때까지 최대 11분 두 JVM 이 함께 뜹니다). ALB 대상 그룹에는 8080·8081 을 둘 다 등록하고 헬스체크는 `/actuator/health/readiness` 입니다. 멈춘 색은 unhealthy 로 남는 것이 정상입니다.
