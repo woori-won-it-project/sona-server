@@ -34,7 +34,7 @@ INSERT INTO members (employee_number, name, password_hash, profile_image_key) VA
 ('31902500', '류현우',   '{bcrypt}$2a$10$15cqELfds3X9qCChapMlLeIOKY8FFPgvHAduDK4OhmEpOxNy3wNH2', 'profiles/profile-11.png'),
 ('42203117', '홍수아',   '{bcrypt}$2a$10$fa6AaC/SPGn61gJAadMw4uqCLMa4ZbuurGFjYjrS5GjD1OQPnJ.x2', 'profiles/profile-12.png'),
 ('32101517', '남궁민',   '{bcrypt}$2a$10$hezO2lyW8XmTqJMngcdfIelWjjuXL7zpr.7VcZ8ztffq1wb83ZW8O', 'profiles/profile-13.png'),
-('41800133', '서다인',   '{bcrypt}$2a$10$TR7.1MLDlMOszkuww7JsQu6KNpuqSdtILAW9J1oemZderJll71jKe', 'profiles/profile-14.png'),
+('41800133', '김우리',   '{bcrypt}$2a$10$TR7.1MLDlMOszkuww7JsQu6KNpuqSdtILAW9J1oemZderJll71jKe', 'profiles/profile-14.png'),
 ('30506204', '김영철',   '{bcrypt}$2a$10$2tKj5t7bTi9NlrxExB1Hz.CA/7lbKVjpPfU0E8QyWnzdMk5K92XUi', 'profiles/profile-15.png'),
 ('40802114', '이미숙',   '{bcrypt}$2a$10$mzzHlMnf5J8fKKvzgSA7xeHHMJavzlBKPTbKjo4gl2KUaCapI8fie', 'profiles/profile-16.png'),
 ('30605132', '박정훈',   '{bcrypt}$2a$10$g3ntymMdnujA92Pz.ZGGE..a8Ax9XNWLPVKEYTqocNH7IdfrqerU.', 'profiles/profile-17.png'),
